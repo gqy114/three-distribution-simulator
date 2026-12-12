@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 
 const dist = new URL("../dist/", import.meta.url);
 const read = filename => readFile(new URL(filename, dist), "utf8");
@@ -23,6 +23,8 @@ html = html
   .replace(scriptTag, () => '<script type="module">\n' + script.replace(/<\/script/gi, "<\\/script") + "\n</script>")
   .replace(stylesheetTag, () => "<style>\n" + style + "\n</style>");
 const notice = (licenses + "\n\n" + fontLicense).replaceAll("--", "- -");
-const filename = "三次分配实验台-控制台演示.html";
-await writeFile(new URL(filename, dist), html + "\n<!--\n" + notice + "\n-->\n", "utf8");
-console.log("dist/" + filename);
+const content = html + "\n<!--\n" + notice + "\n-->\n";
+const demoDir = new URL("../../demo/", import.meta.url);
+await mkdir(demoDir, { recursive: true });
+await writeFile(new URL("index.html", demoDir), content, "utf8");
+console.log("demo/index.html");
