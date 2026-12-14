@@ -1,97 +1,127 @@
-import { useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
-import { PARAMETERS, TAX_RATES, isEditable } from "./data";
+import { useEffect, useRef } from "react";
+import { CLASSROOM_DEFAULTS, SCENARIOS, TAX_RATES } from "./data";
+import type { ClassroomSettings, Scenario } from "./data";
+import { SettingNumber } from "./SettingNumber";
+import { DEFAULT_RATES, SCENARIO_OPTIONS_LABEL, SETTINGS_GROUPS } from "./settingsData";
 
-export const RECOMMENDED_SETTINGS = Object.fromEntries(TAX_RATES.map((value, index) => ["tax" + index, value]));
+const statuses = { confirmed: "已确认", teaching: "教学假设", pending: "待校准" };
+const defaultScenario = SCENARIOS.find(option => option.id === CLASSROOM_DEFAULTS.scenario)!;
 
-interface Props {
-  applied: Record<string, number>;
-  onApply: (settings: Record<string, number>) => void;
+type Props = {
+  classroom: ClassroomSettings;
+  rates: Readonly<Record<string, number>>;
+  onClassroom: (settings: ClassroomSettings) => void;
+  onRate: (key: string, value: number) => void;
+  onRestore: () => void;
   onClose: () => void;
-}
+  modified: number;
+  resetCount: number;
+  initialGroup: string;
+  preview: string;
+};
 
-export function Settings({ applied, onApply, onClose }: Props) {
+export function Settings({ classroom, rates, onClassroom, onRate, onRestore, onClose, modified, resetCount, initialGroup, preview }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [draft, setDraft] = useState(() => Object.fromEntries(Object.entries(applied).map(([key, value]) => [key, String(value)])));
-  const [status, setStatus] = useState("");
 
   useEffect(() => {
-    const element = dialog.current!;
-    if (!element.open) element.showModal();
-  }, []);
-
-  function restore(keys: string[], scope: string) {
-    setDraft(current => ({
-      ...current,
-      ...Object.fromEntries(keys.map(key => [key, String(RECOMMENDED_SETTINGS[key])])),
-    }));
-    setStatus(scope + "推荐值已填入，应用后生效。");
-  }
-
-  function apply(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const rates = TAX_RATES.map((_, index) => Number(draft["tax" + index]));
-    const invalidIndex = rates.findIndex((rate, index) => index > 0 && rate <= rates[index - 1]);
-    if (invalidIndex !== -1) {
-      setStatus("五档边际税率必须严格递增。");
-      const input = event.currentTarget.querySelector<HTMLInputElement>("#tax" + invalidIndex);
-      const group = input?.closest("details");
-      if (group) group.open = true;
-      input?.focus();
-      return;
+    const element = dialog.current;
+    if (!element || element.open) return;
+    element.showModal();
+    if (initialGroup) {
+      const summary = element.querySelector<HTMLElement>("#settings-group-" + initialGroup + " summary");
+      summary?.focus({ preventScroll: true });
+      summary?.scrollIntoView({ block: "start" });
     }
-    onApply(Object.fromEntries(rates.map((value, index) => ["tax" + index, value])));
-    dialog.current?.close();
+  }, [initialGroup]);
+
+  function updateRate(key: string, value: number) {
+    const index = Number(key.slice(3));
+    const previous = index > 0 ? rates["tax" + (index - 1)] : -Infinity;
+    const next = index < TAX_RATES.length - 1 ? rates["tax" + (index + 1)] : Infinity;
+    if (value <= previous || value >= next) {
+      const limits = [
+        Number.isFinite(previous) && "高于前一档的 " + previous + "%",
+        Number.isFinite(next) && "低于后一档的 " + next + "%",
+      ].filter(Boolean).join("，并");
+      return "本档税率须" + limits + "。";
+    }
+    onRate(key, value);
   }
 
   return (
     <dialog id="settings" ref={dialog} aria-labelledby="settings-title" onClose={onClose}>
-      <form id="settings-form" onSubmit={apply} onInvalid={event => {
-        if (event.target instanceof HTMLInputElement) {
-          const group = event.target.closest("details");
-          if (group) group.open = true;
-        }
-      }}>
-        <header className="drawer-header">
-          <div><h2 id="settings-title">专业设置</h2><p>模型参数与政策假设</p></div>
-          <button className="button close" id="close-settings" type="button" aria-label="关闭专业设置" onClick={() => dialog.current?.close()}>×</button>
-        </header>
-        <div className="drawer-body">
-          <p className="drawer-note">可编辑项用于记录课堂配置。图表结果仍由教学演示情景提供。</p>
-          <div id="settings-groups">
-            {PARAMETERS.map(category => {
-              const keys = category.items.filter(isEditable).map(item => item.key);
-              return (
-                <details key={category.title}>
-                  <summary>{category.title}</summary>
-                  {category.items.map(item => (
-                    <div className="parameter" key={item.key}>
-                      {isEditable(item) ? (
-                        <>
-                          <label htmlFor={item.key}>{item.label}</label>
-                          <div className="number-field">
-                            <input id={item.key} type="number" min={item.min} max={item.max} step="any" required
-                              aria-describedby={item.key + "-basis"} value={draft[item.key]}
-                              onChange={event => setDraft({ ...draft, [item.key]: event.target.value })} />
-                            {item.unit}
-                          </div>
-                          <p id={item.key + "-basis"}>推荐值 {item.value}{item.unit} · 可编辑。 {item.basis}</p>
-                        </>
-                      ) : <><strong>{item.label}</strong><output>{item.value}</output><p>只读 · {item.basis}</p></>}
-                    </div>
-                  ))}
-                  {keys.length > 0 && <button className="button reset-group" type="button" onClick={() => restore(keys, "本组")}>恢复本组推荐值</button>}
-                </details>
-              );
-            })}
-          </div>
-          <p id="settings-status" className="settings-status" role="status">{status}</p>
+      <header className="drawer-header">
+        <div>
+          <h2 id="settings-title">专业设置</h2>
+          <p className="modified-count" role="status">已修改 {modified} 项</p>
         </div>
-        <footer className="drawer-footer">
-          <button id="restore-all" className="button" type="button" onClick={() => restore(Object.keys(RECOMMENDED_SETTINGS), "全部")}>恢复全部推荐值</button>
-          <button className="play" type="submit">应用设置</button>
-        </footer>
-      </form>
+        <div className="drawer-actions">
+          <button id="restore-all" className="button" type="button" onClick={onRestore}>全部恢复默认</button>
+          <button className="button close" id="close-settings" type="button" onClick={() => dialog.current?.close()}>关闭</button>
+        </div>
+      </header>
+      <div className="drawer-intro">
+        <p className="drawer-note">专业设置用于教师和专业用户在有依据的范围内调整模型假设；未经确认的参数属于教学假设，不代表现实统计。</p>
+        <div className="settings-preview"><strong>图表当前读数</strong><span>{preview}</span></div>
+      </div>
+      <div className="drawer-body">
+        <div id="settings-groups">
+          {SETTINGS_GROUPS.map((group, index) => (
+            <details key={group.id} id={"settings-group-" + group.id} open={group.id === initialGroup || undefined}>
+              <summary><strong>{index + 1}　{group.title}</strong><small>{group.description}</small></summary>
+              {group.id === "tax" && <p className="helper tax-note">各档税率必须依次升高。此处记录税率配置，课堂曲线仍由所选教学情景计算。</p>}
+              {group.items.map(item => {
+                const id = "pro-" + item.key;
+                const numericKey = item.kind === "number" ? item.classroomKey : undefined;
+                const current = item.kind === "number" ? (numericKey ? classroom[numericKey] : rates[item.key]) : undefined;
+                const changed = item.kind === "scenario" ? classroom.scenario !== CLASSROOM_DEFAULTS.scenario
+                  : item.kind === "number" && current !== item.value;
+                const update = (value: number) => numericKey ? onClassroom({ ...classroom, [numericKey]: value }) : updateRate(item.key, value);
+                const range = item.kind === "number" ? item.min + "～" + item.max + " " + item.unit
+                  : item.kind === "scenario" ? SCENARIO_OPTIONS_LABEL : "未设定";
+                const defaultValue = item.kind === "scenario" ? defaultScenario.code + " " + defaultScenario.label
+                  : item.kind === "number" ? item.value + " " + item.unit : item.value ?? "未设定";
+                return (
+                  <div className="parameter" data-modified={changed} key={item.key}>
+                    <div className="parameter-heading">
+                      <div>
+                        {item.kind === "reference" ? <strong>{item.label}</strong> : <label htmlFor={id}>{item.label}</label>}
+                        {changed && <span className="modified-dot" role="img" aria-label="已修改" />}
+                        <small>{item.technical}</small>
+                      </div>
+                      <span className="confirmation" data-status={item.status}>{statuses[item.status]}</span>
+                    </div>
+                    {item.kind === "scenario" ? (
+                      <div className="setting-value">
+                        <select id={id} value={classroom.scenario} aria-describedby={id + "-basis"}
+                          onChange={event => onClassroom({ ...classroom, scenario: event.target.value as Scenario })}>
+                          {SCENARIOS.map(option => <option key={option.id} value={option.id}>{option.code} {option.label}</option>)}
+                        </select>
+                        <button type="button" className="button row-reset" onClick={() => onClassroom({ ...classroom, scenario: CLASSROOM_DEFAULTS.scenario })}>恢复此项默认</button>
+                      </div>
+                    ) : item.kind === "number" ? (
+                      <SettingNumber key={resetCount} id={id} value={current!} label={item.label} unit={item.unit}
+                        description={id + "-basis"} min={item.min} max={item.max} step={item.step}
+                        onChange={update} onRestore={() => update(item.value)} />
+                    ) : (
+                      <div className="setting-value">
+                        <output aria-label={item.label + "当前值"}>{item.value ?? "未设定"}</output>
+                        <button type="button" className="button row-reset" disabled title="此项为只读资料">恢复此项默认</button>
+                      </div>
+                    )}
+                    <dl id={id + "-basis"} className="parameter-basis">
+                      <div><dt>默认值</dt><dd>{defaultValue}</dd></div>
+                      <div><dt>单位</dt><dd>{item.unit}</dd></div>
+                      <div><dt>取值范围</dt><dd>{range}</dd></div>
+                      <div><dt>来源</dt><dd>{item.source ?? "待老师提供"}</dd></div>
+                    </dl>
+                  </div>
+                );
+              })}
+            </details>
+          ))}
+        </div>
+      </div>
     </dialog>
   );
 }

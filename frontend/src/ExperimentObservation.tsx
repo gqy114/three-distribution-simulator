@@ -1,35 +1,50 @@
 import { percent, shareDifference } from "./data";
 import type { YearFrame } from "./data";
 
-function shareChange(current: number, reference: number) {
+function describeChange(current: number, reference: number) {
   const delta = shareDifference(current, reference);
-  if (delta === 0) return "持平";
+  if (delta === 0) return "变化不明显";
+  const magnitude = Math.abs(delta);
   const direction = delta > 0 ? "上升" : "下降";
-  return direction + Math.abs(delta).toFixed(1) + " 个百分点";
+  const degree = magnitude < 0.5 ? "略有" : magnitude < 2 ? "有所" : "";
+  return degree + direction + " " + magnitude.toFixed(1) + " 个百分点";
 }
 
-export function ExperimentObservation({ frame, initial, comparison }: {
+interface Props {
   frame: YearFrame;
   initial: YearFrame;
+  before: YearFrame | null;
+  intervention: number | null;
   comparison: { label: string; frame: YearFrame } | null;
-}) {
-  const middleShare = frame.groups[2].householdShare;
-  const highShare = frame.groups[4].wealthShare;
-  const lowShare = frame.groups[0].wealthShare;
-  const atStart = frame.year === initial.year;
+  adjustment: string | null;
+}
+
+export function ExperimentObservation({ frame, initial, before, intervention, comparison, adjustment }: Props) {
+  const policyActive = intervention !== null && before !== null && frame.year >= intervention;
+  const baseline = policyActive ? before! : initial;
+  const baselineLabel = policyActive ? "政策前" : "第 0 年";
+  const lowWealth = frame.groups[0].wealthShare;
+  const middleHouseholds = frame.groups[2].householdShare;
+  const highWealth = frame.groups[4].wealthShare;
+
+  const firstSentence = "较" + baselineLabel + "，低收入组财富占比" + describeChange(lowWealth, baseline.groups[0].wealthShare)
+    + "，中等收入组户数占比" + describeChange(middleHouseholds, baseline.groups[2].householdShare) + "。";
+
+  const secondSentence = comparison
+    ? "与 " + comparison.label + " 同年相比，低收入组财富占比" + describeChange(lowWealth, comparison.frame.groups[0].wealthShare)
+      + "，高收入组财富占比" + describeChange(highWealth, comparison.frame.groups[4].wealthShare) + "。"
+    : "开启对照情景后，可比较同年差异。";
 
   return (
     <section className="module experiment-observation" aria-labelledby="experiment-observation-title">
-      <div className="panel-heading">
+      <div className="observation-heading">
         <h2 id="experiment-observation-title">实验观察</h2>
-        <span className="year-chip" data-year>第 {frame.year} 年</span>
+        <span className="auto-note">根据当前模拟结果自动生成</span>
       </div>
-      <p className="helper">根据教学模拟数据自动生成</p>
       <div id="observation-summary" className="observation-summary">
-        <p>{atStart ? "第 0 年的期初读数为" : "较第 0 年，"}中等收入组户数占比 <strong>{percent.format(middleShare)}</strong>{!atStart && "（" + shareChange(middleShare, initial.groups[2].householdShare) + "）"}，高收入组资产占比 <strong>{percent.format(highShare)}</strong>{!atStart && "（" + shareChange(highShare, initial.groups[4].wealthShare) + "）"}。</p>
-        {comparison && (
-          <p>低收入组资产占比为 <strong>{percent.format(lowShare)}</strong>，与 {comparison.label} 同年的 <strong>{percent.format(comparison.frame.groups[0].wealthShare)}</strong> 相比，{shareChange(lowShare, comparison.frame.groups[0].wealthShare)}。</p>
-        )}
+        {adjustment && <p className="adjustment-note">本次调整：{adjustment}。</p>}
+        <p>{firstSentence}</p>
+        <p>{secondSentence}</p>
       </div>
     </section>
   );

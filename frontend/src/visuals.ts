@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { GROUPS } from "./data";
 import type { Theme } from "./data";
@@ -42,8 +42,10 @@ export function useReducedMotion() {
 
 export function useCanvas(draw: (context: CanvasRenderingContext2D, width: number, height: number) => void) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const drawRef = useRef(draw);
+  const paintRef = useRef<(() => void) | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = canvas.current;
     if (!element) return;
     const context = element.getContext("2d");
@@ -59,13 +61,21 @@ export function useCanvas(draw: (context: CanvasRenderingContext2D, width: numbe
       if (element.height !== pixelsHigh) element.height = pixelsHigh;
       context.setTransform(scale, 0, 0, scale, 0, 0);
       context.clearRect(0, 0, width, height);
-      draw(context, width, height);
+      drawRef.current(context, width, height);
     };
 
-    paint();
+    paintRef.current = paint;
     const observer = new ResizeObserver(paint);
     observer.observe(element);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      paintRef.current = null;
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    drawRef.current = draw;
+    paintRef.current?.();
   }, [draw]);
 
   return canvas;
