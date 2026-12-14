@@ -29,7 +29,7 @@ const prototype = "现行课堂原型设定，适用范围限于本次教学模�
 const classroomParameters: Parameter[] = (Object.keys(CLASSROOM_FIELDS) as NumericClassroomKey[]).map(key => ({
   ...CLASSROOM_FIELDS[key],
   key, classroomKey: key, kind: "number", value: CLASSROOM_DEFAULTS[key], status: "teaching", source: prototype,
-  technical: { strength: "捐赠强度系数 λ（课堂以百分比显示）", amount: "基准捐赠绝对额", intervention: "政策干预起始时点（按仿真年份）" }[key],
+  technical: { strength: "捐赠强度系数 λ（课堂以百分比显示）", amount: "基准捐赠绝对额", intervention: "政策实施起始年份（按仿真年份）" }[key],
 }));
 
 export const SETTINGS_GROUPS: { id: string; title: string; description: string; items: Parameter[] }[] = [
@@ -76,7 +76,8 @@ export const SETTINGS_GROUPS: { id: string; title: string; description: string; 
   {
     id: "donation", title: "第三次分配机制", description: "课堂情景中公益捐赠的设置，以及捐赠如何参与计税。",
     items: [
-      { key: "scenario", kind: "scenario", label: "政策情景", technical: "分配制度组合", unit: "情景", status: "teaching", source: prototype },
+      { key: "scenario", kind: "scenario", label: "干预政策", technical: "分配制度组合", unit: "情景", status: "teaching", source: prototype },
+      { key: "free-world", kind: "reference", label: "未干预世界怎样得到", technical: "无政策参照口径", value: "同一起点、不实施任何政策的模拟结果；A 无政策情景与未干预完全一致", unit: "口径", status: "teaching", source: prototype },
       ...classroomParameters,
       { key: "deduction", kind: "reference", label: "捐赠后怎样计算所得税", technical: "公益捐赠税前扣除", value: "先从计税收入中扣除捐赠，第一版无额外上限", unit: "规则", status: "confirmed", source: "教师确认记录（模型规格）" },
       { key: "donation-calibration", kind: "reference", label: "实际受益对象和逐户捐款标准", technical: "受益方、转付路径与捐赠基数校准", unit: "待老师提供", status: "pending" },

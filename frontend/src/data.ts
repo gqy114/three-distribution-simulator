@@ -1,5 +1,6 @@
 export type Scenario = "baseline" | "redistribution" | "donation";
-export type ChartMode = "amount" | "share" | "low";
+export type ChartMode = "amount" | "share";
+export type CompareView = "side" | "overlay" | "effect";
 export type Theme = "console" | "projection";
 export interface ClassroomSettings {
   scenario: Scenario;
@@ -17,9 +18,9 @@ export const GROUPS = [
 ];
 
 export const SCENARIOS: { id: Scenario; code: string; label: string; description: string }[] = [
-  { id: "baseline", code: "A", label: "基准", description: "观察劳动与资产收益随时间累积。" },
-  { id: "redistribution", code: "B", label: "再分配", description: "观察所得税与社保医保的示意效果。" },
-  { id: "donation", code: "C", label: "叠加捐赠", description: "在再分配情景上加入公益捐赠。" },
+  { id: "baseline", code: "A", label: "无政策", description: "不实施任何政策，与未干预世界相同。" },
+  { id: "redistribution", code: "B", label: "再分配", description: "从政策年份起加入所得税与社保医保。" },
+  { id: "donation", code: "C", label: "叠加捐赠", description: "在再分配基础上，从政策年份起加入公益捐赠。" },
 ];
 
 export const STAGES = [
@@ -29,9 +30,9 @@ export const STAGES = [
 ];
 
 export const CLASS_QUESTIONS = [
-  { label: "低收入组财富", text: "政策生效后，低收入组的财富占比怎样变了？" },
-  { label: "收入结构", text: "与第 0 年相比，中等收入组的户数占比有什么变化？" },
-  { label: "总体财富", text: "从第 0 年到当前年份，家庭总资产如何变化？" },
+  { label: "低收入组财富", text: "实施捐赠政策后，和不实施相比，低收入组的财富占比有什么不同？" },
+  { label: "收入结构", text: "实施政策后，和不实施相比，中等收入组的户数占比有什么不同？" },
+  { label: "总体财富", text: "实施政策后，和不实施相比，家庭总资产的差距怎样随时间变化？" },
 ];
 
 export const LAST_YEAR = 50;
@@ -75,6 +76,31 @@ export function demoTimeline(settings: ClassroomSettings) {
 }
 
 export type YearFrame = ReturnType<typeof demoTimeline>[number];
+
+// 未干预世界：同一起点、政策从未实施。A 情景的响应项为零，与"不实施政策"完全一致。
+export interface WorldFrames { policy: YearFrame[]; free: YearFrame[] }
+export function worldTimeline(settings: ClassroomSettings): WorldFrames {
+  return { policy: demoTimeline(settings), free: demoTimeline({ ...settings, scenario: "baseline" }) };
+}
+
+export type EffectMetric = "lowWealth" | "highWealth" | "midHouseholds" | "lowHouseholds";
+export const EFFECT_METRICS: { id: EffectMetric; label: string; group: number; kind: "wealth" | "household" }[] = [
+  { id: "lowWealth", label: "低收入组财富占比", group: 0, kind: "wealth" },
+  { id: "highWealth", label: "高收入组财富占比", group: 4, kind: "wealth" },
+  { id: "midHouseholds", label: "中等收入组户数占比", group: 2, kind: "household" },
+  { id: "lowHouseholds", label: "低收入组户数占比", group: 0, kind: "household" },
+];
+
+// 政策效果 = 同一年份下，干预 − 未干预。占比类单位为百分点。
+export function metricValue(frame: YearFrame, metric: EffectMetric) {
+  const entry = EFFECT_METRICS.find(item => item.id === metric)!;
+  const group = frame.groups[entry.group];
+  return entry.kind === "wealth" ? group.wealthShare : group.householdShare;
+}
+export function effectPoints(frames: WorldFrames, metric: EffectMetric): number[] {
+  return frames.policy.map((frame, index) => shareDifference(metricValue(frame, metric), metricValue(frames.free[index], metric)));
+}
+
 export const money = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 0 });
 export const percent = new Intl.NumberFormat("zh-CN", { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 });
 

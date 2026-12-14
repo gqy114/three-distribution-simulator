@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { CSSProperties } from "react";
-import { GROUPS } from "./data";
+import { money } from "./data";
 import type { ClassroomSettings, Theme, YearFrame } from "./data";
 import { groupColor, groupStyle, useCanvas } from "./visuals";
 import type { GroupInteraction } from "./visuals";
@@ -62,6 +62,7 @@ interface FlowProps {
   interaction: GroupInteraction;
   compact?: boolean;
   pulseKey?: string | null;
+  free?: boolean;
 }
 
 function useFlowModel(frame: YearFrame, classroom: ClassroomSettings) {
@@ -86,9 +87,9 @@ function useFlowModel(frame: YearFrame, classroom: ClassroomSettings) {
   }, [frame, classroom]);
 }
 
-export function FlowDiagram({ frame, classroom, theme, reducedMotion, interaction, compact, pulseKey }: FlowProps) {
+export function FlowDiagram({ frame, classroom, theme, reducedMotion, interaction, compact, pulseKey, free }: FlowProps) {
   const { active, onHover, onPin } = interaction;
-  const model = useFlowModel(frame, classroom);
+  const model = useFlowModel(frame, free ? { ...classroom, scenario: "baseline" } : classroom);
   const hostRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef({ model, active, theme, reducedMotion, compact });
   stateRef.current = { model, active, theme, reducedMotion, compact };
@@ -172,9 +173,9 @@ export function FlowDiagram({ frame, classroom, theme, reducedMotion, interactio
   const zoneDim = (index: number) => active !== null && index !== active;
 
   return (
-    <div className={"flow-diagram" + (compact ? " compact" : "")} data-policy={model.policyOn} ref={hostRef}
-      data-pulse={pulseKey || undefined}>
-      <canvas ref={canvas} className="flow-canvas" aria-hidden="true" />
+    <div className={"flow-diagram" + (compact ? " compact" : "") + (free ? " free-world" : "")} data-policy={model.policyOn} ref={hostRef}
+      data-pulse={free ? undefined : pulseKey || undefined}>
+      {!free && <canvas ref={canvas} className="flow-canvas" aria-hidden="true" />}
       {ZONE_ORDER.map((index, row) => {
         const rect = ZONE_RECTS[row];
         const entry = frame.groups[index];
@@ -187,25 +188,26 @@ export function FlowDiagram({ frame, classroom, theme, reducedMotion, interactio
             onPointerEnter={() => onHover(index)} onPointerLeave={() => onHover(null)}
             onFocus={() => onHover(index)} onBlur={() => onHover(null)} onClick={() => onPin(index)}>
             <span className="flow-zone-label">{entry.label}</span>
+            <span className="flow-zone-count">{money.format(entry.households)} 户</span>
             <ZoneDots frame={frame} index={index} theme={theme} active={active} />
           </button>
         );
       })}
-      <div className="flow-hub" style={{ left: GOV_RECT.x * 100 + "%", top: GOV_RECT.y * 100 + "%", width: GOV_RECT.w * 100 + "%", height: GOV_RECT.h * 100 + "%" }}>
+      {!free && <div className="flow-hub" style={{ left: GOV_RECT.x * 100 + "%", top: GOV_RECT.y * 100 + "%", width: GOV_RECT.w * 100 + "%", height: GOV_RECT.h * 100 + "%" }}>
         <strong>政府账户</strong><span>所得税 · 社保医保</span>
-      </div>
-      <div className="flow-hub" style={{ left: CHARITY_RECT.x * 100 + "%", top: CHARITY_RECT.y * 100 + "%", width: CHARITY_RECT.w * 100 + "%", height: CHARITY_RECT.h * 100 + "%" }}>
+      </div>}
+      {!free && <div className="flow-hub" style={{ left: CHARITY_RECT.x * 100 + "%", top: CHARITY_RECT.y * 100 + "%", width: CHARITY_RECT.w * 100 + "%", height: CHARITY_RECT.h * 100 + "%" }}>
         <strong>公益机构</strong><span>公益捐赠</span>
-      </div>
-      {!model.policyOn && <p className="flow-idle">政策尚未生效</p>}
-      <div className="flow-legend" aria-label="资金流图例">
+      </div>}
+      {free ? <p className="flow-idle">无政策资金流</p> : !model.policyOn && <p className="flow-idle">政策尚未生效</p>}
+      {!free && <div className="flow-legend" aria-label="资金流图例">
         {(Object.keys(FLOW_META) as FlowKind[]).map(kind => (
           <span key={kind} style={{ "--flow": flowColor(kind, theme) } as CSSProperties} data-on={model.scales[kind] > 0}>
             <i aria-hidden="true" />{FLOW_META[kind].label}
           </span>
         ))}
-      </div>
-      <p className="flow-note">流向示意；粒子数量不代表金额</p>
+      </div>}
+      {!free && <p className="flow-note">流向示意；粒子数量不代表金额</p>}
     </div>
   );
 }

@@ -1,15 +1,15 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent } from "react";
-import { GROUPS, money, percent, shareDifference } from "./data";
-import type { Theme, YearFrame } from "./data";
+import { money, percent, shareDifference } from "./data";
+import type { CompareView, Theme, WorldFrames, YearFrame } from "./data";
 import { groupColor, groupStyle, palette, useCanvas } from "./visuals";
 import type { GroupInteraction } from "./visuals";
 
 interface DistributionProps {
-  frame: YearFrame;
-  next: YearFrame;
+  worlds: WorldFrames;
+  year: number;
   progress: number;
-  initial: YearFrame;
+  layout: CompareView;
   theme: Theme;
   interaction: GroupInteraction;
 }
@@ -76,6 +76,11 @@ function mix(from: number, to: number, progress: number) {
   return from + (to - from) * progress;
 }
 
+function effectText(delta: number) {
+  if (Math.abs(delta) < .05) return "≈ 持平";
+  return (delta > 0 ? "▲ " : "▼ ") + Math.abs(delta).toFixed(1);
+}
+
 function cakeGeometry(width: number, height: number, totalAssets: number, peak: number) {
   const scale = Math.sqrt(totalAssets / peak);
   const radius = Math.min(width * .43, height * .485) * scale;
@@ -92,11 +97,11 @@ function cutAngles(frame: YearFrame, next: YearFrame, progress: number) {
   });
 }
 
-export function WealthChart({ frame, next, progress, initial, peak, theme, interaction }: DistributionProps & { peak: number }) {
-  const { active, pinned, onHover, onPin } = interaction;
-  const [cakeMode, setCakeMode] = useState<"share" | "amount">("share");
-  const amountMode = cakeMode === "amount";
-  const group = active === null ? null : frame.groups[active];
+function CakeCanvas({ frame, next, progress, peak, ghost, theme, interaction, label, onPoint }: {
+  frame: YearFrame; next: YearFrame; progress: number; peak: number; ghost: boolean; theme: Theme; interaction: GroupInteraction; label: string;
+  onPoint?: (point: { x: number; y: number; group: number } | null) => void;
+}) {
+  const { active, onHover, onPin } = interaction;
   const angles = cutAngles(frame, next, progress);
   const displayAssets = mix(frame.totalAssets, next.totalAssets, progress);
   const canvas = useCanvas((context, width, height) => {
@@ -123,7 +128,7 @@ export function WealthChart({ frame, next, progress, initial, peak, theme, inter
       const { start, end, cx, cy, index, alpha } = slice;
       const low = Math.max(0, start);
       const high = Math.min(Math.PI, end);
-      context.globalAlpha = alpha;
+      context.globalAlpha = alpha * (ghost ? .55 : 1);
       context.beginPath();
       if (low < high) {
         context.ellipse(cx, cy, radius, rise, 0, low, high);
@@ -144,14 +149,14 @@ export function WealthChart({ frame, next, progress, initial, peak, theme, inter
 
     for (const slice of slices) {
       const { start, end, cx, cy, index, alpha } = slice;
-      context.globalAlpha = alpha;
+      context.globalAlpha = alpha * (ghost ? .5 : 1);
       context.beginPath();
       context.moveTo(cx, cy);
       context.ellipse(cx, cy, radius, rise, 0, start, end);
       context.closePath();
       const glaze = context.createLinearGradient(0, cy - rise, 0, cy + rise);
-      glaze.addColorStop(0, groupColor(index, theme) + "b5");
-      glaze.addColorStop(1, groupColor(index, theme));
+      glaze.addColorStop(0, groupColor(index, theme) + (ghost ? "55" : "b5"));
+      glaze.addColorStop(1, groupColor(index, theme) + (ghost ? "88" : ""));
       context.fillStyle = glaze;
       if (index === active) {
         context.shadowBlur = 18;
@@ -159,9 +164,11 @@ export function WealthChart({ frame, next, progress, initial, peak, theme, inter
       }
       context.fill();
       context.shadowBlur = 0;
-      context.strokeStyle = colors.background;
-      context.lineWidth = 2;
+      context.strokeStyle = ghost ? groupColor(index, theme) : colors.background;
+      context.lineWidth = ghost ? 1.4 : 2;
+      if (ghost) context.setLineDash([5, 4]);
       context.stroke();
+      context.setLineDash([]);
     }
     context.globalAlpha = 1;
   });
@@ -171,7 +178,6 @@ export function WealthChart({ frame, next, progress, initial, peak, theme, inter
     const geometry = cakeGeometry(box.width, box.height, displayAssets, peak);
     const x = (event.clientX - box.left - geometry.x) / geometry.radius;
     const y = (event.clientY - box.top - geometry.y) / geometry.rise;
-    // Leave a small tolerance so a slice stays highlighted when it moves outwards.
     if (Math.hypot(x, y) > (active === null ? 1 : 1.15)) return null;
     const raw = Math.atan2(y, x);
     const angle = raw < -Math.PI / 2 ? raw + Math.PI * 2 : raw;
@@ -179,8 +185,57 @@ export function WealthChart({ frame, next, progress, initial, peak, theme, inter
     return index < 0 ? null : index;
   }
 
+  return <canvas ref={canvas} className="cake" role="img" aria-label={label}
+    onPointerMove={event => {
+      const index = pointedGroup(event);
+      onHover(index);
+      onPoint?.(index === null ? null : { x: event.clientX, y: event.clientY, group: index });
+    }}
+    onPointerLeave={() => { onHover(null); onPoint?.(null); }}
+    onPointerDown={event => { const index = pointedGroup(event); if (index !== null) onPin(index); }} />;
+}
+
+export function WealthChart({ worlds, year, progress, layout, theme, interaction }: DistributionProps) {
+  const { active, pinned, onHover, onPin } = interaction;
+  const [cakeMode, setCakeMode] = useState<"share" | "amount">("share");
+  const [point, setPoint] = useState<{ x: number; y: number; group: number } | null>(null);
+  const card = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!point || !card.current) return;
+    const place = () => {
+      if (!card.current) return;
+      const { width, height } = card.current.getBoundingClientRect();
+      const clamp = (value: number, limit: number) => Math.max(8, Math.min(value, limit - 8));
+      const roomRight = window.innerWidth - point.x >= width + 22;
+      const roomLeft = point.x >= width + 22;
+      const left = roomRight ? point.x + 14 : roomLeft ? point.x - width - 14 : point.x - width / 2;
+      const top = roomRight || roomLeft ? point.y - height / 2
+        : point.y >= height + 22 ? point.y - height - 14 : point.y + 14;
+      card.current.style.left = clamp(left, window.innerWidth - width) + "px";
+      card.current.style.top = clamp(top, window.innerHeight - height) + "px";
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(card.current);
+    window.addEventListener("resize", place);
+    return () => { observer.disconnect(); window.removeEventListener("resize", place); };
+  }, [point]);
+  const amountMode = cakeMode === "amount";
+  const frames = worlds.policy;
+  const frame = frames[year];
+  const next = frames[Math.min(year + 1, 50)];
+  const freeFrame = worlds.free[year];
+  const freeNext = worlds.free[Math.min(year + 1, 50)];
+  const initial = frames[0];
+  // 两个蛋糕共用同一缩放基准，尺寸差异反映总资产差异。
+  const peak = Math.max(...frames.map(entry => entry.totalAssets), ...worlds.free.map(entry => entry.totalAssets));
+  const group = active === null ? null : frame.groups[active];
+  const cakeLabel = (world: YearFrame, name: string) => "第 " + year + " 年" + name + (amountMode ? "各组资产金额。" : "财富占比。")
+    + world.groups.map(entry => entry.label + (amountMode ? money.format(entry.assets) + " 万元" : percent.format(entry.wealthShare))).join("，");
+  const sideBySide = layout === "side";
+
   return (
-    <article className="module detail-panel wealth-panel">
+    <article className={"module detail-panel wealth-panel" + (sideBySide ? "" : " single-cake")} data-layout={layout}>
       <div className="panel-heading">
         <div className="heading-left">
           <h2>财富分配蛋糕</h2>
@@ -192,11 +247,42 @@ export function WealthChart({ frame, next, progress, initial, peak, theme, inter
         </div>
       </div>
       <p className="chart-question" key={cakeMode}>{amountMode ? "各阶层拥有多少财富？" : "各阶层占社会总财富的多少？"}</p>
-      <div className="wealth-body">
+      {sideBySide ? (
+        <div className="wealth-pair">
+          <section className="cake-world" data-world="policy" aria-label="干预世界的财富蛋糕">
+            <h3 className="world-tag"><i aria-hidden="true" />干预</h3>
+            <CakeCanvas frame={frame} next={next} progress={progress} peak={peak} ghost={false} theme={theme} interaction={interaction} label={cakeLabel(frame, "干预世界")} onPoint={setPoint} />
+            <p className="cake-reading">总资产为期初的 <strong>{(frame.totalAssets / initial.totalAssets).toFixed(2)}</strong> 倍</p>
+          </section>
+          <div className="cake-effects" aria-label="逐组政策效果">
+            <h3>政策效果 · {amountMode ? "万元" : "百分点"}</h3>
+            {frame.groups.map((entry, index) => {
+              const delta = amountMode ? Math.round(entry.assets) - Math.round(freeFrame.groups[index].assets)
+                : shareDifference(entry.wealthShare, freeFrame.groups[index].wealthShare);
+              const magnitude = amountMode ? money.format(Math.abs(delta)) + " 万元" : Math.abs(delta).toFixed(1);
+              const near0 = Math.abs(delta) < (amountMode ? 1 : .05);
+              return <button key={entry.code} type="button" style={groupStyle(index, theme)} data-active={index === active} data-direction={near0 ? 0 : Math.sign(delta)}
+                aria-pressed={index === pinned} onFocus={() => onHover(index)} onBlur={() => onHover(null)}
+                onPointerEnter={() => onHover(index)} onPointerLeave={() => onHover(null)} onClick={() => onPin(index)}
+                title={entry.label + " 政策效果 " + (near0 ? "持平" : (delta > 0 ? "高出 " : "低出 ") + magnitude + (amountMode ? "" : " 个百分点"))}>
+                <Avatar index={index} />
+                <span className="effect-group">
+                  <span>{entry.label}</span>
+                  <strong>{near0 ? "≈" : (delta > 0 ? "▲" : "▼") + magnitude}</strong>
+                </span>
+              </button>;
+            })}
+          </div>
+          <section className="cake-world" data-world="free" aria-label="未干预世界的财富蛋糕">
+            <h3 className="world-tag"><i aria-hidden="true" />未干预</h3>
+            <CakeCanvas frame={freeFrame} next={freeNext} progress={progress} peak={peak} ghost theme={theme} interaction={interaction} label={cakeLabel(freeFrame, "未干预世界")} onPoint={setPoint} />
+            <p className="cake-reading">总资产为期初的 <strong>{(freeFrame.totalAssets / initial.totalAssets).toFixed(2)}</strong> 倍</p>
+          </section>
+        </div>
+      ) : (
+        <div className="wealth-body">
         <div className="cake-stage">
-          <canvas ref={canvas} id="cake" className="cake" role="img" aria-label={"第 " + frame.year + " 年" + (amountMode ? "各组资产金额。" : "财富占比。") + frame.groups.map(entry => entry.label + (amountMode ? money.format(entry.assets) + " 万元" : percent.format(entry.wealthShare))).join("，")}
-            onPointerMove={event => onHover(pointedGroup(event))} onPointerLeave={() => onHover(null)}
-            onPointerDown={event => { const index = pointedGroup(event); if (index !== null) onPin(index); }} />
+          <CakeCanvas frame={frame} next={next} progress={progress} peak={peak} ghost={false} theme={theme} interaction={interaction} label={cakeLabel(frame, "干预世界")} onPoint={setPoint} />
           <div className="cake-reading">总资产为期初的 <strong>{(frame.totalAssets / initial.totalAssets).toFixed(2)}</strong> 倍</div>
         </div>
         <div id="cake-legend" className="cake-legend" aria-label={amountMode ? "五组资产金额" : "五组资产占比"}>
@@ -205,15 +291,36 @@ export function WealthChart({ frame, next, progress, initial, peak, theme, inter
               onFocus={() => onHover(index)} onBlur={() => onHover(null)} onPointerEnter={() => onHover(index)}
               onPointerLeave={() => onHover(null)} onClick={() => onPin(index)}>
               <span className="group-label"><Avatar index={index} /><span>{entry.label}</span></span>
-              <strong className="legend-value" key={cakeMode}>{amountMode ? (entry.assets / 10000).toFixed(1) + " 亿元" : percent.format(entry.wealthShare)}</strong>
+              <span className="legend-values">
+                <strong className="legend-value" key={cakeMode}>{amountMode ? (entry.assets / 10000).toFixed(1) + " 亿元" : percent.format(entry.wealthShare)}</strong>
+                <small className="legend-free">未干预 {amountMode ? (freeFrame.groups[index].assets / 10000).toFixed(1) + " 亿" : percent.format(freeFrame.groups[index].wealthShare)}</small>
+              </span>
             </button>
           ))}
         </div>
-      </div>
+        </div>
+      )}
       <p id="wealth-detail" className="chart-detail">
-        {group ? group.label + " · " + money.format(group.assets) + " 万元 · " + money.format(group.assets / group.households * 10000) + " 元/户"
+        {group ? (() => {
+          const freeGroup = freeFrame.groups[active!];
+          const delta = shareDifference(group.wealthShare, freeGroup.wealthShare);
+          const effect = Math.abs(delta) < .05 ? "差异很小" : (delta > 0 ? "高出 " : "低出 ") + Math.abs(delta).toFixed(1) + " 个百分点";
+          return group.label + " · 干预占比 " + percent.format(group.wealthShare) + " · 未干预占比 " + percent.format(freeGroup.wealthShare)
+            + " · 干预 " + money.format(group.assets / group.households * 10000) + " 元/户 · 未干预 " + money.format(freeGroup.assets / freeGroup.households * 10000) + " 元/户 · 占比" + effect;
+        })()
           : "整块随总资产放大，切片表示各组资产占比。"}
       </p>
+      {point && (() => {
+        const policyGroup = frame.groups[point.group];
+        const freeGroup = freeFrame.groups[point.group];
+        const delta = shareDifference(policyGroup.wealthShare, freeGroup.wealthShare);
+        return <div className="cake-hud" ref={card} role="tooltip" style={groupStyle(point.group, theme)}>
+          <strong>{policyGroup.label} · 第 {year} 年</strong>
+          <div className="cake-hud-row"><span>干预</span><b>{percent.format(policyGroup.wealthShare)}</b><em>{money.format(policyGroup.assets / policyGroup.households * 10000)} 元/户</em></div>
+          <div className="cake-hud-row"><span>未干预</span><b>{percent.format(freeGroup.wealthShare)}</b><em>{money.format(freeGroup.assets / freeGroup.households * 10000)} 元/户</em></div>
+          <div className="cake-hud-delta" data-direction={Math.abs(delta) < .05 ? 0 : Math.sign(delta)}>政策效果 {Math.abs(delta) < .05 ? "≈ 持平" : (delta > 0 ? "▲ " : "▼ ") + Math.abs(delta).toFixed(1) + " 个百分点"}</div>
+        </div>;
+      })()}
     </article>
   );
 }
@@ -235,12 +342,18 @@ function outline(context: CanvasRenderingContext2D, widths: number[], center: nu
   context.closePath();
 }
 
-export function HouseholdChart({ frame, next, progress, initial, theme, interaction }: DistributionProps) {
+export function HouseholdChart({ worlds, year, progress, theme, interaction }: DistributionProps) {
   const { active, pinned, onHover, onPin } = interaction;
   const order = [4, 3, 2, 1, 0];
+  const frames = worlds.policy;
+  const frame = frames[year];
+  const next = frames[Math.min(year + 1, 50)];
+  const freeFrame = worlds.free[year];
+  const freeNext = worlds.free[Math.min(year + 1, 50)];
+  const initial = frames[0];
   const group = active === null ? null : frame.groups[active];
-  const delta = active === null ? 0 : shareDifference(frame.groups[active].householdShare, initial.groups[active].householdShare);
-  const deltaText = delta === 0 ? "持平" : (delta > 0 ? "+" : "−") + Math.abs(delta).toFixed(1) + " 个百分点";
+  const delta = active === null ? 0 : shareDifference(frame.groups[active].householdShare, freeFrame.groups[active].householdShare);
+  const deltaText = Math.abs(delta) < .05 ? "差异很小" : (delta > 0 ? "高出 " : "低出 ") + Math.abs(delta).toFixed(1) + " 个百分点";
   const canvas = useCanvas((context, width, height) => {
     const colors = palette[theme];
     const center = width / 2;
@@ -248,6 +361,7 @@ export function HouseholdChart({ frame, next, progress, initial, theme, interact
     const halfWidths = (year: YearFrame) => order.map(index => year.groups[index].householdShare / .4 * maxWidth);
     const laterWidths = halfWidths(next);
     const currentWidths = halfWidths(frame).map((width, index) => mix(width, laterWidths[index], progress));
+    const freeWidths = halfWidths(freeFrame).map((width, index) => mix(width, halfWidths(freeNext)[index], progress));
     context.strokeStyle = colors.grid;
     context.beginPath();
     context.moveTo(center, 0);
@@ -270,17 +384,62 @@ export function HouseholdChart({ frame, next, progress, initial, theme, interact
       context.fillRect(0, top, width, 1);
     }
     context.restore();
+    // 干预与未干预轮廓之间的差异区域：干预更宽为绿、更窄为玫红。
+    for (const [row] of order.entries()) {
+      const top = row * height / 5;
+      const wider = currentWidths[row] >= freeWidths[row];
+      const outer = wider ? currentWidths : freeWidths;
+      const inner = wider ? freeWidths : currentWidths;
+      context.save();
+      context.beginPath();
+      context.rect(0, top, width, height / 5);
+      context.clip();
+      context.beginPath();
+      const knots = (widths: number[], reverse: boolean) => {
+        const points = [{ y: 0, halfWidth: 0 }, ...widths.map((halfWidth, index) => ({ y: (index + .5) * height / 5, halfWidth })), { y: height, halfWidth: 0 }];
+        const list = reverse ? [...points].reverse() : points;
+        if (!reverse) context.moveTo(center, 0);
+        else context.lineTo(center - list[0].halfWidth, list[0].y);
+        for (let index = 1; index < list.length; index++) {
+          const previous = list[index - 1], next = list[index];
+          const middle = (previous.y + next.y) / 2;
+          const side = reverse ? -1 : 1;
+          context.bezierCurveTo(center + side * previous.halfWidth, middle, center + side * next.halfWidth, middle, center + side * next.halfWidth, next.y);
+        }
+      };
+      knots(outer, false);
+      knots(outer, true);
+      context.closePath();
+      context.moveTo(center, 0);
+      knots(inner, false);
+      knots(inner, true);
+      context.closePath();
+      context.fillStyle = wider ? colors.positive : colors.negative;
+      context.globalAlpha = .3;
+      context.fill("evenodd");
+      context.restore();
+    }
+    context.globalAlpha = 1;
     context.strokeStyle = colors.line;
     context.globalAlpha = .7;
     context.lineWidth = 1;
     outline(context, currentWidths, center, height);
     context.stroke();
     context.globalAlpha = 1;
+    // 未干预：群体色虚线轮廓。
     context.strokeStyle = colors.ghost;
+    context.lineWidth = 1.4;
     context.setLineDash([4, 4]);
+    outline(context, freeWidths, center, height);
+    context.stroke();
+    // 第 0 年参照：浅灰点线。
+    context.globalAlpha = .6;
+    context.lineWidth = 1;
+    context.setLineDash([1.5, 3.5]);
     outline(context, halfWidths(initial), center, height);
     context.stroke();
     context.setLineDash([]);
+    context.globalAlpha = 1;
   });
 
   return (
@@ -294,18 +453,22 @@ export function HouseholdChart({ frame, next, progress, initial, theme, interact
         <div className="spindle-labels" aria-label="五个收入组的家庭户数与占比">
           {order.map(index => {
             const entry = frame.groups[index];
+            const rowDelta = shareDifference(entry.householdShare, freeFrame.groups[index].householdShare);
             return <button key={entry.label} type="button" style={groupStyle(index, theme)} data-active={index === active} aria-pressed={index === pinned}
               onFocus={() => onHover(index)} onBlur={() => onHover(null)} onPointerEnter={() => onHover(index)}
               onPointerLeave={() => onHover(null)} onClick={() => onPin(index)}>
               <span>{entry.label}</span>
-              <span className="spindle-value"><strong>{percent.format(entry.householdShare)}</strong><small>{money.format(entry.households)} 户</small></span>
+              <span className="spindle-value">
+                <strong>{percent.format(entry.householdShare)}</strong>
+                <small>{money.format(entry.households)} 户 · <b data-direction={Math.abs(rowDelta) < .05 ? 0 : Math.sign(rowDelta)}>{effectText(rowDelta)}</b></small>
+              </span>
             </button>;
           })}
         </div>
       </div>
       <div className="chart-detail spindle-reading">
-        <span className="line-key"><i />当前</span><span className="line-key ghost"><i />第 0 年</span><span>宽度按家庭户数占比</span>
-        {group && <span id="household-detail">{group.label} {money.format(group.households)} 户 · {percent.format(group.householdShare)} · 较第 0 年 {deltaText}</span>}
+        <span className="line-key"><i />干预</span><span className="line-key ghost"><i />未干预</span><span className="line-key dotted"><i />第 0 年</span><span>宽度按家庭户数占比</span>
+        {group && <span id="household-detail">{group.label} {money.format(group.households)} 户 · {percent.format(group.householdShare)} · 较未干预{deltaText}</span>}
       </div>
     </article>
   );

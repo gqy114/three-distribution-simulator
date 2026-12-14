@@ -6,12 +6,13 @@ import { FlowDiagram } from "./FlowDiagram";
 import { Mechanism } from "./Mechanism";
 import { PolicyComparison } from "./PolicyComparison";
 import { TrendChart } from "./TrendChart";
-import { CLASSROOM_DEFAULTS, CLASS_QUESTIONS, LAST_YEAR, SCENARIOS, STAGES, demoTimeline, percent } from "./data";
-import type { ChartMode, ClassroomSettings, Scenario, Theme, YearFrame } from "./data";
+import { CLASSROOM_DEFAULTS, CLASS_QUESTIONS, LAST_YEAR, SCENARIOS, STAGES, percent, worldTimeline } from "./data";
+import type { ChartMode, ClassroomSettings, CompareView, Theme } from "./data";
 import { Settings } from "./Settings";
 import { SettingNumber } from "./SettingNumber";
 import { CLASSROOM_FIELDS, DEFAULT_RATES } from "./settingsData";
 import { useReducedMotion } from "./visuals";
+import "./effects.css";
 
 const POLICY_STEPS = [
   { id: "growth", label: "劳动与资产收益" },
@@ -37,8 +38,9 @@ function ClassroomControls({ settings, onChange, onReset, onProfessional, resetC
     <aside className="module controls" aria-labelledby="controls-title">
       <div className="controls-body" tabIndex={0} aria-label="课堂参数">
         <h2 id="controls-title">普通设置</h2>
+        <p className="controls-scope">参数只作用于干预一侧，未干预世界始终不变。</p>
         <section className="classroom-field">
-          <h3 id="scenario-title">政策情景</h3>
+          <h3 id="scenario-title">干预政策</h3>
           <div className="scenario-buttons" role="group" aria-labelledby="scenario-title" aria-describedby="scenario-note">
             {SCENARIOS.map(scenario => (
               <button key={scenario.id} type="button" data-scenario={scenario.id} aria-pressed={scenario.id === settings.scenario}
@@ -47,7 +49,7 @@ function ClassroomControls({ settings, onChange, onReset, onProfessional, resetC
               </button>
             ))}
           </div>
-          <p id="scenario-note" className="helper"><strong>本情景</strong> · {current.description}</p>
+          <p id="scenario-note" className="helper"><strong>本政策</strong> · {current.description}</p>
         </section>
         <section className="classroom-field">
           <div className="field-heading">
@@ -97,8 +99,9 @@ function ClassroomControls({ settings, onChange, onReset, onProfessional, resetC
 
 export function App() {
   const [classroom, setClassroom] = useState(CLASSROOM_DEFAULTS);
-  const [comparison, setComparison] = useState<Scenario | "">("baseline");
   const [view, setView] = useState<"trend" | "flow">("trend");
+  const [requestedLayout, setRequestedLayout] = useState<CompareView>("side");
+  const [basis, setBasis] = useState<"free" | "before">("free");
   const [animateTrendIntro, setAnimateTrendIntro] = useState(true);
   const [position, setPosition] = useState(20);
   const positionRef = useRef(20);
@@ -116,27 +119,38 @@ export function App() {
   const systemReducedMotion = useReducedMotion();
   const reducedMotion = motionOverride ?? systemReducedMotion;
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+  const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight);
   useEffect(() => {
-    const updateWidth = () => setViewportWidth(window.innerWidth);
+    const updateWidth = () => { setViewportWidth(window.innerWidth); setViewportHeight(window.innerHeight); };
     window.addEventListener("resize", updateWidth);
     return () => window.removeEventListener("resize", updateWidth);
   }, []);
   const chartFontScale = (presentation ? 1.2 : 1) * Math.max(1, Math.min(1.25, viewportWidth / 1920));
+  // 矮屏下并列图一无法保持可读时自动降级为叠加，两个世界仍然同屏。
+  const compactScreen = !presentation && (viewportHeight < 820 || viewportWidth < 1200);
+  const layout: CompareView = requestedLayout === "side" && compactScreen ? "overlay" : requestedLayout;
   const [hovered, setHovered] = useState<number | null>(null);
   const [pinned, setPinned] = useState<number | null>(null);
   const [question, setQuestion] = useState(0);
   const [adjustment, setAdjustment] = useState<string | null>(null);
+  const [lockHint, setLockHint] = useState(false);
+  useEffect(() => {
+    if (!lockHint) return;
+    const timer = setTimeout(() => setLockHint(false), 3200);
+    return () => clearTimeout(timer);
+  }, [lockHint]);
   const previousSettings = useRef(CLASSROOM_DEFAULTS);
   const passedPolicy = useRef(new Set<string>());
   const [pulse, setPulse] = useState<string | null>(null);
-  const frames = useMemo(() => demoTimeline(classroom), [classroom]);
-  const comparative = useMemo(() => {
-    const selection = SCENARIOS.find(item => item.id === comparison && item.id !== classroom.scenario);
-    return selection ? { label: selection.code + " " + selection.label, frames: demoTimeline({ ...classroom, scenario: selection.id }) } : null;
-  }, [classroom, comparison]);
+  useEffect(() => {
+    if (!pulse) return;
+    const timer = setTimeout(() => setPulse(null), 1000);
+    return () => clearTimeout(timer);
+  }, [pulse]);
+  const worlds = useMemo(() => worldTimeline(classroom), [classroom]);
+  const frames = worlds.policy;
   const frame = frames[year];
   const intervention = classroom.scenario === "baseline" ? null : classroom.intervention;
-  const before = intervention !== null && intervention > 0 ? frames[intervention - 1] : null;
   const current = SCENARIOS.find(item => item.id === classroom.scenario)!;
   const policyStage = classroom.scenario === "donation" && classroom.strength > 0 && classroom.amount > 0 ? STAGES[2] : STAGES[1];
   const pulseKey = classroom.scenario + "/" + intervention;
@@ -152,12 +166,11 @@ export function App() {
     setView("flow");
   };
   function updateClassroom(settings: ClassroomSettings) {
-    if (settings.scenario !== classroom.scenario && settings.scenario === comparison) setComparison(classroom.scenario);
     const previous = previousSettings.current;
     const notes: string[] = [];
     if (settings.scenario !== previous.scenario) {
       const next = SCENARIOS.find(item => item.id === settings.scenario)!;
-      notes.push("切换到 " + next.code + " " + next.label + " 情景");
+      notes.push("干预政策改为 " + next.code + " " + next.label);
     }
     if (settings.strength !== previous.strength) notes.push((settings.strength > previous.strength ? "提高了" : "降低了") + "高收入家庭的捐赠力度");
     if (settings.amount !== previous.amount) notes.push((settings.amount > previous.amount ? "提高了" : "降低了") + "基准捐赠金额");
@@ -254,7 +267,7 @@ export function App() {
   }, []);
 
   return (
-    <div className="instrument" data-theme={theme} data-presentation={presentation || undefined}>
+    <div className="instrument" data-theme={theme} data-presentation={presentation || undefined} data-motion={reducedMotion ? "reduced" : undefined}>
       <header className="topbar">
         <div className="brand">
           <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span><span>三次分配实验台</span>
@@ -281,29 +294,33 @@ export function App() {
       <main className="workspace">
         <section className="classroom-context" aria-label="当前课堂情景">
           <div className="scenario-strip">
-            <strong className="current-scenario">当前：{current.code} {current.label}</strong>
-            <label className="reference-scenario">对照
-              <select id="comparison" value={comparison} onChange={event => {
-                const scenario = event.target.value as Scenario | "";
-                setComparison(scenario);
-                if (scenario) { setMode("low"); setView("trend"); }
-                else if (mode === "low") setMode("amount");
-              }}>
-                <option value="">未开启</option>
-                {SCENARIOS.map(scenario => <option key={scenario.id} value={scenario.id} disabled={scenario.id === classroom.scenario}>{scenario.code} {scenario.label}</option>)}
-              </select>
-            </label>
+            <strong className="current-scenario">干预：{current.code} {current.label}</strong>
+            <button type="button" className="free-scenario" aria-pressed={true}
+              title="锁定未干预：未干预世界固定为同一起点、不实施政策，课堂参数只改变干预一侧。"
+              onClick={() => setLockHint(true)}>
+              <i aria-hidden="true" />未干预<small>同样的起点，不实施该政策</small><span className="lock-mark">已锁定</span>
+            </button>
+            {lockHint && <span className="lock-hint" role="status">未干预已锁定，不随参数变化</span>}
             <strong className="context-year">第 {year} 年</strong>
             {modified > 0 && <span className="custom-badge">含自定义参数</span>}
+            <div className="segmented layout-switch" role="group" aria-label="视图布局">
+              {([["side", "并列"], ["overlay", "叠加"], ["effect", "差值"]] as const).map(([id, label]) => (
+                <button key={id} type="button" data-layout={id} aria-pressed={requestedLayout === id}
+                  title={id === "side" && compactScreen ? "当前屏幕高度较小，并列自动以叠加显示" : undefined}
+                  onClick={() => { setRequestedLayout(id); if (id === "effect") setView("trend"); }}>{label}</button>
+              ))}
+            </div>
             <div className="segmented view-switch" role="group" aria-label="主图视图">
               <button type="button" data-view="trend" aria-pressed={view === "trend"} onClick={() => setView("trend")}>财富趋势</button>
               <button type="button" data-view="flow" aria-pressed={view === "flow"} onClick={showFlow}>资金流</button>
             </div>
           </div>
           <div className="classroom-question">
-            <p><span>课堂问题</span> {question === 0 && intervention === null
-              ? "从第 0 年到当前年份，低收入组的财富占比怎样变了？"
-              : CLASS_QUESTIONS[question].text}</p>
+            <p><span>课堂问题</span> {intervention === null
+              ? "当前干预政策为无政策，两个世界相同。选择 B 或 C 后，观察实施政策与不实施的差别。"
+              : question === 0
+                ? "从第 " + intervention + " 年起实施" + (classroom.scenario === "donation" ? "捐赠政策" : "再分配政策") + "，和不实施相比，低收入组的财富占比有什么不同？"
+                : CLASS_QUESTIONS[question].text}</p>
             <select aria-label="切换课堂问题" value={question} onChange={event => setQuestion(Number(event.target.value))}>
               {CLASS_QUESTIONS.map((item, index) => <option key={item.label} value={index}>{item.label}</option>)}
             </select>
@@ -313,38 +330,30 @@ export function App() {
           {!presentation &&
             <ClassroomControls settings={classroom} resetCount={resetCount} onChange={updateClassroom}
               onReset={restoreClassroom} onProfessional={openSettings} />}
-          <section className="charts" aria-label="联动图表">
-            {view === "trend" ? <TrendChart frames={frames} comparison={comparative} year={year} position={position} mode={mode} theme={theme}
+          <section className="charts" aria-label="联动图表" data-flowstrip={presentation && view === "trend" || undefined}>
+            {view === "trend" ? <TrendChart worlds={worlds} layout={layout} year={year} position={position} mode={mode} theme={theme}
               animateIntro={animateTrendIntro}
               intervention={intervention} policyPath={intervention === null ? null : policyStage.path.join(" → ")}
               pulse={pulse === pulseKey} reducedMotion={reducedMotion} fontScale={chartFontScale} interaction={interaction} onYear={selectYear} onMode={setMode} />
-              : <Mechanism frame={frame} classroom={classroom} theme={theme}
+              : <Mechanism worlds={worlds} year={year} layout={layout} classroom={classroom} theme={theme}
                 reducedMotion={reducedMotion} interaction={interaction} pulseKey={pulse === pulseKey ? pulseKey : null} />}
             <div className="detail-grid">
-              <WealthChart frame={frame} next={frames[Math.min(year + 1, LAST_YEAR)]} progress={reducedMotion ? 0 : position - year}
-                initial={frames[0]} peak={Math.max(...frames.map(entry => entry.totalAssets))} theme={theme} interaction={interaction} />
-              <HouseholdChart frame={frame} next={frames[Math.min(year + 1, LAST_YEAR)]} progress={reducedMotion ? 0 : position - year}
-                initial={frames[0]} theme={theme} interaction={interaction} />
+              <WealthChart worlds={worlds} year={year} progress={reducedMotion ? 0 : position - year}
+                layout={layout} theme={theme} interaction={interaction} />
+              <HouseholdChart worlds={worlds} year={year} progress={reducedMotion ? 0 : position - year}
+                layout={layout} theme={theme} interaction={interaction} />
             </div>
-            {!presentation &&
-              <div className="result-row">
-                <PolicyComparison frame={frame} before={before} intervention={intervention}
-                  comparison={comparative ? { label: comparative.label, frame: comparative.frames[year] } : null}
-                  reducedMotion={reducedMotion} />
-                <ExperimentObservation frame={frame} initial={frames[0]} before={before} intervention={intervention}
-                  comparison={comparative ? { label: comparative.label, frame: comparative.frames[year] } : null}
-                  adjustment={adjustment} />
-              </div>}
+            <div className="result-row">
+              <PolicyComparison frames={worlds} year={year} intervention={intervention}
+                basis={basis} onBasis={setBasis} onYear={selectYear}
+                reducedMotion={reducedMotion} active={interaction.active} adjustment={adjustment} />
+              <ExperimentObservation frames={worlds} year={year} intervention={intervention} adjustment={adjustment} />
+            </div>
             {presentation && view === "trend" &&
-              <div className="presentation-band">
-                <section className="module flow-strip" aria-label="精简资金流">
-                  <FlowDiagram frame={frame} classroom={classroom} theme={theme} reducedMotion={reducedMotion}
-                    interaction={interaction} compact pulseKey={pulse === pulseKey ? pulseKey : null} />
-                </section>
-                <PolicyComparison frame={frame} before={before} intervention={intervention}
-                  comparison={comparative ? { label: comparative.label, frame: comparative.frames[year] } : null}
-                  reducedMotion={reducedMotion} />
-              </div>}
+              <section className="module flow-strip" aria-label="精简资金流">
+                <FlowDiagram frame={frame} classroom={classroom} theme={theme} reducedMotion={reducedMotion}
+                  interaction={interaction} compact pulseKey={pulse === pulseKey ? pulseKey : null} />
+              </section>}
           </section>
         </div>
         <section className="timeline" aria-label="仿真时间轴">
@@ -364,8 +373,8 @@ export function App() {
               <input className="instrument-slider" id="year" type="range" min="0" max={LAST_YEAR} step="0.001" value={position}
                 aria-valuetext={"第 " + year + " 年"}
                 aria-keyshortcuts="ArrowLeft ArrowRight" onChange={event => selectYear(event.target.valueAsNumber)} />
-              {intervention !== null && <button type="button" className="policy-marker" title={"跳到干预年份 " + intervention}
-                aria-label={"跳到干预年份 " + intervention} onClick={() => selectYear(intervention)}>
+              {intervention !== null && <button type="button" className="policy-marker" title={"跳到政策实施年份 第 " + intervention + " 年"}
+                aria-label={"跳到政策实施年份 第 " + intervention + " 年"} onClick={() => selectYear(intervention)}>
                 <span>政策 · 第 {intervention} 年</span>
               </button>}
             </div>
@@ -376,7 +385,11 @@ export function App() {
       {settingsGroup !== null && <Settings initialGroup={settingsGroup} classroom={classroom} rates={applied}
         modified={modified} resetCount={resetCount} onClassroom={updateClassroom}
         preview={"第 " + year + " 年 · 低收入组资产占比 " + percent.format(frame.groups[0].wealthShare)}
-        onRate={(key, value) => setApplied(current => ({ ...current, [key]: value }))}
+        onRate={(key, value) => {
+          setApplied(current => ({ ...current, [key]: value }));
+          const index = Number(key.replace("tax", "")) + 1;
+          setAdjustment("在专业设置中调整了第 " + index + " 档所得税税率（教学假设，暂未接入当前演示曲线）");
+        }}
         onRestore={() => { restoreClassroom(); setApplied(DEFAULT_RATES); }}
         onClose={() => setSettingsGroup(null)} />}
     </div>

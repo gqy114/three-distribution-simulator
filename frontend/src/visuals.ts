@@ -7,10 +7,12 @@ export const palette = {
   console: {
     background: "#101a2b", grid: "#293952", text: "#b4c3db",
     line: "#e2f2ff", marker: "#ffc36b", ghost: "#a9c1de", tooltip: "#0d1728",
+    positive: "#4ade80", negative: "#fb7185",
   },
   projection: {
     background: "#f8fbff", grid: "#d5dfec", text: "#334c6a",
     line: "#172d48", marker: "#8a4b0c", ghost: "#4a637e", tooltip: "#f8fbff",
+    positive: "#067647", negative: "#be123c",
   },
 };
 

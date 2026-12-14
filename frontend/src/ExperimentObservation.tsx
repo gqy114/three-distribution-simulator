@@ -1,50 +1,48 @@
-import { percent, shareDifference } from "./data";
-import type { YearFrame } from "./data";
+import { effectPoints, shareDifference } from "./data";
+import type { WorldFrames } from "./data";
 
-function describeChange(current: number, reference: number) {
-  const delta = shareDifference(current, reference);
-  if (delta === 0) return "变化不明显";
-  const magnitude = Math.abs(delta);
-  const direction = delta > 0 ? "上升" : "下降";
-  const degree = magnitude < 0.5 ? "略有" : magnitude < 2 ? "有所" : "";
-  return degree + direction + " " + magnitude.toFixed(1) + " 个百分点";
+const LIMITATION = "这是教学模拟结果，取决于所选参数和模型假设。";
+
+function shareClause(label: string, delta: number) {
+  if (Math.abs(delta) < 0.05) return label + "方面两者差异很小";
+  return label + (delta > 0 ? "高出 " : "低出 ") + Math.abs(delta).toFixed(1) + " 个百分点";
 }
 
 interface Props {
-  frame: YearFrame;
-  initial: YearFrame;
-  before: YearFrame | null;
+  frames: WorldFrames;
+  year: number;
   intervention: number | null;
-  comparison: { label: string; frame: YearFrame } | null;
   adjustment: string | null;
 }
 
-export function ExperimentObservation({ frame, initial, before, intervention, comparison, adjustment }: Props) {
-  const policyActive = intervention !== null && before !== null && frame.year >= intervention;
-  const baseline = policyActive ? before! : initial;
-  const baselineLabel = policyActive ? "政策前" : "第 0 年";
-  const lowWealth = frame.groups[0].wealthShare;
-  const middleHouseholds = frame.groups[2].householdShare;
-  const highWealth = frame.groups[4].wealthShare;
-
-  const firstSentence = "较" + baselineLabel + "，低收入组财富占比" + describeChange(lowWealth, baseline.groups[0].wealthShare)
-    + "，中等收入组户数占比" + describeChange(middleHouseholds, baseline.groups[2].householdShare) + "。";
-
-  const secondSentence = comparison
-    ? "与 " + comparison.label + " 同年相比，低收入组财富占比" + describeChange(lowWealth, comparison.frame.groups[0].wealthShare)
-      + "，高收入组财富占比" + describeChange(highWealth, comparison.frame.groups[4].wealthShare) + "。"
-    : "开启对照情景后，可比较同年差异。";
+export function ExperimentObservation({ frames, year, intervention, adjustment }: Props) {
+  let sentences: string[];
+  if (intervention === null || year < intervention) {
+    sentences = ["政策尚未生效，两个世界相同。", LIMITATION];
+  } else {
+    const policyFrame = frames.policy[year];
+    const freeFrame = frames.free[year];
+    const lowDelta = shareDifference(policyFrame.groups[0].wealthShare, freeFrame.groups[0].wealthShare);
+    const highDelta = shareDifference(policyFrame.groups[4].wealthShare, freeFrame.groups[4].wealthShare);
+    const effectSentence = "与未干预相比，第 " + year + " 年，"
+      + shareClause("低收入组财富占比", lowDelta) + "，"
+      + shareClause("高收入组财富占比", highDelta) + "。";
+    const series = effectPoints(frames, "lowWealth");
+    const growth = Math.abs(series[year]) - Math.abs(series[intervention]);
+    const trendWord = Math.abs(growth) < 0.1 ? "基本稳定" : growth > 0 ? "逐渐扩大" : "逐渐缩小";
+    const trendSentence = "这一差距自第 " + intervention + " 年起" + trendWord + "。";
+    sentences = [effectSentence, trendSentence, LIMITATION];
+  }
 
   return (
-    <section className="module experiment-observation" aria-labelledby="experiment-observation-title">
-      <div className="observation-heading">
-        <h2 id="experiment-observation-title">实验观察</h2>
-        <span className="auto-note">根据当前模拟结果自动生成</span>
+    <section className="module obs-panel" aria-labelledby="obs-title">
+      <div className="obs-heading">
+        <h2 id="obs-title">实验观察</h2>
+        <span className="obs-note">根据当前模拟结果自动生成</span>
       </div>
-      <div id="observation-summary" className="observation-summary">
-        {adjustment && <p className="adjustment-note">本次调整：{adjustment}。</p>}
-        <p>{firstSentence}</p>
-        <p>{secondSentence}</p>
+      <div className="obs-summary">
+        {adjustment && <p className="obs-adjustment" role="status">本次调整：{adjustment}。</p>}
+        {sentences.map((text, index) => <p key={index}>{text}</p>)}
       </div>
     </section>
   );
