@@ -1,3 +1,4 @@
+import { isAffected } from "./domain/timeline";
 import { useEffect, useMemo, useRef } from "react";
 import type { CSSProperties } from "react";
 import { money } from "./data";
@@ -62,34 +63,21 @@ interface FlowProps {
   interaction: GroupInteraction;
   compact?: boolean;
   pulseKey?: string | null;
-  free?: boolean;
+  baseline?: boolean;
 }
 
 function useFlowModel(frame: YearFrame, classroom: ClassroomSettings) {
   return useMemo(() => {
-    const policyOn = classroom.scenario !== "baseline" && frame.year >= classroom.intervention;
-    const yearsActive = Math.max(0, frame.year - classroom.intervention + 1);
-    const activation = 1 - Math.exp(-yearsActive / 11);
-    const donationIntensity = classroom.scenario === "donation"
-      ? classroom.strength / 100 * (1 - Math.exp(-classroom.amount / 6500))
-      : 0;
-    const highAssets = frame.groups[4].assets;
-    const taxScale = policyOn ? highAssets * 0.2 * activation : 0;
-    const supportScale = policyOn ? highAssets * 0.16 * activation : 0;
-    const donationScale = policyOn ? highAssets * donationIntensity * activation : 0;
-    const peak = Math.max(taxScale, supportScale, donationScale, 1);
-    const count = (scale: number) => scale <= 0 ? 0 : Math.max(2, Math.round(scale / peak * 12));
-    return {
-      policyOn,
-      scales: { tax: taxScale, support: supportScale, donation: donationScale },
-      counts: { tax: count(taxScale), support: count(supportScale), donation: count(donationScale) },
-    };
+    const policyOn = classroom.scenario !== "baseline" && isAffected(frame.year, classroom.intervention);
+    const donationOn = policyOn && classroom.scenario === "donation" && classroom.strength > 0 && classroom.amount > 0;
+    // 粒子数量仅用于示意路径。实际流量应直接读取后端汇总。
+    return { policyOn, enabled: { tax: policyOn, support: policyOn, donation: donationOn } };
   }, [frame, classroom]);
 }
 
-export function FlowDiagram({ frame, classroom, theme, reducedMotion, interaction, compact, pulseKey, free }: FlowProps) {
+export function FlowDiagram({ frame, classroom, theme, reducedMotion, interaction, compact, pulseKey, baseline }: FlowProps) {
   const { active, onHover, onPin } = interaction;
-  const model = useFlowModel(frame, free ? { ...classroom, scenario: "baseline" } : classroom);
+  const model = useFlowModel(frame, baseline ? { ...classroom, scenario: "baseline" } : classroom);
   const hostRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef({ model, active, theme, reducedMotion, compact });
   stateRef.current = { model, active, theme, reducedMotion, compact };
@@ -115,15 +103,15 @@ export function FlowDiagram({ frame, classroom, theme, reducedMotion, interactio
       context.clearRect(0, 0, width, height);
       const elapsed = (now - start) / 1000;
       for (const path of PATHS) {
-        const count = m.counts[path.kind];
-        const scaleValue = m.scales[path.kind];
+        const enabled = m.enabled[path.kind];
+        const count = enabled ? 8 : 0;
         const related = act === null || path.groups.includes(act);
-        const baseAlpha = scaleValue <= 0 ? 0.14 : related ? 0.9 : 0.3;
+        const baseAlpha = !enabled ? 0.14 : related ? 0.9 : 0.3;
         const color = flowColor(path.kind, th);
         context.globalAlpha = baseAlpha;
         context.strokeStyle = color;
-        context.lineWidth = scaleValue <= 0 ? 1 : 1.6;
-        context.setLineDash(scaleValue <= 0 ? [3, 4] : []);
+        context.lineWidth = !enabled ? 1 : 1.6;
+        context.setLineDash(!enabled ? [3, 4] : []);
         context.beginPath();
         context.moveTo(path.from[0] * width, path.from[1] * height);
         context.quadraticCurveTo(path.control[0] * width, path.control[1] * height, path.to[0] * width, path.to[1] * height);
@@ -173,9 +161,9 @@ export function FlowDiagram({ frame, classroom, theme, reducedMotion, interactio
   const zoneDim = (index: number) => active !== null && index !== active;
 
   return (
-    <div className={"flow-diagram" + (compact ? " compact" : "") + (free ? " free-world" : "")} data-policy={model.policyOn} ref={hostRef}
-      data-pulse={free ? undefined : pulseKey || undefined}>
-      {!free && <canvas ref={canvas} className="flow-canvas" aria-hidden="true" />}
+    <div className={"flow-diagram" + (compact ? " compact" : "") + (baseline ? " baseline-world" : "")} data-policy={model.policyOn} ref={hostRef}
+      data-pulse={baseline ? undefined : pulseKey || undefined}>
+      {!baseline && <canvas ref={canvas} className="flow-canvas" aria-hidden="true" />}
       {ZONE_ORDER.map((index, row) => {
         const rect = ZONE_RECTS[row];
         const entry = frame.groups[index];
@@ -193,21 +181,21 @@ export function FlowDiagram({ frame, classroom, theme, reducedMotion, interactio
           </button>
         );
       })}
-      {!free && <div className="flow-hub" style={{ left: GOV_RECT.x * 100 + "%", top: GOV_RECT.y * 100 + "%", width: GOV_RECT.w * 100 + "%", height: GOV_RECT.h * 100 + "%" }}>
+      {!baseline && <div className="flow-hub" style={{ left: GOV_RECT.x * 100 + "%", top: GOV_RECT.y * 100 + "%", width: GOV_RECT.w * 100 + "%", height: GOV_RECT.h * 100 + "%" }}>
         <strong>政府账户</strong><span>所得税 · 社保医保</span>
       </div>}
-      {!free && <div className="flow-hub" style={{ left: CHARITY_RECT.x * 100 + "%", top: CHARITY_RECT.y * 100 + "%", width: CHARITY_RECT.w * 100 + "%", height: CHARITY_RECT.h * 100 + "%" }}>
+      {!baseline && <div className="flow-hub" style={{ left: CHARITY_RECT.x * 100 + "%", top: CHARITY_RECT.y * 100 + "%", width: CHARITY_RECT.w * 100 + "%", height: CHARITY_RECT.h * 100 + "%" }}>
         <strong>公益机构</strong><span>公益捐赠</span>
       </div>}
-      {free ? <p className="flow-idle">无政策资金流</p> : !model.policyOn && <p className="flow-idle">政策尚未生效</p>}
-      {!free && <div className="flow-legend" aria-label="资金流图例">
+      {baseline ? <p className="flow-idle">基准规则资金流</p> : !model.policyOn && <p className="flow-idle">政策影响尚未出现</p>}
+      {!baseline && <div className="flow-legend" aria-label="资金流图例">
         {(Object.keys(FLOW_META) as FlowKind[]).map(kind => (
-          <span key={kind} style={{ "--flow": flowColor(kind, theme) } as CSSProperties} data-on={model.scales[kind] > 0}>
+          <span key={kind} style={{ "--flow": flowColor(kind, theme) } as CSSProperties} data-on={model.enabled[kind]}>
             <i aria-hidden="true" />{FLOW_META[kind].label}
           </span>
         ))}
       </div>}
-      {!free && <p className="flow-note">流向示意；粒子数量不代表金额</p>}
+      {!baseline && <p className="flow-note">流向示意；粒子数量不代表金额或力度</p>}
     </div>
   );
 }

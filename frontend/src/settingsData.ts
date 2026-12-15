@@ -1,18 +1,20 @@
-import { CLASSROOM_DEFAULTS, LAST_YEAR, SCENARIOS, TAX_RATES } from "./data";
-
-export const DEFAULT_RATES: Readonly<Record<string, number>> = Object.fromEntries(TAX_RATES.map((value, index) => ["tax" + index, value]));
+import { CLASSROOM_DEFAULTS, LAST_YEAR, SCENARIOS } from "./data";
+import { DEFAULT_TAX_BRACKETS, TAX_THRESHOLD_UNIT, rateToPercent } from "./domain/taxBrackets";
 
 type NumericClassroomKey = "strength" | "amount" | "intervention";
 type Status = "confirmed" | "teaching" | "pending";
-type Parameter = {
+type ParameterBase = {
   key: string;
   label: string;
   technical: string;
   unit: string;
   status: Status;
   source?: string;
-} & (
+};
+type Parameter = ParameterBase & (
   | { kind: "number"; value: number; min: number; max: number; step: number; classroomKey?: NumericClassroomKey }
+  | { kind: "taxRate"; value: number; min: number; max: number; step: number; bracket: number }
+  | { kind: "taxLimit"; value?: number; min: number; max: number; step: number; bracket: number }
   | { kind: "scenario"; value?: never }
   | { kind: "reference"; value?: string }
 );
@@ -20,7 +22,7 @@ type Parameter = {
 export const CLASSROOM_FIELDS = {
   strength: { label: "慈善捐赠力度", min: 0, max: 100, step: 5, unit: "%", help: "力度越高，高收入家庭用于公益的资金通常越多。" },
   amount: { label: "基准捐赠金额", min: 0, max: 100000, step: 100, unit: "元", help: "用于估算高收入家庭捐赠的金额参考值。" },
-  intervention: { label: "政策实施年份", min: 0, max: LAST_YEAR, step: 1, unit: "年", help: "从选定的仿真年份起加入政策。" },
+  intervention: { label: "政策实施年份", min: 0, max: LAST_YEAR, step: 1, unit: "年", help: "从选定年份起实施，影响最早出现在下一年末。" },
 } as const;
 
 const teacher = "2026-12-09 教师确认记录（参数清单）";
@@ -59,11 +61,50 @@ export const SETTINGS_GROUPS: { id: string; title: string; description: string; 
   {
     id: "tax", title: "所得税制度", description: "把要计税的收入分成几段，只对落在每段里的收入使用该段税率。",
     items: [
-      ...TAX_RATES.map((value, index): Parameter => ({
-        key: "tax" + index, kind: "number", label: "第 " + (index + 1) + " 档收入怎么缴税", technical: "第 " + (index + 1) + " 档边际税率",
-        value, min: value - 5, max: value + 5, step: 0, unit: "%", status: "confirmed", source: teacher,
-      })),
-      { key: "tax-thresholds", kind: "reference", label: "各档缴税从多少收入开始", technical: "四个计税门槛", unit: "待老师提供", status: "pending" },
+      ...DEFAULT_TAX_BRACKETS.flatMap((bracket, index): Parameter[] => {
+        const rate: Parameter = {
+          key: "tax" + index,
+          kind: "taxRate",
+          bracket: index,
+          label: "第 " + (index + 1) + " 档税率",
+          technical: "第 " + (index + 1) + " 档边际税率，界面按百分数输入",
+          value: rateToPercent(bracket.rate),
+          min: 0,
+          max: 100,
+          step: 0.1,
+          unit: "%",
+          status: "confirmed",
+          source: teacher,
+        };
+        if (index === DEFAULT_TAX_BRACKETS.length - 1) return [rate];
+        return [
+          rate,
+          {
+            key: "tax" + index + "Limit",
+            kind: "taxLimit",
+            bracket: index,
+            label: "第 " + (index + 1) + " 档累计收入上限",
+            technical: "本档应税收入上限（门槛），留空表示尚待提供",
+            value: undefined,
+            min: 0,
+            max: Number.MAX_SAFE_INTEGER,
+            step: 0.01,
+            unit: TAX_THRESHOLD_UNIT,
+            status: "pending",
+            source: "尚无确认依据",
+          },
+        ];
+      }),
+      {
+        key: "tax4Limit",
+        kind: "reference",
+        label: "第五档收入上限",
+        technical: "最后一档不设上限",
+        value: "无上限",
+        unit: "上限",
+        status: "confirmed",
+        source: "本次税率接口规格：最后一档上限为空",
+      },
     ],
   },
   {
@@ -77,7 +118,7 @@ export const SETTINGS_GROUPS: { id: string; title: string; description: string; 
     id: "donation", title: "第三次分配机制", description: "课堂情景中公益捐赠的设置，以及捐赠如何参与计税。",
     items: [
       { key: "scenario", kind: "scenario", label: "干预政策", technical: "分配制度组合", unit: "情景", status: "teaching", source: prototype },
-      { key: "free-world", kind: "reference", label: "未干预世界怎样得到", technical: "无政策参照口径", value: "同一起点、不实施任何政策的模拟结果；A 无政策情景与未干预完全一致", unit: "口径", status: "teaching", source: prototype },
+      { key: "baseline-scenario", kind: "reference", label: "基准情景怎样得到", technical: "政策干预前规则口径", value: "维持干预前规则、政策始终不调整的路径；正式结果由后端模型提供", unit: "口径", status: "teaching", source: prototype },
       ...classroomParameters,
       { key: "deduction", kind: "reference", label: "捐赠后怎样计算所得税", technical: "公益捐赠税前扣除", value: "先从计税收入中扣除捐赠，第一版无额外上限", unit: "规则", status: "confirmed", source: "教师确认记录（模型规格）" },
       { key: "donation-calibration", kind: "reference", label: "实际受益对象和逐户捐款标准", technical: "受益方、转付路径与捐赠基数校准", unit: "待老师提供", status: "pending" },

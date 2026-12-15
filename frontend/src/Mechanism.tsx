@@ -15,8 +15,8 @@ interface Props {
 }
 
 export const Mechanism = memo(function Mechanism({ worlds, year, layout, classroom, theme, reducedMotion, interaction, pulseKey }: Props) {
-  const frame = worlds.policy[year];
-  const freeFrame = worlds.free[year];
+  const frame = worlds.intervention[year];
+  const baselineFrame = worlds.baseline[year];
   return (
     <section id="mechanism" className="module mechanism" aria-labelledby="mechanism-title" data-layout={layout}>
       <div className="panel-heading">
@@ -25,15 +25,15 @@ export const Mechanism = memo(function Mechanism({ worlds, year, layout, classro
       </div>
       {layout === "side" ? (
         <div className="flow-pair">
-          <section className="flow-world" data-world="policy" aria-label="干预世界的资金流">
-            <h3 className="world-tag"><i aria-hidden="true" />干预</h3>
+          <section className="flow-world" data-world="intervention" aria-label="政策干预情景的资金流">
+            <h3 className="world-tag"><i aria-hidden="true" />政策干预情景</h3>
             <FlowDiagram frame={frame} classroom={classroom} theme={theme} reducedMotion={reducedMotion}
               interaction={interaction} pulseKey={pulseKey} />
           </section>
-          <section className="flow-world" data-world="free" aria-label="未干预世界，无政策资金流">
-            <h3 className="world-tag"><i aria-hidden="true" />未干预</h3>
-            <FlowDiagram frame={freeFrame} classroom={classroom} theme={theme} reducedMotion={reducedMotion}
-              interaction={interaction} free />
+          <section className="flow-world" data-world="baseline" aria-label="基准情景资金流">
+            <h3 className="world-tag"><i aria-hidden="true" />基准情景</h3>
+            <FlowDiagram frame={baselineFrame} classroom={classroom} theme={theme} reducedMotion={reducedMotion}
+              interaction={interaction} baseline />
           </section>
         </div>
       ) : (

@@ -1,10 +1,12 @@
+import { firstAffectedYear, isAffected, observationYear, policyTimingHint, snapshotProgress } from "./domain/timeline";
+import { DATA_CAPABILITY_CONFIG, quantizeDifference } from "./domain/dataCapabilities";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent } from "react";
 import type { LineSeriesOption } from "echarts/charts";
 import type { GridComponentOption } from "echarts/components";
 import type { ComposeOption } from "echarts/core";
 import { init } from "./echarts";
-import { GROUPS, LAST_YEAR, money, percent, shareDifference } from "./data";
+import { GROUPS, LAST_YEAR, money, percent } from "./data";
 import type { ChartMode, CompareView, Theme, WorldFrames, YearFrame } from "./data";
 import { groupColor, groupStyle, palette } from "./visuals";
 import type { GroupInteraction } from "./visuals";
@@ -12,10 +14,21 @@ import type { GroupInteraction } from "./visuals";
 type Options = ComposeOption<LineSeriesOption | GridComponentOption>;
 const BASE_GRID = { left: 52, right: 25, top: 26, bottom: 22 };
 
+function differenceStep(moneyMode: boolean) {
+  return moneyMode ? DATA_CAPABILITY_CONFIG.totalAssetsDisplayStep : DATA_CAPABILITY_CONFIG.shareDisplayStep;
+}
+
 function deltaLabel(delta: number, moneyMode: boolean, arrows = false) {
-  const magnitude = moneyMode ? money.format(Math.abs(delta)) + " 万元" : Math.abs(delta).toFixed(1) + " 个百分点";
-  if (!delta) return arrows ? "持平" : magnitude;
-  return (arrows ? delta > 0 ? "▲ " : "▼ " : delta > 0 ? "+" : "−") + magnitude;
+  const difference = quantizeDifference(delta, 0, differenceStep(moneyMode));
+  if (difference.direction === 0) return "无差异";
+  const magnitude = moneyMode
+    ? money.format(difference.magnitude) + " 万元"
+    : difference.magnitude.toFixed(1) + " 个百分点";
+  return (arrows ? difference.direction > 0 ? "▲ " : "▼ " : difference.direction > 0 ? "+" : "−") + magnitude;
+}
+
+function differenceDirection(delta: number, moneyMode: boolean) {
+  return quantizeDifference(delta, 0, differenceStep(moneyMode)).direction;
 }
 
 interface TrendProps {
@@ -38,8 +51,8 @@ interface TrendProps {
 
 export function TrendChart({ worlds, layout, year, position, mode, theme, animateIntro, reducedMotion, fontScale, intervention, policyPath, pulse, interaction, onMode, onYear }: TrendProps) {
   const { active, pinned, onHover, onPin } = interaction;
-  const frames = worlds.policy;
-  const freeFrames = worlds.free;
+  const frames = worlds.intervention;
+  const baselineFrames = worlds.baseline;
   const moneyMode = mode === "amount";
   const colors = palette[theme];
   // 差值视图按选中群体展示，默认低收入组。
@@ -79,15 +92,15 @@ export function TrendChart({ worlds, layout, year, position, mode, theme, animat
   const groupMeasure = useCallback((frame: YearFrame, index: number) =>
     moneyMode ? frame.groups[index].assets / 10000 : frame.groups[index].wealthShare * 100, [moneyMode]);
   const effectMeasure = useCallback((index: number, group: number) =>
-    moneyMode ? Math.round(frames[index].groups[group].assets) - Math.round(freeFrames[index].groups[group].assets)
-      : shareDifference(frames[index].groups[group].wealthShare, freeFrames[index].groups[group].wealthShare), [frames, freeFrames, moneyMode]);
+    moneyMode ? frames[index].groups[group].assets - baselineFrames[index].groups[group].assets
+      : (frames[index].groups[group].wealthShare - baselineFrames[index].groups[group].wealthShare) * 100, [baselineFrames, frames, moneyMode]);
 
-  // 并列与叠加共用同一量程：两个世界取同一最大值，保证左右可比。
+  // 并列与叠加共用同一量程：两种情景取同一最大值，保证左右可比。
   const stackMax = useMemo(() => {
     if (!moneyMode) return 100;
-    const peak = Math.max(...frames.map(frame => frame.totalAssets), ...freeFrames.map(frame => frame.totalAssets));
+    const peak = Math.max(...frames.map(frame => frame.totalAssets), ...baselineFrames.map(frame => frame.totalAssets));
     return Math.ceil(peak / 40000) * 4;
-  }, [frames, freeFrames, moneyMode]);
+  }, [baselineFrames, frames, moneyMode]);
   const effectRange = useMemo(() => {
     const values = frames.map((_, index) => effectMeasure(index, focus));
     const bound = Math.max(moneyMode ? 100 : .2, ...values.map(Math.abs)) * 1.15;
@@ -127,7 +140,7 @@ export function TrendChart({ worlds, layout, year, position, mode, theme, animat
       markPoint: {
         symbol: "circle", symbolSize: 8, silent: true, label: { show: false },
         data: intervention === null || ghost ? [] : [{
-          name: "政策生效", coord: [intervention, markerValue(world[intervention])] as [number, number],
+          name: "政策开始", coord: [intervention, markerValue(world[intervention])] as [number, number],
           symbolSize: 12, itemStyle: { color: colors.marker, borderColor: colors.background, borderWidth: 2, shadowBlur: 14, shadowColor: colors.marker },
         }],
       },
@@ -139,20 +152,20 @@ export function TrendChart({ worlds, layout, year, position, mode, theme, animat
     return series;
   }, [active, colors, focus, groupMeasure, intervention, layout, markerValue, moneyMode, theme]);
 
-  // 叠加视图：未干预世界画成虚线轮廓，选中群体两条线之间填充差距色。
+  // 叠加视图：基准情景画成虚线轮廓，选中群体两条线之间填充政策效果。
   const overlaySeries = useMemo((): LineSeriesOption[] => {
-    const series = stackSeries(freeFrames, "free", true);
-    const gap = frames.map((frame, index) => [frame.year, groupMeasure(frame, focus) - groupMeasure(freeFrames[index], focus)] as [number, number]);
+    const series = stackSeries(baselineFrames, "baseline", true);
+    const gap = frames.map((frame, index) => [frame.year, groupMeasure(frame, focus) - groupMeasure(baselineFrames[index], focus)] as [number, number]);
     const positive = gap.map(([x, value]) => [x, Math.max(0, value)]);
     const negative = gap.map(([x, value]) => [x, Math.min(0, value)]);
-    const base = freeFrames.map(frame => [frame.year, groupMeasure(frame, focus)]);
+    const base = baselineFrames.map(frame => [frame.year, groupMeasure(frame, focus)]);
     const band = (id: string, data: number[][], color: string): LineSeriesOption[] => [
       { id: id + "base", type: "line", stack: id, showSymbol: false, silent: true, zlevel: 1, z: 3, lineStyle: { opacity: 0 }, data: base, emphasis: { disabled: true } },
       { id: id + "fill", type: "line", stack: id, showSymbol: false, silent: true, zlevel: 1, z: 3, lineStyle: { opacity: 0 }, areaStyle: { color, opacity: .3 }, data, emphasis: { disabled: true } },
     ];
     series.push(...band("gapPos", positive, colors.positive), ...band("gapNeg", negative, colors.negative));
     return series;
-  }, [colors, focus, frames, freeFrames, groupMeasure, stackSeries]);
+  }, [baselineFrames, colors, focus, frames, groupMeasure, stackSeries]);
 
   // 叠加视图末端标注：所选群体在第 50 年的政策效果。
   const overlayEndDelta = effectMeasure(LAST_YEAR, focus);
@@ -207,7 +220,7 @@ export function TrendChart({ worlds, layout, year, position, mode, theme, animat
     textStyle: { fontFamily: "IBM Plex Mono, Microsoft YaHei, PingFang SC, monospace" },
     grid,
     ...axisOptions(0, stackMax, moneyMode ? "亿元" : "占比", !moneyMode),
-    series: [...stackSeries(frames, "policy", false), ...overlaySeries],
+    series: [...stackSeries(frames, "intervention", false), ...overlaySeries],
   }), [axisOptions, frames, grid, moneyMode, overlaySeries, stackMax, stackSeries]);
 
   const effectOptions: Options = useMemo(() => ({
@@ -265,14 +278,14 @@ export function TrendChart({ worlds, layout, year, position, mode, theme, animat
       instance.setOption(options, { replaceMerge: ["series"] });
     };
     if (layout === "side") {
-      apply("policy", sideOptions(frames, "policy", false));
-      apply("free", sideOptions(freeFrames, "free", true));
+      apply("intervention", sideOptions(frames, "intervention", false));
+      apply("baseline", sideOptions(baselineFrames, "baseline", true));
     } else if (layout === "overlay") {
       apply("single", overlayOptions);
     } else {
       apply("single", effectOptions);
     }
-  }, [layout, frames, freeFrames, sideOptions, overlayOptions, effectOptions]);
+  }, [baselineFrames, layout, frames, sideOptions, overlayOptions, effectOptions]);
 
   function locate(event: PointerEvent<HTMLDivElement> | React.MouseEvent<HTMLDivElement>) {
     const box = event.currentTarget.getBoundingClientRect();
@@ -291,28 +304,29 @@ export function TrendChart({ worlds, layout, year, position, mode, theme, animat
   }
 
   const hoverFrame = point ? frames[point.year] : null;
-  const hoverFree = point ? freeFrames[point.year] : null;
+  const hoverBaseline = point ? baselineFrames[point.year] : null;
   const currentLow = frames[year].groups[0];
-  const freeLow = freeFrames[year].groups[0];
-  const lowDelta = moneyMode ? Math.round(currentLow.assets) - Math.round(freeLow.assets) : shareDifference(currentLow.wealthShare, freeLow.wealthShare);
+  const baselineLow = baselineFrames[year].groups[0];
+  const lowDelta = moneyMode ? currentLow.assets - baselineLow.assets : (currentLow.wealthShare - baselineLow.wealthShare) * 100;
   const lowReadout = (group: typeof currentLow) => moneyMode ? money.format(group.assets) + " 万元" : percent.format(group.wealthShare);
+  const eventYear = intervention === null ? 0 : observationYear(intervention, 1);
   const eventLevel = intervention === null ? 0
-    : layout === "effect" ? (effectMeasure(intervention, focus) + effectRange) / (2 * effectRange)
-      : markerValue(frames[intervention]) / stackMax;
+    : layout === "effect" ? (effectMeasure(eventYear, focus) + effectRange) / (2 * effectRange)
+      : markerValue(frames[eventYear]) / stackMax;
   const currentValue = layout === "effect" ? effectMeasure(year, focus) : markerValue(frames[year]);
   const nextValue = layout === "effect" ? effectMeasure(Math.min(year + 1, LAST_YEAR), focus) : markerValue(frames[Math.min(year + 1, LAST_YEAR)]);
   const playheadLevel = layout === "effect"
-    ? (currentValue + (nextValue - currentValue) * (position - year) + effectRange) / (2 * effectRange)
-    : (currentValue + (nextValue - currentValue) * (position - year)) / stackMax;
+    ? (currentValue + (nextValue - currentValue) * snapshotProgress(position, intervention) + effectRange) / (2 * effectRange)
+    : (currentValue + (nextValue - currentValue) * snapshotProgress(position, intervention)) / stackMax;
   const focusDelta = layout === "effect" ? effectMeasure(year, focus) : null;
 
-  const plotSurface = (key: string, world: "policy" | "free" | "single") => (
+  const plotSurface = (key: string, world: "intervention" | "baseline" | "single") => (
     <div className="plot">
-      {intervention !== null && world !== "free" && layout !== "effect" && <div className="policy-periods" aria-hidden="true" style={{ inset: plotInset }}>
-        <div className="policy-before" style={{ width: intervention / LAST_YEAR * 100 + "%" }} />
+      {intervention !== null && world !== "baseline" && layout !== "effect" && <div className="policy-periods" aria-hidden="true" style={{ inset: plotInset }}>
+        <div className="policy-before" style={{ width: eventYear / LAST_YEAR * 100 + "%" }} />
       </div>}
       <div ref={bindPlot(key)} className="trend-canvas" data-intro={animateIntro && !reducedMotion || undefined}
-        role="img" aria-label={world === "free" ? "未干预世界的五组资产趋势，虚线表示。" : layout === "effect" ? "政策效果趋势：干预减未干预，零线之上表示干预后更多。" : "干预世界的五组资产趋势。点击图层或图例高亮收入组。"}
+        role="img" aria-label={world === "baseline" ? "基准情景的五组资产趋势，虚线表示。" : layout === "effect" ? "政策效果趋势：政策干预情景减基准情景，零线之上表示政策后更多。" : "政策干预情景的五组资产趋势。点击图层或图例高亮收入组。"}
         onClick={event => {
           const hit = locate(event);
           if (!hit) return;
@@ -326,10 +340,10 @@ export function TrendChart({ worlds, layout, year, position, mode, theme, animat
           onHover(hit && hit.group >= 0 && layout !== "effect" ? hit.group : null);
         }} />
       {intervention !== null && <div className="policy-axis-label" style={{ insetInline: `${grid.left}px ${grid.right}px` }}>
-        <span style={{ left: `clamp(3.6rem, ${intervention / LAST_YEAR * 100}%, calc(100% - 3.6rem))` }}>政策 · 第 {intervention} 年</span>
+        <span style={{ left: `clamp(3.6rem, ${intervention / LAST_YEAR * 100}%, calc(100% - 3.6rem))` }} title={policyTimingHint(intervention)}>政策 · 第 {intervention} 年起</span>
       </div>}
-      {intervention !== null && pulse && !reducedMotion && world !== "free" && <span key={intervention + key} className="policy-pulse" aria-hidden="true" style={{
-        left: `calc(${grid.left}px + (100% - ${grid.left + grid.right}px) * ${intervention / LAST_YEAR})`,
+      {intervention !== null && pulse && !reducedMotion && world !== "baseline" && <span key={intervention + key} className="policy-pulse" aria-hidden="true" style={{
+        left: `calc(${grid.left}px + (100% - ${grid.left + grid.right}px) * ${firstAffectedYear(intervention) / LAST_YEAR})`,
         top: `calc(${grid.top}px + (100% - ${grid.top + grid.bottom}px) * ${1 - eventLevel})`,
       }} />}
       <div className="trend-playhead" aria-hidden="true" style={{ inset: plotInset }}>
@@ -338,7 +352,7 @@ export function TrendChart({ worlds, layout, year, position, mode, theme, animat
         </span>
       </div>
       {layout === "overlay" && world === "single" && (
-        <span className="trend-end-note" data-direction={Math.sign(overlayEndDelta)} style={{
+        <span className="trend-end-note" data-direction={differenceDirection(overlayEndDelta, moneyMode)} style={{
           right: grid.right + 4 + "px",
           top: `calc(${grid.top}px + (100% - ${grid.top + grid.bottom}px) * ${1 - overlayEndLevel})`,
         }}>政策效果 {deltaLabel(overlayEndDelta, moneyMode)}</span>
@@ -350,7 +364,7 @@ export function TrendChart({ worlds, layout, year, position, mode, theme, animat
     <article className="module trend-panel" data-layout={layout}>
       <div className="panel-heading">
         <div><h2>{layout === "effect" ? "政策效果 · " + GROUPS[focus].label : "财富长期演化"}</h2>
-          {policyPath && intervention !== null && layout !== "effect" && <p className="policy-path"><b>{year < intervention ? "第 " + intervention + " 年起" : "政策路径"}</b> {policyPath}</p>}
+          {policyPath && intervention !== null && layout !== "effect" && <p className="policy-path"><b>{!isAffected(year, intervention) ? "第 " + intervention + " 年起" : "政策路径"}</b> {policyPath}</p>}
           {layout === "effect" && <p className="policy-path effect-hint">线在零线之上 = 干预后更多，之下 = 更少</p>}
         </div>
         <dl className="trend-reading" aria-label="本年关键读数">
@@ -365,40 +379,40 @@ export function TrendChart({ worlds, layout, year, position, mode, theme, animat
       </div>
       {layout === "side" ? (
         <div className="trend-pair">
-          <section className="trend-world" data-world="policy" aria-label="干预世界">
-            <h3 className="world-tag"><i aria-hidden="true" />干预</h3>
-            {plotSurface("policy", "policy")}
+          <section className="trend-world" data-world="intervention" aria-label="政策干预情景">
+            <h3 className="world-tag"><i aria-hidden="true" />政策干预情景</h3>
+            {plotSurface("intervention", "intervention")}
           </section>
-          <section className="trend-world" data-world="free" aria-label="未干预世界">
-            <h3 className="world-tag"><i aria-hidden="true" />未干预</h3>
-            {plotSurface("free", "free")}
+          <section className="trend-world" data-world="baseline" aria-label="基准情景">
+            <h3 className="world-tag"><i aria-hidden="true" />基准情景</h3>
+            {plotSurface("baseline", "baseline")}
           </section>
         </div>
       ) : (
         <div className="trend-single">
           {layout === "overlay" && <div className="world-tags">
-            <span className="world-tag" data-world="policy"><i aria-hidden="true" />干预 · 实线</span>
-            <span className="world-tag" data-world="free"><i aria-hidden="true" />未干预 · 虚线</span>
+            <span className="world-tag" data-world="intervention"><i aria-hidden="true" />政策干预情景 · 实线</span>
+            <span className="world-tag" data-world="baseline"><i aria-hidden="true" />基准情景 · 虚线</span>
           </div>}
           {plotSurface("single", "single")}
         </div>
       )}
-      {hoverFrame && hoverFree && <div className="trend-hud" ref={card} role="tooltip">
-        <div className="hud-title"><strong>第 {hoverFrame.year} 年</strong><span>总资产 干预 <b>{(hoverFrame.totalAssets / 10000).toFixed(2)}</b> · 未干预 <b>{(hoverFree.totalAssets / 10000).toFixed(2)} 亿元</b></span></div>
+      {hoverFrame && hoverBaseline && <div className="trend-hud" ref={card} role="tooltip">
+        <div className="hud-title"><strong>第 {hoverFrame.year} 年</strong><span>总资产 政策干预情景 <b>{(hoverFrame.totalAssets / 10000).toFixed(2)}</b> · 基准情景 <b>{(hoverBaseline.totalAssets / 10000).toFixed(2)} 亿元</b></span></div>
         <div className="hud-table" data-compare="true">
-          <div className="hud-row hud-heading"><span>收入群体</span><span>干预</span><span>未干预</span><span>政策效果</span></div>
+          <div className="hud-row hud-heading"><span>收入群体</span><span>政策干预情景</span><span>基准情景</span><span>政策效果</span></div>
           {hoverFrame.groups.map((group, index) => {
-            const change = moneyMode ? Math.round(group.assets) - Math.round(hoverFree.groups[index].assets)
-              : shareDifference(group.wealthShare, hoverFree.groups[index].wealthShare);
+            const change = moneyMode ? group.assets - hoverBaseline.groups[index].assets
+              : (group.wealthShare - hoverBaseline.groups[index].wealthShare) * 100;
             return <div className="hud-row" key={group.code} style={groupStyle(index, theme)} data-dim={active !== null && index !== active || undefined}>
               <span><i className="swatch" data-shape={index} aria-hidden="true" />{group.label}</span>
               <strong>{moneyMode ? money.format(group.assets) + " 万元" : percent.format(group.wealthShare)}</strong>
-              <strong className="hud-free">{moneyMode ? money.format(hoverFree.groups[index].assets) + " 万元" : percent.format(hoverFree.groups[index].wealthShare)}</strong>
-              <strong data-direction={Math.sign(change)}>{deltaLabel(change, moneyMode, true)}</strong>
+              <strong className="hud-baseline">{moneyMode ? money.format(hoverBaseline.groups[index].assets) + " 万元" : percent.format(hoverBaseline.groups[index].wealthShare)}</strong>
+              <strong data-direction={differenceDirection(change, moneyMode)}>{deltaLabel(change, moneyMode, true)}</strong>
             </div>;
           })}
         </div>
-        <p className="hud-comparison">政策效果 = 同年干预 − 未干预 · {moneyMode ? "金额差（万元）" : "占比差（百分点）"}</p>
+        <p className="hud-comparison">政策效果 = 同年同组政策干预情景 − 基准情景 · {moneyMode ? "金额差（万元）" : "占比差（百分点）"}</p>
       </div>}
       <div className="trend-footer">
         <div id="trend-legend" className="trend-legend" aria-label="趋势图图例">
@@ -409,14 +423,14 @@ export function TrendChart({ worlds, layout, year, position, mode, theme, animat
             </button>
           ))}
           {layout !== "effect" && moneyMode && <span className="line-key"><i /><span className="key-full">总量 · 五组合计</span><span className="key-short">总量</span></span>}
-          {layout === "overlay" && <span className="line-key ghost"><i />未干预</span>}
+          {layout === "overlay" && <span className="line-key ghost"><i />基准情景</span>}
         </div>
         <div className="low-comparison" aria-label={"第 " + year + " 年低收入组政策效果"}>
           <span className="low-title">低收入组</span>
-          <span className="line-key current-low" style={groupStyle(0, theme)}><i /><span className="low-world">干预</span><span className="low-subject"> · 低收入组</span> <strong>{lowReadout(currentLow)}</strong></span>
-          <span className="line-key ghost"><i /><span className="low-world">未干预</span><span className="low-subject"> · 低收入组</span> <strong>{lowReadout(freeLow)}</strong></span>
-          <span className="comparison-delta" data-direction={Math.sign(lowDelta)}>政策效果 <strong>{deltaLabel(lowDelta, moneyMode, true)}</strong></span>
-          {focusDelta !== null && focus !== 0 && <span className="comparison-delta" data-direction={Math.sign(focusDelta)}>{GROUPS[focus].label}效果 <strong>{deltaLabel(focusDelta, moneyMode, true)}</strong></span>}
+          <span className="line-key current-low" style={groupStyle(0, theme)}><i /><span className="low-world">政策干预情景</span><span className="low-subject"> · 低收入组</span> <strong>{lowReadout(currentLow)}</strong></span>
+          <span className="line-key ghost"><i /><span className="low-world">基准情景</span><span className="low-subject"> · 低收入组</span> <strong>{lowReadout(baselineLow)}</strong></span>
+          <span className="comparison-delta" data-direction={differenceDirection(lowDelta, moneyMode)}>政策效果 <strong>{deltaLabel(lowDelta, moneyMode, true)}</strong></span>
+          {focusDelta !== null && focus !== 0 && <span className="comparison-delta" data-direction={differenceDirection(focusDelta, moneyMode)}>{GROUPS[focus].label}效果 <strong>{deltaLabel(focusDelta, moneyMode, true)}</strong></span>}
         </div>
       </div>
     </article>

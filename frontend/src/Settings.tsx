@@ -1,27 +1,72 @@
 import { useEffect, useRef } from "react";
-import { CLASSROOM_DEFAULTS, SCENARIOS, TAX_RATES } from "./data";
-import type { ClassroomSettings, Scenario } from "./data";
+import { CLASSROOM_DEFAULTS, SCENARIOS } from "./data";
+import type { ClassroomSettings, Scenario, WorldFrames } from "./data";
+import { DataSourceBadge } from "./DataSourceBadge";
+import type { ConductionNodeId } from "./domain/conduction";
+import { DATA_SOURCE_DESCRIPTIONS } from "./domain/dataCapabilities";
+import type { DataCapabilities, DataSource } from "./domain/dataCapabilities";
+import { isParameterWired } from "./domain/parameterCapabilities";
+import type { ParameterCapabilities } from "./domain/parameterCapabilities";
+import {
+  cloneTaxBrackets,
+  percentToRate,
+  rateToPercent,
+  TAX_THRESHOLD_UNIT,
+  taxLimitCapabilityKey,
+  taxRateCapabilityKey,
+  validateTaxBrackets,
+} from "./domain/taxBrackets";
+import type { TaxBracket } from "./domain/taxBrackets";
 import { SettingNumber } from "./SettingNumber";
-import { DEFAULT_RATES, SCENARIO_OPTIONS_LABEL, SETTINGS_GROUPS } from "./settingsData";
+import { SCENARIO_OPTIONS_LABEL, SETTINGS_GROUPS } from "./settingsData";
+import { TransmissionChain } from "./TransmissionChain";
 
 const statuses = { confirmed: "已确认", teaching: "教学假设", pending: "待校准" };
 const defaultScenario = SCENARIOS.find(option => option.id === CLASSROOM_DEFAULTS.scenario)!;
 
 type Props = {
   classroom: ClassroomSettings;
-  rates: Readonly<Record<string, number>>;
+  taxBrackets: readonly TaxBracket[];
   onClassroom: (settings: ClassroomSettings) => void;
-  onRate: (key: string, value: number) => void;
+  onTaxBrackets: (brackets: TaxBracket[]) => void;
   onRestore: () => void;
   onClose: () => void;
-  modified: number;
+  effectiveModified: number;
+  unwiredModified: number;
   resetCount: number;
   initialGroup: string;
   preview: string;
+  source: DataSource;
+  capabilities: DataCapabilities;
+  parameterCapabilities: ParameterCapabilities;
+  worlds: WorldFrames;
+  year: number;
+  selectedGroup: number;
+  changedNodes: readonly ConductionNodeId[];
 };
 
-export function Settings({ classroom, rates, onClassroom, onRate, onRestore, onClose, modified, resetCount, initialGroup, preview }: Props) {
+export function Settings({
+  classroom,
+  taxBrackets,
+  onClassroom,
+  onTaxBrackets,
+  onRestore,
+  onClose,
+  effectiveModified,
+  unwiredModified,
+  resetCount,
+  initialGroup,
+  preview,
+  source,
+  capabilities,
+  parameterCapabilities,
+  worlds,
+  year,
+  selectedGroup,
+  changedNodes,
+}: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const taxIssues = validateTaxBrackets(taxBrackets);
 
   useEffect(() => {
     const element = dialog.current;
@@ -34,18 +79,52 @@ export function Settings({ classroom, rates, onClassroom, onRate, onRestore, onC
     }
   }, [initialGroup]);
 
-  function updateRate(key: string, value: number) {
-    const index = Number(key.slice(3));
-    const previous = index > 0 ? rates["tax" + (index - 1)] : -Infinity;
-    const next = index < TAX_RATES.length - 1 ? rates["tax" + (index + 1)] : Infinity;
-    if (value <= previous || value >= next) {
-      const limits = [
-        Number.isFinite(previous) && "高于前一档的 " + previous + "%",
-        Number.isFinite(next) && "低于后一档的 " + next + "%",
-      ].filter(Boolean).join("，并");
-      return "本档税率须" + limits + "。";
+  function updateTaxRate(index: number, percent: number) {
+    if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
+      return "第 " + (index + 1) + " 档税率须在 0%～100% 之间，合法输入范围为 0～100%。";
     }
-    onRate(key, value);
+    const next = cloneTaxBrackets(taxBrackets);
+    next[index] = { ...next[index], rate: percentToRate(percent) };
+    const issue = validateTaxBrackets(next)
+      .find(item => item.bracket === index
+        && (item.field === "rate" || item.field === "rateOrder")
+        && item.severity === "error");
+    if (issue) return issue.message;
+    const orderIssue = validateTaxBrackets(next)
+      .find(item => item.field === "rateOrder" && item.severity === "error");
+    if (orderIssue) return orderIssue.message;
+    onTaxBrackets(next);
+  }
+
+  function updateTaxLimit(index: number, limit: number) {
+    if (!Number.isFinite(limit) || limit <= 0) {
+      return "累计收入上限须为大于 0 的数值，单位 " + TAX_THRESHOLD_UNIT + "。";
+    }
+    const next = cloneTaxBrackets(taxBrackets);
+    next[index] = { ...next[index], upTo: limit };
+    const orderIssue = validateTaxBrackets(next)
+      .find(issue => issue.field === "upTo" && issue.severity === "error");
+    if (orderIssue) return orderIssue.message;
+    onTaxBrackets(next);
+  }
+
+  function clearTaxLimit(index: number) {
+    const next = cloneTaxBrackets(taxBrackets);
+    next[index] = { ...next[index], upTo: undefined };
+    onTaxBrackets(next);
+  }
+
+  function taxRowFeedback(index: number, kind: "number" | "taxRate" | "taxLimit" | "scenario" | "reference", changed: boolean, wired: boolean) {
+    const messages: string[] = [];
+    let tone: "notice" | "warning" | "error" = "notice";
+    if (changed && !wired) messages.push("已记录，当前不会改变图表。");
+    const fields = kind === "taxRate" ? ["rate", "rateOrder"] : kind === "taxLimit" ? ["upTo"] : [];
+    const issues = taxIssues.filter(issue => issue.bracket === index && fields.includes(issue.field));
+    if (issues.length > 0) {
+      messages.push(issues[0].message);
+      tone = issues[0].severity === "error" ? "error" : "warning";
+    }
+    return { text: messages.join(" ") || null, tone };
   }
 
   return (
@@ -53,7 +132,7 @@ export function Settings({ classroom, rates, onClassroom, onRate, onRestore, onC
       <header className="drawer-header">
         <div>
           <h2 id="settings-title">专业设置</h2>
-          <p className="modified-count" role="status">已修改 {modified} 项</p>
+          <p className="modified-count" role="status">已生效 {effectiveModified} 项 / 暂未接入 {unwiredModified} 项</p>
         </div>
         <div className="drawer-actions">
           <button id="restore-all" className="button" type="button" onClick={onRestore}>全部恢复默认</button>
@@ -69,27 +148,57 @@ export function Settings({ classroom, rates, onClassroom, onRate, onRestore, onC
           {SETTINGS_GROUPS.map((group, index) => (
             <details key={group.id} id={"settings-group-" + group.id} open={group.id === initialGroup || undefined}>
               <summary><strong>{index + 1}　{group.title}</strong><small>{group.description}</small></summary>
-              {group.id === "tax" && <p className="helper tax-note">各档税率必须依次升高。此处记录税率配置，课堂曲线仍由所选教学情景计算。</p>}
+              {group.id === "tax" && <p className="helper tax-note">税率输入使用 0%～100% 的百分数，提交时换算为 0～1 比率。门槛界面单位为 {TAX_THRESHOLD_UNIT}，传输时统一换算为元；未知门槛保持未设定，不得以零提交。初始税率为 5%、10%、20%、30%、35%，各档只允许上下 5 个百分点且必须严格递增；门槛须为有限正数且严格递增。</p>}
               {group.items.map(item => {
                 const id = "pro-" + item.key;
                 const numericKey = item.kind === "number" ? item.classroomKey : undefined;
-                const current = item.kind === "number" ? (numericKey ? classroom[numericKey] : rates[item.key]) : undefined;
-                const changed = item.kind === "scenario" ? classroom.scenario !== CLASSROOM_DEFAULTS.scenario
-                  : item.kind === "number" && current !== item.value;
-                const update = (value: number) => numericKey ? onClassroom({ ...classroom, [numericKey]: value }) : updateRate(item.key, value);
-                const range = item.kind === "number" ? item.min + "～" + item.max + " " + item.unit
-                  : item.kind === "scenario" ? SCENARIO_OPTIONS_LABEL : "未设定";
+                const current = item.kind === "number"
+                  ? numericKey ? classroom[numericKey] : item.value
+                  : item.kind === "taxRate"
+                    ? rateToPercent(taxBrackets[item.bracket].rate)
+                    : item.kind === "taxLimit"
+                      ? typeof taxBrackets[item.bracket].upTo === "number"
+                        ? taxBrackets[item.bracket].upTo as number
+                        : undefined
+                      : undefined;
+                const changed = item.kind === "scenario"
+                  ? classroom.scenario !== CLASSROOM_DEFAULTS.scenario
+                  : item.kind === "reference"
+                    ? false
+                    : current !== item.value;
+                const capabilityKey = item.kind === "taxRate"
+                  ? taxRateCapabilityKey(item.bracket)
+                  : item.kind === "taxLimit"
+                    ? taxLimitCapabilityKey(item.bracket)
+                    : item.key;
+                const wired = isParameterWired(capabilityKey, parameterCapabilities);
+                const range = item.kind === "number" || item.kind === "taxRate"
+                  ? item.min + "～" + item.max + " " + item.unit
+                  : item.kind === "taxLimit"
+                    ? "大于 0，" + item.unit
+                    : item.kind === "scenario" ? SCENARIO_OPTIONS_LABEL : "未设定";
                 const defaultValue = item.kind === "scenario" ? defaultScenario.code + " " + defaultScenario.label
-                  : item.kind === "number" ? item.value + " " + item.unit : item.value ?? "未设定";
+                  : item.kind === "number" || item.kind === "taxRate" ? item.value + " " + item.unit
+                    : item.kind === "taxLimit" ? "未设定"
+                      : item.value ?? "未设定";
+                const feedback = item.kind === "taxRate" || item.kind === "taxLimit"
+                  ? taxRowFeedback(item.bracket, item.kind, changed, wired)
+                  : {
+                    text: changed && !wired ? "已记录，当前不会改变图表。" : null,
+                    tone: item.kind === "scenario" ? "notice" as const : undefined,
+                  };
                 return (
-                  <div className="parameter" data-modified={changed} key={item.key}>
+                  <div className="parameter" data-modified={changed} data-wired={wired} key={item.key}>
                     <div className="parameter-heading">
                       <div>
                         {item.kind === "reference" ? <strong>{item.label}</strong> : <label htmlFor={id}>{item.label}</label>}
                         {changed && <span className="modified-dot" role="img" aria-label="已修改" />}
                         <small>{item.technical}</small>
                       </div>
-                      <span className="confirmation" data-status={item.status}>{statuses[item.status]}</span>
+                      <div className="parameter-statuses">
+                        <span className="confirmation" data-status={item.status}>{statuses[item.status]}</span>
+                        <span className="wired-status" data-wired={wired}>{wired ? "已接入" : "暂不影响曲线"}</span>
+                      </div>
                     </div>
                     {item.kind === "scenario" ? (
                       <div className="setting-value">
@@ -99,16 +208,39 @@ export function Settings({ classroom, rates, onClassroom, onRate, onRestore, onC
                         </select>
                         <button type="button" className="button row-reset" onClick={() => onClassroom({ ...classroom, scenario: CLASSROOM_DEFAULTS.scenario })}>恢复此项默认</button>
                       </div>
-                    ) : item.kind === "number" ? (
-                      <SettingNumber key={resetCount} id={id} value={current!} label={item.label} unit={item.unit}
+                    ) : item.kind === "number" || item.kind === "taxRate" || item.kind === "taxLimit" ? (
+                      <SettingNumber key={item.key + "-" + resetCount} id={id} value={current} label={item.label} unit={item.unit}
                         description={id + "-basis"} min={item.min} max={item.max} step={item.step}
-                        onChange={update} onRestore={() => update(item.value)} />
+                        required={item.kind !== "taxLimit"}
+                        validate={item.kind === "taxRate"
+                          ? value => Number.isFinite(value) && value >= 0 && value <= 100
+                            ? null
+                            : "第 " + (item.bracket + 1) + " 档税率须在 0%～100% 之间，合法输入范围为 0～100%。"
+                          : item.kind === "taxLimit"
+                            ? value => Number.isFinite(value) && value > 0
+                              ? null
+                              : "累计收入上限须为大于 0 的数值，单位 " + TAX_THRESHOLD_UNIT + "。"
+                            : undefined}
+                        feedback={feedback.text} feedbackTone={feedback.tone}
+                        onEmpty={item.kind === "taxLimit" ? () => clearTaxLimit(item.bracket) : undefined}
+                        onChange={value => {
+                          if (item.kind === "taxRate") return updateTaxRate(item.bracket, value);
+                          if (item.kind === "taxLimit") return updateTaxLimit(item.bracket, value);
+                          if (numericKey) return onClassroom({ ...classroom, [numericKey]: value });
+                        }}
+                        onRestore={() => {
+                          if (item.kind === "taxLimit") return clearTaxLimit(item.bracket);
+                          if (item.kind === "taxRate") return updateTaxRate(item.bracket, item.value);
+                          if (numericKey) return onClassroom({ ...classroom, [numericKey]: item.value });
+                        }} />
                     ) : (
                       <div className="setting-value">
                         <output aria-label={item.label + "当前值"}>{item.value ?? "未设定"}</output>
                         <button type="button" className="button row-reset" disabled title="此项为只读资料">恢复此项默认</button>
                       </div>
                     )}
+                    {item.kind === "scenario" && feedback.text &&
+                      <p className="field-feedback" data-tone={feedback.tone} role="status">{feedback.text}</p>}
                     <dl id={id + "-basis"} className="parameter-basis">
                       <div><dt>默认值</dt><dd>{defaultValue}</dd></div>
                       <div><dt>单位</dt><dd>{item.unit}</dd></div>
@@ -121,6 +253,22 @@ export function Settings({ classroom, rates, onClassroom, onRate, onRestore, onC
             </details>
           ))}
         </div>
+        <details id="settings-transmission-chain" className="transmission-details">
+          <summary><strong>传导链</strong><small>查看税率、税额、社保资金、储蓄和下一年度财产收入的后端汇总结果</small></summary>
+          <TransmissionChain worlds={worlds} year={year} groupIndex={selectedGroup} changedNodes={changedNodes} />
+        </details>
+        <section id="settings-data-source" className="data-source-note" aria-labelledby="data-source-title">
+          <div className="data-source-heading">
+            <h3 id="data-source-title">数据来源</h3>
+            <DataSourceBadge source={source} />
+          </div>
+          <p>{DATA_SOURCE_DESCRIPTIONS[source]}</p>
+          {capabilities.totalAssetsVaries
+            ? <p>当前数据中，政策干预情景与基准情景的家庭总资产存在可检测差异，总量问题已开放。</p>
+            : source === "demo"
+              ? <p>当前演示数据中，政策只改变财富在各收入群体之间的分配比例，不改变家庭总资产。总资产随政策变化的问题，将在接入完整模型后开放。</p>
+              : <p>当前数据中，政策只改变财富在各收入群体之间的分配比例，不改变家庭总资产。总资产随政策变化的问题，将在模型提供总量变化后开放。</p>}
+        </section>
       </div>
     </dialog>
   );
