@@ -1,0 +1,258 @@
+"""显式配置的现金转移情景接口。金额以元计，权重为代表户数。
+
+两条路径的语义：基准情景（baseline）维持干预前规则且从不调整；政策干预情景
+（policy）自 ``intervention_year`` 起改用另一套规则。``"no_redistribution"``
+只是敏感性情景（关掉二次与三次分配），不是基准情景。金额单位元，权重为代表户数。
+"""
+from dataclasses import dataclass, replace
+from collections.abc import Callable
+from math import fsum, isclose, isfinite
+
+from reference import model as reference
+from .formulas import five_bracket_tax, initial_debt
+
+
+@dataclass(frozen=True)
+class HouseholdAgent:
+    id: str
+    group: str
+    people: int
+    weight: float
+    labor0: float
+    savings: float
+    fixed_assets: float
+    epsilon: float  # 调用方提供初始抽样值；无扰动也需显式传零
+
+    def __post_init__(self):
+        reference.validate_group(self.group)
+        if not self.id or type(self.people) is not int or self.people < 1:
+            raise ValueError("invalid household identity or population")
+        if not isfinite(self.weight) or self.weight <= 0:
+            raise ValueError("invalid household weight")
+        if any(not isfinite(v) or v < 0 for v in (self.labor0, self.savings, self.fixed_assets)):
+            raise ValueError("invalid household stocks or labor income")
+
+
+@dataclass(frozen=True)
+class Accounts:
+    medical: float
+    government: float
+    charity: float
+
+    def __post_init__(self):
+        if any(not isfinite(v) or v < 0 for v in vars(self).values()):
+            raise ValueError("invalid account balance")
+
+    @property
+    def total(self):
+        return self.medical + self.government + self.charity
+
+
+@dataclass(frozen=True)
+class Rules:
+    thresholds: tuple | None = None
+    wealth_basis: str | None = None
+    debt_half_width: float | None = None
+    tax_base: str | None = None
+    deduction: str | None = None
+    tax_schedule: str | None = None
+    medical_standard: float | None = None
+    medical_scope: str | None = None
+    medical_surplus: str | None = None
+    charity: str | None = None
+    spending_fraction: float | None = None
+    donation_funding: str | None = None
+
+    def check(self):
+        choices = {
+            "wealth_basis": ("assets", "net"),
+            "tax_schedule": ("no_redistribution", "five_bracket"),
+        }
+        required = ["debt_half_width", "spending_fraction"]
+        if self.tax_schedule != "no_redistribution":
+            required += ["thresholds", "medical_standard"]
+            choices.update({
+                "tax_base": ("primary_income",),
+                "deduction": ("same_year_no_carry",),
+                "medical_scope": ("low",),
+                "medical_surplus": ("carry", "redistribute_low"),
+                "charity": ("reserve", "cash_equal_low"),
+                "donation_funding": ("liquid_before_deduction",),
+            })
+        missing = [key for key in [*required, *choices] if getattr(self, key) is None]
+        if missing:
+            raise ValueError("待配置: " + ", ".join(missing))
+        for name, allowed in choices.items():
+            if getattr(self, name) not in allowed:
+                raise ValueError(f"unsupported rule: {name}")
+        if not 0 <= self.spending_fraction <= 1 or not 0 <= self.debt_half_width < 0.30:
+            raise ValueError("invalid spending fraction or debt band")
+        if self.medical_standard is not None and (
+                not isfinite(self.medical_standard) or self.medical_standard < 0):
+            raise ValueError("medical standard must be finite and non-negative")
+        if self.tax_schedule == "five_bracket":
+            five_bracket_tax(0, self.thresholds)
+
+
+@dataclass(frozen=True)
+class Scenario:
+    years: int
+    rules: Rules
+    rates: tuple
+    intensity: float
+    # donation_amount(期初家庭, t) 返回本户基准金额（元），t 从 0 起，对应 year=t+1
+    donation_amount: Callable[[HouseholdAgent, int], float]
+
+
+@dataclass(frozen=True)
+class HouseholdYear:
+    household: HouseholdAgent  # 年末家庭快照，household.savings 为年末储蓄
+    wealth: float
+    income: float
+    tax: float
+    donation: float
+    medical: float
+    charity: float
+    consumption: float
+
+
+@dataclass(frozen=True)
+class AnnualResult:
+    year: int  # 年末快照，1 到 years
+    households: tuple[HouseholdYear, ...]
+    accounts: Accounts
+    balance_error: float
+
+    @property
+    def weighted_population(self):
+        return fsum(r.household.weight * r.household.people for r in self.households)
+
+
+def _validate(scenario):
+    rules = scenario.rules
+    rules.check()
+    if rules.tax_schedule == "no_redistribution":
+        if tuple(scenario.rates) != (0,) * 5 or scenario.intensity != 0:
+            raise ValueError(
+                "no-redistribution path requires zero rates and intensity")
+    else:
+        five_bracket_tax(0, rules.thresholds, scenario.rates)
+    if type(scenario.years) is not int or not 0 <= scenario.years <= 50:
+        raise ValueError("years must be an integer from 0 to 50")
+    if not isfinite(scenario.intensity) or scenario.intensity < 0 or not callable(scenario.donation_amount):
+        raise ValueError("invalid donation configuration")
+
+
+def simulate(households, accounts, scenario):
+    return _policy_path(tuple(households), accounts, scenario, scenario, 0)
+
+
+def _audit_flows(rows, opening, closing, scenario):
+    """从账户净变动和受益户实收反推两种入账，另按扣除差额复核逐户税款。"""
+    rules = scenario.rules
+    for row in rows:
+        expected = 0.0
+        if rules.tax_schedule == "five_bracket":
+            args = (scenario.rates, rules.thresholds)
+            expected = (reference.tax(row.income, *args)
+                        - reference.tax_saving(row.income, row.donation, *args))
+        if not isclose(row.tax, expected, rel_tol=1e-12, abs_tol=1e-8):
+            raise ArithmeticError("household tax mismatch")
+
+    revenue = fsum((closing.government, -opening.government, closing.medical,
+                    -opening.medical, fsum(r.household.weight * r.medical for r in rows)))
+    donations = fsum((closing.charity, -opening.charity,
+                      fsum(r.household.weight * r.charity for r in rows)))
+    paid = fsum(r.household.weight * r.tax for r in rows)
+    gifts = fsum(r.household.weight * r.donation for r in rows)
+    if not isclose(paid, revenue, rel_tol=1e-12, abs_tol=1e-6):
+        raise ArithmeticError("weighted tax mismatch")
+    if not isclose(gifts, donations, rel_tol=1e-12, abs_tol=1e-6):
+        raise ArithmeticError("weighted donation mismatch")
+
+
+def _policy_path(current, accounts, baseline, policy, intervention_year):
+    _validate(baseline)
+    _validate(policy)
+    rules = baseline.rules
+    if not current or len({h.id for h in current}) != len(current):
+        raise ValueError("provide nonempty sample with unique household ids")
+    debts = {h.id: initial_debt(h.group, h.fixed_assets, epsilon=h.epsilon,
+                                half_width=rules.debt_half_width) for h in current}
+    results = []
+    for t in range(baseline.years):
+        scenario = baseline if t < intervention_year else policy
+        rules = scenario.rules
+        active = rules.tax_schedule == "five_bracket"
+        flows = []
+        for h in current:
+            assets = h.savings + h.fixed_assets
+            basis = assets if rules.wealth_basis == "assets" else assets - debts[h.id]
+            income = h.labor0 * 1.05 ** t + 0.02 * basis
+            if not active:
+                flows.append((h, income, 0.0, 0.0))
+                continue
+            gift = 0.0
+            if h.group == "high":
+                before = five_bracket_tax(income, rules.thresholds, scenario.rates)
+                amount = scenario.donation_amount(h, t)
+                if not isfinite(amount) or amount < 0:
+                    raise ValueError("invalid base donation")
+                gift = min(scenario.intensity * amount, h.savings + income - before)
+            paid = five_bracket_tax(max(0, income - gift), rules.thresholds, scenario.rates)
+            flows.append((h, income, paid, gift))
+        revenue = fsum(h.weight * tax for h, _, tax, _ in flows)
+        pool = accounts.charity + fsum(h.weight * d for h, _, _, d in flows)
+        budget = accounts.medical + 0.10 * revenue
+        recipients = fsum(h.weight for h in current if h.group == "low")
+        medical_total = charity_total = 0.0
+        if active and recipients:
+            if rules.medical_scope == "low":
+                medical_total = min(budget, rules.medical_standard * recipients)
+                if rules.medical_surplus == "redistribute_low":
+                    medical_total = budget
+            if rules.charity == "cash_equal_low":
+                charity_total = pool
+        closing = Accounts(budget - medical_total, accounts.government + 0.90 * revenue,
+                           pool - charity_total)
+        rows = []
+        for h, income, paid, gift in flows:
+            medical = medical_total / recipients if h.group == "low" else 0
+            charity = charity_total / recipients if h.group == "low" else 0
+            resources = income - paid - gift + medical + charity
+            consumption = rules.spending_fraction * max(0, resources)
+            liquid = fsum((h.savings, resources, -consumption))
+            if -1e-9 < liquid < 0:
+                liquid = 0.0
+            end = replace(h, savings=liquid)
+            wealth = end.savings + end.fixed_assets - debts[h.id]
+            rows.append(HouseholdYear(end, wealth, income, paid, gift, medical, charity, consumption))
+        _audit_flows(rows, accounts, closing, scenario)
+        change = fsum(h.weight * (row.household.savings - h.savings)
+                      for h, row in zip(current, rows)) + closing.total - accounts.total
+        expected = fsum(row.household.weight * (row.income - row.consumption) for row in rows)
+        if not isclose(change, expected, rel_tol=1e-12, abs_tol=1e-6):
+            raise ArithmeticError("annual cash ledger does not balance")
+        results.append(AnnualResult(t + 1, tuple(rows), closing, change - expected))
+        accounts, current = closing, tuple(row.household for row in rows)
+    return tuple(results)
+
+
+def compare(households, accounts, baseline, policy, *, intervention_year):
+    """零起始政策生效年。政策分支使用相同初值，生效前使用基准配置。"""
+    baseline.rules.check()
+    if baseline.rules.tax_schedule != "five_bracket":
+        raise ValueError("baseline requires five_bracket")
+    if baseline.rules.medical_standard != 1500:
+        raise ValueError("baseline medical_standard must be 1500")
+    sample = tuple(households)
+    if baseline.years != policy.years or not 0 <= intervention_year <= baseline.years:
+        raise ValueError("incompatible horizons")
+    if type(intervention_year) is not int:
+        raise ValueError("intervention_year must be an integer")
+    if baseline.rules.debt_half_width != policy.rules.debt_half_width:
+        raise ValueError("initial debt configuration must match")
+    base = simulate(sample, accounts, baseline)
+    # 从相同初值重放，按年度切换政策，始终保留绝对年份。
+    alternative = _policy_path(sample, accounts, baseline, policy, intervention_year)
+    return base, alternative
