@@ -27,3 +27,5 @@
 - 建立 backend 公式适配、家庭与年度结果结构、基准与政策接口，新增后端测试和协作说明。全量 unittest 34 项通过。
 
 2026-12-15 Codex 整理后端审查分支，补测干预时点 0、15、50、无受益户结转和净财富扣债。37 项测试通过，待独立审查。
+
+2026-12-15 按负责人决定 A1–A5 完成第一轮落地（DSH 执行，未提交、未推送）：`tax_schedule` 改为 `no_redistribution` 并明确不得用作基准情景；`medical_standard` 改为基准默认值、政策干预情景可覆盖；新增术语口径并统一 `AGENTS.md`、`docs/` 五份与 `backend/README.md` 用词；补 P5-06/08/09 实现边界；新增 `pyproject.toml`、`.github/workflows/tests.yml`、`docs/FRONTEND_LOG.md`；`.gitignore` 增加 Python 缓存与 `node_modules`。后端测试由 44 项增至 46 项（新增社保标准政策杠杆与政策年切换用例）。

@@ -23,6 +23,6 @@ def deduction_saving(base, deductible, thresholds, rates=DEFAULT_RATES):
 def initial_debt(group, fixed_assets, *, epsilon, half_width):
     if half_width is None or not 0 <= half_width < 0.30:
         raise ValueError("configure debt band, or explicitly select zero perturbation")
-    if abs(epsilon) > half_width:
+    if not isfinite(epsilon) or abs(epsilon) > half_width:
         raise ValueError("household perturbation exceeds configured bound")
     return debt_for(group, fixed_assets, epsilon=epsilon, delta=half_width or None)

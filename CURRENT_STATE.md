@@ -19,3 +19,5 @@
 2026-12-14 后端工程骨架已建立，负责人 Codex，状态待审查。领域接口已通过 34 项测试；主分支尚未接入前端 PR #3，HTTP 联调待处理。
 
 2026-12-15 Codex 整理后端审查分支，补测干预时点 0、15、50、无受益户结转和净财富扣债。37 项测试通过，待独立审查。
+
+2026-12-15 承接审查结论与负责人决定 A1–A5（DSH 执行，未提交、未推送）：`tax_schedule="no_redistribution"` 更名并明确不得用作基准情景；`medical_standard` 由固定 1500 改为基准默认值、政策干预情景可覆盖；`AGENTS.md` 增「术语口径」，`docs/` 五份与 `backend/README.md` 统一用词；补 P5-06/08/09 的实现边界说明；新增 `pyproject.toml`、`.github/workflows/tests.yml` 与 `docs/FRONTEND_LOG.md`（归档 PR #3 长版本交接文档）。`python -B -m unittest discover -s tests` 46 项通过。仍未做：前端文案替换、Mock 构建护栏、HTTP 接口与前后端联调（前端在 PR #3 分支，未合并到此分支）。
