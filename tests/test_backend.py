@@ -118,12 +118,38 @@ class BackendTests(unittest.TestCase):
                 simulate(self.sample, self.accounts, bad)
 
     def test_frontend_first_affected_snapshot(self):
-        for display, start, first in ((0, 0, 1), (15, 14, 15), (50, 49, 50)):
+        baseline = replace(self.scenario, years=50)
+        policy = replace(baseline, rates=(.04, *self.rates[1:]))
+        for display, first in ((0, 1), (15, 15), (50, 50)):
             with self.subTest(display=display):
-                base, changed = compare(self.sample, self.accounts, self.no_redistribution(50),
-                                        replace(self.scenario, years=50), intervention_year=start)
+                start = max(0, display - 1)
+                base, changed = compare(self.sample, self.accounts, baseline, policy,
+                                        intervention_year=start)
                 self.assertEqual(base[:start], changed[:start])
-                self.assertEqual(next(r.year for r in changed if r.households[0].tax > 0), first)
+                self.assertEqual(changed[start].year, first)
+                self.assertLess(changed[start].households[0].tax, base[start].households[0].tax)
+
+    def test_compare_rejects_sensitivity_baseline(self):
+        for years in (0, 3):
+            with self.subTest(years=years), self.assertRaisesRegex(ValueError, "five_bracket"):
+                compare(self.sample, self.accounts, self.no_redistribution(years),
+                        replace(self.scenario, years=years), intervention_year=0)
+
+    def test_compare_rejects_nonstandard_baseline_benefit(self):
+        for amount in (0, 2000, 3000):
+            rules = replace(self.rules, medical_standard=amount)
+            with self.subTest(amount=amount), self.assertRaisesRegex(ValueError, "1500"):
+                compare(self.sample, self.accounts, replace(self.scenario, rules=rules),
+                        self.scenario, intervention_year=1)
+
+    def test_donation_can_reduce_savings_and_wealth(self):
+        policy = replace(self.scenario, years=1, intensity=1, donation_amount=lambda h, t: 200)
+        result, = simulate(self.sample, self.accounts, policy)
+        donor = result.households[0]
+        self.assertAlmostEqual(donor.donation, 142.6)
+        self.assertAlmostEqual(donor.household.savings, 11.4)
+        self.assertAlmostEqual(donor.wealth, 111.4)
+        self.assertAlmostEqual(result.balance_error, 0)
 
     def test_independent_ledger_checks(self):
         policy = replace(self.scenario, years=1, intensity=1)
@@ -179,7 +205,7 @@ class BackendTests(unittest.TestCase):
     def test_zero_years(self):
         scenario = replace(self.scenario, years=0, donation_amount=Mock(side_effect=AssertionError))
         self.assertEqual(simulate(self.sample, self.accounts, scenario), ())
-        self.assertEqual(compare(self.sample, self.accounts, self.no_redistribution(0), scenario,
+        self.assertEqual(compare(self.sample, self.accounts, scenario, scenario,
                                  intervention_year=0), ((), ()))
         scenario.donation_amount.assert_not_called()
 

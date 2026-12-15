@@ -57,3 +57,5 @@ CONFIRMED_BY_TEACHER — 2026-12-09。劳动收入按基期值每年复利增长
 | 术语统一为基准情景／政策干预情景／模型基准规则；禁用“未干预世界”“无政策”；不得宣称完整还原现实制度 | 学生可理解，且不误导 |
 
 同日执行：`tax_schedule="no_redistribution"` 明确为无再分配敏感性情景、不得用作基准情景；`medical_standard` 由固定 1500 改为基准默认值、政策干预情景可覆盖；`AGENTS.md` 增术语口径，`docs/` 与 `backend/README.md` 同步用词；新增 `pyproject.toml`、`.github/workflows/tests.yml`、`docs/FRONTEND_LOG.md`。
+
+2026-12-15 Codex 复核负责人决定 A1–A5，无新增技术决策。基准校验仅在情景比较入口执行，单情景接口保留敏感性实验能力。

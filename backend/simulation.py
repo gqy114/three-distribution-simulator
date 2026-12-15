@@ -240,6 +240,11 @@ def _policy_path(current, accounts, baseline, policy, intervention_year):
 
 def compare(households, accounts, baseline, policy, *, intervention_year):
     """零起始政策生效年。政策分支使用相同初值，生效前使用基准配置。"""
+    baseline.rules.check()
+    if baseline.rules.tax_schedule != "five_bracket":
+        raise ValueError("baseline requires five_bracket")
+    if baseline.rules.medical_standard != 1500:
+        raise ValueError("baseline medical_standard must be 1500")
     sample = tuple(households)
     if baseline.years != policy.years or not 0 <= intervention_year <= baseline.years:
         raise ValueError("incompatible horizons")

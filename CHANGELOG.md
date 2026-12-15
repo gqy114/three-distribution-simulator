@@ -28,4 +28,6 @@
 
 2026-12-15 Codex 整理后端审查分支，补测干预时点 0、15、50、无受益户结转和净财富扣债。37 项测试通过，待独立审查。
 
-2026-12-15 按负责人决定 A1–A5 完成第一轮落地（DSH 执行，未提交、未推送）：`tax_schedule` 改为 `no_redistribution` 并明确不得用作基准情景；`medical_standard` 改为基准默认值、政策干预情景可覆盖；新增术语口径并统一 `AGENTS.md`、`docs/` 五份与 `backend/README.md` 用词；补 P5-06/08/09 实现边界；新增 `pyproject.toml`、`.github/workflows/tests.yml`、`docs/FRONTEND_LOG.md`；`.gitignore` 增加 Python 缓存与 `node_modules`。后端测试由 44 项增至 46 项（新增社保标准政策杠杆与政策年切换用例）。
+2026-12-15 按负责人决定 A1–A5 完成第一轮落地（DSH 执行，已推送 fb45f93）：`tax_schedule` 改为 `no_redistribution` 并明确不得用作基准情景；`medical_standard` 改为基准默认值、政策干预情景可覆盖；新增术语口径并统一 `AGENTS.md`、`docs/` 五份与 `backend/README.md` 用词；补 P5-06/08/09 实现边界；新增 `pyproject.toml`、`.github/workflows/tests.yml`、`docs/FRONTEND_LOG.md`；`.gitignore` 增加 Python 缓存与 `node_modules`。后端测试由 44 项增至 46 项（新增社保标准政策杠杆与政策年切换用例）。
+
+2026-12-15 Codex 在 compare 中限制基准情景采用五级税制和每户每年 1500 元的给付标准。保留政策调整和独立敏感性实验，补测非法基准及捐赠动用储蓄，调整年份与零年测试。全量 49 项通过。
