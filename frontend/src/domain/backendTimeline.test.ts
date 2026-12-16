@@ -90,7 +90,7 @@ describe("后端年度汇总适配与传导字段", () => {
       ? { ...frame, groups: frame.groups.map((group, index) => index === 0 ? { ...group, taxPaid: "12" } : group) }
       : frame);
     expect(() => adaptBackendTimeline({ ...payload(frames), intervention: malformed }, 15, fallback, true))
-      .toThrow("taxPaid 只能是有限数值或 null");
+      .toThrow("taxPaid 只能是后端指标对象、有限数值或 null");
     expect(() => adaptBackendTimeline({
       ...payload(frames),
       capabilities: { supportedParameters: [1] },
@@ -102,5 +102,124 @@ describe("后端年度汇总适配与传导字段", () => {
     expect(() => adaptBackendTimeline(null, 15, fallback, false))
       .toThrow("仿真序列校验失败");
     expect(fallback).not.toHaveBeenCalled();
+  });
+});
+
+function addRawFields(frame: YearFrame, values: Record<string, unknown>, groupIndex = 0): YearFrame {
+  return {
+    ...frame,
+    groups: frame.groups.map((group, index) => index === groupIndex
+      ? ({ ...group, ...values } as unknown as YearFrame["groups"][number])
+      : group),
+  };
+}
+
+describe("后端 Metric 对象、财富口径与人口字段", () => {
+  const frames = demoWorldFrames(CLASSROOM_DEFAULTS);
+  const metric = (value: number | null, unit = "CNY/year", available = true, reason: string | null = null) => (
+    { value, unit, available, reason }
+  );
+
+  it("读取传导字段的 Metric 对象并保留完整单位信息", () => {
+    const intervention = frames.intervention.map((frame, year) => year === 20
+      ? addRawFields(frame, {
+          taxPaid: metric(12),
+          savings: metric(30, "CNY"),
+          effectiveTaxRate: metric(0.2, "ratio"),
+          socialSecurityFund: metric(null, "CNY/year", false, "测试不可用"),
+        })
+      : frame);
+    const result = adaptBackendTimeline(payload({ ...frames, intervention }), 15, () => frames, true);
+    if (!result.frames) throw new Error("后端适配结果不应为空");
+    const group = result.frames.intervention[20].groups[0];
+    expect(group.taxPaid).toBe(12);
+    expect(group.savings).toBe(30);
+    expect(group.effectiveTaxRate).toBe(0.2);
+    expect(group.socialSecurityFund).toBeNull();
+    expect(group.socialSecurityFund).not.toBe(0);
+    expect(group.metrics?.taxPaid).toEqual(metric(12));
+    expect(group.metrics?.socialSecurityFund).toEqual(metric(null, "CNY/year", false, "测试不可用"));
+  });
+
+  it("拒绝形态不完整的 Metric 对象", () => {
+    const fallback = vi.fn(() => frames);
+    const cases: Array<[string, Record<string, unknown>]> = [
+      ["缺少 available", { taxPaid: { value: 1, unit: "CNY/year", reason: null } }],
+      ["缺少 unit", { taxPaid: { value: 1, available: true, reason: null } }],
+      ["可用但值为 null", { taxPaid: { value: null, unit: "CNY/year", available: true, reason: null } }],
+      ["不可用却带值", { taxPaid: { value: 1, unit: "CNY/year", available: false, reason: "x" } }],
+      ["可用值非有限", { taxPaid: { value: Number.NaN, unit: "CNY/year", available: true, reason: null } }],
+    ];
+    for (const [label, fields] of cases) {
+      const intervention = frames.intervention.map((frame, year) => year === 20
+        ? addRawFields(frame, fields)
+        : frame);
+      expect(() => adaptBackendTimeline(payload({ ...frames, intervention }), 15, fallback, true))
+        .toThrow("taxPaid");
+      expect(label.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("读取财富口径声明与净财富字段，拒绝未声明口径", () => {
+    const intervention = frames.intervention.map((frame, year) => year === 20
+      ? { ...addRawFields(frame, { netWealthWan: 123.4, assetsBasis: "gross_assets" }), wealthBasis: "net_wealth" as const, totalNetWealthWan: 999.5 }
+      : frame);
+    const result = adaptBackendTimeline(payload({ ...frames, intervention }), 15, () => frames, true);
+    if (!result.frames) throw new Error("后端适配结果不应为空");
+    const frame = result.frames.intervention[20];
+    expect(frame.wealthBasis).toBe("net_wealth");
+    expect(frame.totalNetWealthWan).toBe(999.5);
+    expect(frame.groups[0].netWealthWan).toBe(123.4);
+
+    const wrongBasis = frames.intervention.map((item, year) => year === 20
+      ? { ...item, wealthBasis: "gross_assets" as const }
+      : item);
+    expect(() => adaptBackendTimeline(payload({ ...frames, intervention: wrongBasis }), 15, () => frames, true))
+      .toThrow("财富口径只支持 net_wealth");
+    const wrongAssets = frames.intervention.map((item, year) => year === 20
+      ? addRawFields(item, { assetsBasis: "net_wealth" })
+      : item);
+    expect(() => adaptBackendTimeline(payload({ ...frames, intervention: wrongAssets }), 15, () => frames, true))
+      .toThrow("assetsBasis 只支持 gross_assets");
+  });
+
+  it("财富占比不可用时拒绝且不以 0 代替", () => {
+    const fallback = vi.fn(() => frames);
+    const unavailable = frames.intervention.map((item, year) => year === 20
+      ? addRawFields(item, { wealthShare: null })
+      : item);
+    expect(() => adaptBackendTimeline(payload({ ...frames, intervention: unavailable }), 15, fallback, true))
+      .toThrow("净财富占比不可用");
+    expect(fallback).not.toHaveBeenCalled();
+  });
+
+  it("人口字段透传可用值与显式不可用状态，不用户数替代", () => {
+    const available = frames.intervention.map((frame, year) => year === 20
+      ? addRawFields(frame, {
+          population: 456, populationShare: 0.25,
+          populationAvailable: true, populationShareAvailable: true,
+        })
+      : frame);
+    const first = adaptBackendTimeline(payload({ ...frames, intervention: available }), 15, () => frames, true);
+    if (!first.frames) throw new Error("后端适配结果不应为空");
+    const filled = first.frames.intervention[20].groups[0];
+    expect(filled.population).toBe(456);
+    expect(filled.populationShare).toBe(0.25);
+    expect(filled.populationAvailable).toBe(true);
+    expect(filled.populationShareAvailable).toBe(true);
+
+    const missing = frames.intervention.map((frame, year) => year === 20
+      ? addRawFields(frame, {
+          population: null, populationShare: null,
+          populationAvailable: false, populationShareAvailable: false,
+        })
+      : frame);
+    const second = adaptBackendTimeline(payload({ ...frames, intervention: missing }), 15, () => frames, true);
+    if (!second.frames) throw new Error("后端适配结果不应为空");
+    const empty = second.frames.intervention[20].groups[0];
+    expect(empty.population).toBeNull();
+    expect(empty.populationShare).toBeNull();
+    expect(empty.populationShareAvailable).toBe(false);
+    expect(empty.households).toBe(frames.intervention[20].groups[0].households);
   });
 });

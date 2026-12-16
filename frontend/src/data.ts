@@ -21,6 +21,14 @@ export interface ConductionFields {
   propertyIncome?: number | null;
 }
 
+/** 后端 Metric 对象：值、单位、可用性与原因；不可用时 value 为 null。 */
+export interface BackendMetric {
+  value: number | null;
+  unit: string;
+  available: boolean;
+  reason: string | null;
+}
+
 export interface GroupFrame extends ConductionFields {
   label: string;
   code: string;
@@ -30,12 +38,23 @@ export interface GroupFrame extends ConductionFields {
   wealthShare: number;
   households: number;
   householdShare: number;
+  /** 净财富（万元），后端与财富占比同口径；仅后端数据提供 */
+  netWealthWan?: number | null;
+  /** 加权人口数与占比；不可用时为 null，图表必须显示不可用而不是回退户数 */
+  population?: number | null;
+  populationShare?: number | null;
+  populationAvailable?: boolean;
+  populationShareAvailable?: boolean;
+  /** 后端原始 Metric 对象，保留单位与不可用原因 */
+  metrics?: Record<string, BackendMetric>;
 }
 
 export interface YearFrame {
   year: number;
   totalAssets: number;
   totalHouseholds: number;
+  totalNetWealthWan?: number | null;
+  wealthBasis?: "gross_assets" | "net_wealth";
   groups: GroupFrame[];
 }
 

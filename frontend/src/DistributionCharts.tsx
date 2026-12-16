@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent } from "react";
 import { DATA_CAPABILITY_CONFIG, quantizeDifference } from "./domain/dataCapabilities";
 import { money, percent } from "./data";
-import type { CompareView, Theme, WorldFrames, YearFrame } from "./data";
+import type { CompareView, GroupFrame, Theme, WorldFrames, YearFrame } from "./data";
 import { groupColor, groupStyle, palette, useCanvas } from "./visuals";
 import type { GroupInteraction } from "./visuals";
 
@@ -13,6 +13,16 @@ interface DistributionProps {
   layout: CompareView;
   theme: Theme;
   interaction: GroupInteraction;
+}
+
+// 财富口径：后端声明 net_wealth 时金额与占比都用净财富；旧演示数据没有 netWealthWan 时回退总资产。
+function amountWan(group: { assets: number; netWealthWan?: number | null }, frame: YearFrame) {
+  return frame.wealthBasis === "net_wealth" && typeof group.netWealthWan === "number" ? group.netWealthWan : group.assets;
+}
+function totalWan(frame: YearFrame) {
+  return frame.wealthBasis === "net_wealth" && typeof frame.totalNetWealthWan === "number"
+    ? frame.totalNetWealthWan
+    : frame.totalAssets;
 }
 
 function Avatar({ index }: { index: number }) {
@@ -236,10 +246,10 @@ export function WealthChart({ worlds, year, progress, layout, theme, interaction
   const baselineNext = worlds.baseline[Math.min(year + 1, 50)];
   const initial = frames[0];
   // 两个蛋糕共用同一缩放基准，尺寸差异反映总资产差异。
-  const peak = Math.max(...frames.map(entry => entry.totalAssets), ...worlds.baseline.map(entry => entry.totalAssets));
+  const peak = Math.max(...frames.map(totalWan), ...worlds.baseline.map(totalWan));
   const group = active === null ? null : frame.groups[active];
   const cakeLabel = (world: YearFrame, name: string) => "第 " + year + " 年" + name + (amountMode ? "各组资产金额。" : "财富占比。")
-    + world.groups.map(entry => entry.label + (amountMode ? money.format(entry.assets) + " 万元" : percent.format(entry.wealthShare))).join("，");
+    + world.groups.map(entry => entry.label + (amountMode ? money.format(amountWan(entry, world)) + " 万元" : percent.format(entry.wealthShare))).join("，");
   const sideBySide = layout === "side";
 
   return (
@@ -260,12 +270,12 @@ export function WealthChart({ worlds, year, progress, layout, theme, interaction
           <section className="cake-world" data-world="intervention" aria-label="政策干预情景的财富蛋糕">
             <h3 className="world-tag"><i aria-hidden="true" />政策干预情景</h3>
             <CakeCanvas frame={frame} next={next} progress={progress} peak={peak} ghost={false} theme={theme} interaction={interaction} label={cakeLabel(frame, "政策干预情景")} onPoint={setPoint} />
-            <p className="cake-reading">总资产为期初的 <strong>{(frame.totalAssets / initial.totalAssets).toFixed(2)}</strong> 倍</p>
+            <p className="cake-reading">{(frame.wealthBasis === "net_wealth" ? "净财富" : "总资产")}为期初的 <strong>{(totalWan(frame) / totalWan(initial)).toFixed(2)}</strong> 倍</p>
           </section>
           <div className="cake-effects" aria-label="逐组政策效果">
             <h3>政策效果 · {amountMode ? "万元" : "百分点"}</h3>
             {frame.groups.map((entry, index) => {
-              const rawDelta = amountMode ? entry.assets - baselineFrame.groups[index].assets
+              const rawDelta = amountMode ? amountWan(entry, frame) - amountWan(baselineFrame.groups[index], baselineFrame)
                 : (entry.wealthShare - baselineFrame.groups[index].wealthShare) * 100;
               const difference = quantizeDifference(rawDelta, 0, amountMode
                 ? DATA_CAPABILITY_CONFIG.totalAssetsDisplayStep
@@ -287,14 +297,14 @@ export function WealthChart({ worlds, year, progress, layout, theme, interaction
           <section className="cake-world" data-world="baseline" aria-label="基准情景的财富蛋糕">
             <h3 className="world-tag"><i aria-hidden="true" />基准情景</h3>
             <CakeCanvas frame={baselineFrame} next={baselineNext} progress={progress} peak={peak} ghost theme={theme} interaction={interaction} label={cakeLabel(baselineFrame, "基准情景")} onPoint={setPoint} />
-            <p className="cake-reading">总资产为期初的 <strong>{(baselineFrame.totalAssets / initial.totalAssets).toFixed(2)}</strong> 倍</p>
+            <p className="cake-reading">{(baselineFrame.wealthBasis === "net_wealth" ? "净财富" : "总资产")}为期初的 <strong>{(totalWan(baselineFrame) / totalWan(initial)).toFixed(2)}</strong> 倍</p>
           </section>
         </div>
       ) : (
         <div className="wealth-body">
         <div className="cake-stage">
           <CakeCanvas frame={frame} next={next} progress={progress} peak={peak} ghost={false} theme={theme} interaction={interaction} label={cakeLabel(frame, "政策干预情景")} onPoint={setPoint} />
-          <div className="cake-reading">总资产为期初的 <strong>{(frame.totalAssets / initial.totalAssets).toFixed(2)}</strong> 倍</div>
+          <div className="cake-reading">{(frame.wealthBasis === "net_wealth" ? "净财富" : "总资产")}为期初的 <strong>{(totalWan(frame) / totalWan(initial)).toFixed(2)}</strong> 倍</div>
         </div>
         <div id="cake-legend" className="cake-legend" aria-label={amountMode ? "五组资产金额" : "五组资产占比"}>
           {frame.groups.map((entry, index) => (
@@ -303,8 +313,8 @@ export function WealthChart({ worlds, year, progress, layout, theme, interaction
               onPointerLeave={() => onHover(null)} onClick={() => onPin(index)}>
               <span className="group-label"><Avatar index={index} /><span>{entry.label}</span></span>
               <span className="legend-values">
-                <strong className="legend-value" key={cakeMode}>{amountMode ? (entry.assets / 10000).toFixed(1) + " 亿元" : percent.format(entry.wealthShare)}</strong>
-                <small className="legend-baseline">基准情景 {amountMode ? (baselineFrame.groups[index].assets / 10000).toFixed(1) + " 亿" : percent.format(baselineFrame.groups[index].wealthShare)}</small>
+                <strong className="legend-value" key={cakeMode}>{amountMode ? (amountWan(entry, frame) / 10000).toFixed(1) + " 亿元" : percent.format(entry.wealthShare)}</strong>
+                <small className="legend-baseline">基准情景 {amountMode ? (amountWan(baselineFrame.groups[index], baselineFrame) / 10000).toFixed(1) + " 亿" : percent.format(baselineFrame.groups[index].wealthShare)}</small>
               </span>
             </button>
           ))}
@@ -317,7 +327,7 @@ export function WealthChart({ worlds, year, progress, layout, theme, interaction
           const delta = (group.wealthShare - baselineGroup.wealthShare) * 100;
           const effect = shareEffectDescription(delta);
           return group.label + " · 政策干预占比 " + percent.format(group.wealthShare) + " · 基准占比 " + percent.format(baselineGroup.wealthShare)
-            + " · 政策干预 " + money.format(group.assets / group.households * 10000) + " 元/户 · 基准 " + money.format(baselineGroup.assets / baselineGroup.households * 10000) + " 元/户 · 占比" + effect;
+            + " · 政策干预 " + money.format(amountWan(group, frame) / group.households * 10000) + " 元/户 · 基准 " + money.format(amountWan(baselineGroup, baselineFrame) / baselineGroup.households * 10000) + " 元/户 · 占比" + effect;
         })()
           : "整块随总资产放大，切片表示各组资产占比。"}
       </p>
@@ -328,8 +338,8 @@ export function WealthChart({ worlds, year, progress, layout, theme, interaction
         const difference = quantizeDifference(delta, 0, DATA_CAPABILITY_CONFIG.shareDisplayStep);
         return <div className="cake-hud" ref={card} role="tooltip" style={groupStyle(point.group, theme)}>
           <strong>{policyGroup.label} · 第 {year} 年</strong>
-          <div className="cake-hud-row"><span>政策干预情景</span><b>{percent.format(policyGroup.wealthShare)}</b><em>{money.format(policyGroup.assets / policyGroup.households * 10000)} 元/户</em></div>
-          <div className="cake-hud-row"><span>基准情景</span><b>{percent.format(baselineGroup.wealthShare)}</b><em>{money.format(baselineGroup.assets / baselineGroup.households * 10000)} 元/户</em></div>
+          <div className="cake-hud-row"><span>政策干预情景</span><b>{percent.format(policyGroup.wealthShare)}</b><em>{money.format(amountWan(policyGroup, frame) / policyGroup.households * 10000)} 元/户</em></div>
+          <div className="cake-hud-row"><span>基准情景</span><b>{percent.format(baselineGroup.wealthShare)}</b><em>{money.format(amountWan(baselineGroup, baselineFrame) / baselineGroup.households * 10000)} 元/户</em></div>
           <div className="cake-hud-delta" data-direction={difference.direction}>政策效果 {difference.direction === 0 ? "无差异" : (difference.direction > 0 ? "▲ " : "▼ ") + difference.magnitude.toFixed(1) + " 个百分点"}</div>
         </div>;
       })()}
@@ -364,13 +374,21 @@ export function HouseholdChart({ worlds, year, progress, theme, interaction }: D
   const baselineNext = worlds.baseline[Math.min(year + 1, 50)];
   const initial = frames[0];
   const group = active === null ? null : frame.groups[active];
-  const delta = active === null ? 0 : (frame.groups[active].householdShare - baselineFrame.groups[active].householdShare) * 100;
+  // 人口口径：后端提供 population/populationShare 时按人口画纺锤；显式不可用时显示不可用，不回退户数。
+  const legacyPopulation = frame.groups.some(group => group.populationShare === undefined);
+  const populationUnavailable = !legacyPopulation && frame.groups.some(
+    group => group.population === null || group.populationShare === null
+      || group.populationShareAvailable === false || group.populationAvailable === false,
+  );
+  const populationMode = !legacyPopulation && !populationUnavailable;
+  const shareOf = (group: GroupFrame) => populationMode ? (group.populationShare as number) : group.householdShare;
+  const delta = active === null ? 0 : (shareOf(frame.groups[active]) - shareOf(baselineFrame.groups[active])) * 100;
   const deltaText = active === null ? "" : shareEffectDescription(delta);
   const canvas = useCanvas((context, width, height) => {
     const colors = palette[theme];
     const center = width / 2;
     const maxWidth = center * .92;
-    const halfWidths = (year: YearFrame) => order.map(index => year.groups[index].householdShare / .4 * maxWidth);
+    const halfWidths = (year: YearFrame) => order.map(index => shareOf(year.groups[index]) / .4 * maxWidth);
     const laterWidths = halfWidths(next);
     const currentWidths = halfWidths(frame).map((width, index) => mix(width, laterWidths[index], progress));
     const baselineWidths = halfWidths(baselineFrame).map((width, index) => mix(width, halfWidths(baselineNext)[index], progress));
@@ -461,27 +479,33 @@ export function HouseholdChart({ worlds, year, progress, theme, interaction }: D
         <YearChip year={frame.year} />
       </div>
       <div className="spindle-stage" id="spindle">
-        <canvas ref={canvas} aria-hidden="true" />
-        <div className="spindle-labels" aria-label="五个收入组的家庭户数与占比">
+        {populationUnavailable
+          ? <p className="chart-unavailable" role="status">人口数据不可用：后端未提供该年的人口数或占比，未以家庭户数替代。</p>
+          : <><canvas ref={canvas} aria-hidden="true" />
+        <div className="spindle-labels" aria-label={populationMode ? "五个收入组的加权人口与占比，附家庭户数" : "五个收入组的家庭户数与占比"}>
           {order.map(index => {
             const entry = frame.groups[index];
-            const rowDelta = (entry.householdShare - baselineFrame.groups[index].householdShare) * 100;
+            const rowDelta = (shareOf(entry) - shareOf(baselineFrame.groups[index])) * 100;
             const rowDifference = quantizeDifference(rowDelta, 0, DATA_CAPABILITY_CONFIG.shareDisplayStep);
             return <button key={entry.label} type="button" style={groupStyle(index, theme)} data-active={index === active} aria-pressed={index === pinned}
               onFocus={() => onHover(index)} onBlur={() => onHover(null)} onPointerEnter={() => onHover(index)}
               onPointerLeave={() => onHover(null)} onClick={() => onPin(index)}>
               <span>{entry.label}</span>
               <span className="spindle-value">
-                <strong>{percent.format(entry.householdShare)}</strong>
-                <small>{money.format(entry.households)} 户 · <b data-direction={rowDifference.direction}>{effectText(rowDelta)}</b></small>
+                <strong>{percent.format(shareOf(entry))}</strong>
+                <small>{populationMode
+                  ? money.format(entry.population as number) + " 人 · " + money.format(entry.households) + " 户"
+                  : money.format(entry.households) + " 户"} · <b data-direction={rowDifference.direction}>{effectText(rowDelta)}</b></small>
               </span>
             </button>;
           })}
-        </div>
+        </div></>}
       </div>
       <div className="chart-detail spindle-reading">
-        <span className="line-key"><i />政策干预情景</span><span className="line-key ghost"><i />基准情景</span><span className="line-key dotted"><i />第 0 年</span><span>宽度按家庭户数占比</span>
-        {group && <span id="household-detail">{group.label} {money.format(group.households)} 户 · {percent.format(group.householdShare)} · 较基准情景{deltaText}</span>}
+        <span className="line-key"><i />政策干预情景</span><span className="line-key ghost"><i />基准情景</span><span className="line-key dotted"><i />第 0 年</span><span>{populationMode ? "宽度按加权人口占比" : "宽度按家庭户数占比"}</span>
+        {group && (populationMode
+          ? <span id="household-detail">{group.label} {money.format(group.population as number)} 人（{percent.format(shareOf(group))}）· {money.format(group.households)} 户 · 较基准情景{deltaText}</span>
+          : <span id="household-detail">{group.label} {money.format(group.households)} 户 · {percent.format(group.householdShare)} · 较基准情景{deltaText}</span>)}
       </div>
     </article>
   );

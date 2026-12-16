@@ -75,15 +75,15 @@
 | 字段 | 含义 | 单位 | 维度 | 必需性 |
 | --- | --- | --- | --- | --- |
 | `year` | 年末快照年份，0～50，数组下标与年份相同 | 年 | 情景 × 年份 | 必需 |
-| `totalAssets` | 全部家庭净资产合计 | 万元 | 情景 × 年份 | 必需 |
+| `totalAssets` | 全部家庭总资产合计（储蓄 + 固定资产，不扣负债） | 万元 | 情景 × 年份 | 必需 |
 | `totalHouseholds` | 加权家庭户数合计 | 户 | 情景 × 年份 | 必需 |
 | `groups[].code` | 由低到高五组编码 `01`～`05` | 无 | 情景 × 年份 × 五组 | 必需 |
-| `groups[].assets` | 该组家庭净资产合计 | 万元 | 情景 × 年份 × 五组 | 必需 |
-| `groups[].wealthShare` | 该组财富占社会总财富的比率 | 0～1 | 情景 × 年份 × 五组 | 必需 |
+| `groups[].assets` | 该组家庭总资产合计（不扣负债）；金额展示优先按 `wealthBasis` 取同口径字段 | 万元 | 情景 × 年份 × 五组 | 必需 |
+| `groups[].wealthShare` | 该组**净财富**占全部家庭净财富的比率（与 `netWealthWan` 同口径） | 0～1 | 情景 × 年份 × 五组 | 必需 |
 | `groups[].households` | 该组加权家庭户数 | 户 | 情景 × 年份 × 五组 | 必需 |
 | `groups[].householdShare` | 该组占全部家庭的户数比率 | 0～1 | 情景 × 年份 × 五组 | 必需 |
 
-基础图表只接受有限数值。后端若按逐户结果存储，应在服务端按户权重汇总，再把元换算成万元。前端不自行加权或汇总家庭。
+`totalAssets`、`assets`、`households`、`householdShare` 必须是有限数值；`wealthShare` 在后端声明净财富不可视化时为 `null`，适配器按失败处理（报「净财富占比不可用」），不以 0 代替。后端若按逐户结果存储，应在服务端按户权重汇总，再把元换算成万元。前端不自行加权或汇总家庭。
 
 ### 指标的对象、时间性质和单位
 
@@ -128,13 +128,31 @@
 
 参数修改后，只有重新取得的两条情景结果中对应字段确实变化时，相关节点才短暂高亮约 1 秒。高亮比较的是后端返回的新旧结果，不依据输入税率推测应当变化哪一环。
 
+### 后端 Metric 对象与第三阶段字段（2026-12-16）
+
+后端 `backend/serialization.py` 对传导字段与统计指标输出 Metric 对象：
+
+```json
+{ "value": 200, "unit": "CNY", "available": true, "reason": null }
+```
+
+- 适配器同时接受 Metric 对象与旧版纯数字夹具（便于对比历史快照）；`available=false` 时 `value` 必须为 `null`，适配器转为 `null`，**不补 0**；`available=true` 但值非有限、缺 `unit`、缺 `available` 均抛错。
+- 读取 `groups[].savings` 等字段后，数值写入对应的 `ConductionFields`，完整对象保留在 `groups[].metrics`（含 unit/available/reason）。
+- 财富口径：快照 `wealthBasis` 必须为 `"net_wealth"`，每组 `assetsBasis` 若给出必须为 `"gross_assets"`；后端额外提供 `netWealthWan`（净财富，万元）、`grossAssetsWan`（总资产，万元）、`totalNetWealthWan`。图二的金额、占比与政策差值一律按 `wealthBasis` 取同一口径：净财富口径时用 `netWealthWan` 与 `wealthShare`。
+- 人口字段：`population`（加权人口 = 家庭人数 × 户权重求和）、`populationShare`、`populationAvailable`、`populationShareAvailable`。图三纺锤宽度按 `populationShare`；后端显式不可用（值为 `null` 或 `*Available=false`）时显示不可用提示，**不用户数替代**；`households`/`householdShare` 仅作辅助信息。旧演示数据没有人口字段时保留按户数绘制的演示行为。
+- 年份语义与后端一致：快照 0～50；政策干预年份 N 下，第 N 年末及以前与基准一致，首个可能受影响的快照是 N+1。
+
+测试夹具 `frontend/src/domain/__fixtures__/backend-payload.json` 由后端真实序列化输出投影生成（`scripts/export_contract_fixture.py`，虚拟样本 3 户 × 50 年，仅保留适配器读取的键）；`backendFixture.test.ts` 用它做前后端集成验证。
+
 ## 校验、来源与回退
 
-适配合法性检查包括四个单位声明、两条序列各 51 个快照、年份下标、五组顺序、必需数值有限、可选传导字段为有限数值或 `null`、能力列表为非空字符串数组，以及第 0 年和政策未受影响年份两条情景逐项一致。比较包含已提供的传导字段，`undefined` 与 `null` 等价。
+适配合法性检查包括四个单位声明、两条序列各 51 个快照、年份下标、五组顺序、必需数值有限、`wealthBasis`/`assetsBasis` 声明合法、可选传导字段为 Metric 对象或有限数值或 `null`、能力列表为非空字符串数组，以及第 0 年和政策未受影响年份两条情景逐项一致。比较包含已提供的传导字段与人口字段，`undefined` 与 `null` 等价。
 
 开发预览遇到非法载荷会抛出带字段或年份的错误。正式课堂模式遇到载荷非法、接口中断或校验失败时，结果状态为 `source: "unavailable"`，不回退到演示曲线，也不生成政策效果或实验结论。只有显式离线/开发入口允许 `source: "demo"`。顶栏据此显示“后端模型”“演示数据”或“数据不可用”。
 
 ## 给后端同学的补充说明
+
+- 第三阶段已对接的字段：`wealthBasis`/`assetsBasis`、`netWealthWan`/`grossAssetsWan`、`population`/`populationShare` 及可用性标记、Metric 对象。字段变更需同步更新 `scripts/export_contract_fixture.py` 生成的夹具与本文档。
 
 - 请按“情景 × 收入群体五组 × 年份 0～50”输出年度序列，第 0 年为所有情景共同快照，第 N 年实施政策时首次差异最早出现在 N+1 年末。
 - 请返回 `capabilities.supportedParameters` 能力列表，税率与门槛按上表稳定键分别声明。当前缺失能力声明时前端只启用临时配置。
