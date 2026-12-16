@@ -7,7 +7,7 @@
 | 项 | 值 |
 | --- | --- |
 | PR #5 基线 | `codex/backend-simulation-core` = `6f6891d` |
-| PR #6 分支 | `fix/pr5-pr2-pr3-contradictions-20261215`（前端界面与适配器；本轮更新至 `4aa1245`） |
+| PR #6 分支 | `fix/pr5-pr2-pr3-contradictions-20261215`（前端界面与适配器；本轮更新至 `d9993d8`） |
 | PR #7 分支 | `feature/backend-statistics-and-policy-analysis`（后端统计与序列化；基于 PR #5，draft） |
 | 第三阶段基线 | PR #7 含 `serialization.py`、`statistics.py`、`grouping.py`、`policy_analysis.py` 与构建产物清理 |
 | 修复落点 | 前端修复提交 PR #6，后端 JSON 导出与集成 CI 提交 PR #7；不合并 PR，等待负责人决定顺序 |
@@ -36,7 +36,7 @@ PR #7 依赖 PR #5 的后端接口。PR #7 的跨 PR CI 会检出 PR #6 当前�
 
 | 任务 | 状态 | 证据 |
 | --- | --- | --- |
-| 1 前后端契约（Metric 对象） | 完成，本地跨 PR 验证通过 | 适配器读取对象，校验单位；CNY 金额换算为万元并保留原始 Metric；正式序列化 JSON 集成模式 48 项全通过 |
+| 1 前后端契约（Metric 对象） | 完成，本地跨 PR 验证通过 | 适配器读取对象，校验单位；CNY 金额换算为万元并保留原始 Metric；正式序列化 JSON 集成模式 49 项全通过 |
 | 2 总资产/净财富口径 | 完成 | 快照/组缺少净财富时拒绝适配；蛋糕图金额、占比与总量缩放统一为净财富 |
 | 3 人口结构图 | 完成 | 纺锤只按 `populationShare`；缺少人口数/占比时显示不可用，不回退户数 |
 | 4 income_measure | 完成 | 白名单 + 类型/空串/缺失测试 |
@@ -88,7 +88,7 @@ $ python -m compileall -q backend reference tests scripts
 ```text
 npm run typecheck                                   → 0
 npm run lint                                        → 0
-node node_modules/vitest/vitest.mjs run --reporter=dot → 9 files, 47 tests passed, 1 integration test skipped
+node node_modules/vitest/vitest.mjs run --reporter=dot → 9 files, 48 tests passed, 1 integration test skipped
 ```
 
 说明：`npm run` 在 Windows shim 下曾出现无输出/退出 126，以上为等价 node 入口，退出码均为 0。
@@ -97,7 +97,7 @@ node node_modules/vitest/vitest.mjs run --reporter=dot → 9 files, 47 tests pas
 
 - 新增的单测覆盖实际 serializer 的完整 JSON 结构；前端集成用例在本地未设置跨 PR 输入时按设计跳过。
 - `python -m compileall -q backend reference tests scripts`：退出码 0。
-- 本地按 CI 流程用 `serialize_comparison()` 生成 2.6 MB 完整 JSON，临时放入 PR #6 前端夹具并运行适配器集成模式：9 个测试文件、48 项全部通过；测试后恢复原投影夹具。
+- 本地按 CI 流程用 `serialize_comparison()` 生成 2.6 MB 完整 JSON，临时放入 PR #6 前端夹具并运行适配器集成模式：9 个测试文件、49 项全部通过；测试后恢复原投影夹具。
 - PR #7 的 `frontend-contract-integration` job 会重复上述跨端测试；GitHub Actions 运行结果待推送后确认。
 
 ## 6. 剩余任务（下一批）
