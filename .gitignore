@@ -9,3 +9,7 @@ __pycache__/
 *.pyc
 .pytest_cache/
 node_modules/
+
+# 前端构建产物（生成物，不入库；离线演示另以 Release 交付）
+frontend/dist/
+demo/index.html
