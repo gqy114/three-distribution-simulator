@@ -12,6 +12,19 @@ from reference import model as reference
 from .formulas import five_bracket_tax, initial_debt
 
 
+# 年份语义（须与前端 frontend/src/domain/timeline.ts 保持一致）：
+#   t = 0..years-1 是年度计算索引，年末快照编号 year = t + 1；
+#   第 t 年的劳动收入 = labor0 * 1.05 ** t，所以第 1 个年末快照只含 0 次复利增长；
+#   政策干预情景自 t = intervention_year 起换用政策规则，
+#   首个可能出现政策效果的年末快照是 intervention_year + 1；
+#   intervention_year = 0 表示从第 1 个年末快照起生效，= years 表示观测期内不生效。
+def first_affected_snapshot(intervention_year: int) -> int:
+    """政策干预情景中首个可能受影响的年末快照编号。"""
+    if type(intervention_year) is not int or intervention_year < 0:
+        raise ValueError("intervention_year must be a non-negative integer")
+    return intervention_year + 1
+
+
 @dataclass(frozen=True)
 class HouseholdAgent:
     id: str

@@ -1,4 +1,9 @@
-"""Independent statistical reclassification and household mobility analysis."""
+"""Independent statistical reclassification and household mobility analysis.
+
+``income_measure`` 目前只实现 ``annual_income``：调用方按家庭传入当年初次分配
+收入（劳动收入 + 固定资产收益）的年度流量。税前/税后/可支配/等值化等口径尚未
+实现，传入时直接拒绝，不做静默回退。分组只改变统计口径，不改变家庭的政策资格。
+"""
 
 from dataclasses import dataclass
 from math import fsum, isclose, isfinite
@@ -7,6 +12,17 @@ from typing import Mapping
 from reference.model import GROUPS
 
 from .simulation import AnnualResult, HouseholdAgent
+
+
+# 已实现、真正参与计算的收入口径。新增口径必须先有收入定义，再接计算。
+INCOME_MEASURES = ("annual_income",)
+# 尚未实现的口径，仅用于错误信息，说明为什么被拒绝。
+PENDING_INCOME_MEASURES = (
+    "before_tax_income",
+    "after_tax_income",
+    "disposable_income",
+    "equivalized_income",
+)
 
 
 @dataclass(frozen=True)
@@ -24,6 +40,14 @@ class GroupingConfig:
             raise ValueError("mode must be fixed_initial, fixed_threshold, or weighted_quantile")
         if not isinstance(self.income_measure, str) or not self.income_measure.strip():
             raise ValueError("income_measure must be explicitly configured")
+        if self.income_measure not in INCOME_MEASURES:
+            raise ValueError(
+                "income_measure 未支持: " + self.income_measure
+                + "；当前仅实现 " + ", ".join(INCOME_MEASURES)
+                + "（家庭年度初次分配收入）。"
+                + "待实现的候选口径: " + ", ".join(PENDING_INCOME_MEASURES)
+                + "，需先确认家庭收入定义"
+            )
         if self.update_timing not in ("each_snapshot", "initial_only"):
             raise ValueError("update_timing must be each_snapshot or initial_only")
         if self.mode == "fixed_threshold":
