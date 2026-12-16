@@ -2,60 +2,56 @@
 
 状态：**待审查**。本文件随提交更新；测试结果为实际运行输出，未伪造。
 
-## 1. 基线、分支依赖与提交
+## 1. 基线与分支依赖
 
 | 项 | 值 |
 | --- | --- |
 | PR #5 基线 | `codex/backend-simulation-core` = `6f6891d` |
-| PR #6 基线 | `fix/pr5-pr2-pr3-contradictions-20261215` = `952fd6a`（基于 `main`，含前端与 12 个提交） |
-| PR #7 基线 | `feature/backend-statistics-and-policy-analysis` = `f0d7ec8`（**stacked on PR #5**，draft） |
-| 第三阶段新分支 | `feature/backend-phase3-policy-experiments` 基于 PR #7 推送后 head（`da72333`）：`ea9e4d9`、`bd597b9`、`7ad1bb7`、`21de199`、`da72333`、任务 7–14 与文档提交 |
+| PR #6 分支 | `fix/pr5-pr2-pr3-contradictions-20261215`（前端界面与适配器；已更新至 `d9993d8`，包含本轮 P0 前端修复及后续 3 个提交） |
+| PR #7 分支 | `feature/backend-statistics-and-policy-analysis`（后端统计与序列化；基于 PR #5，draft；本轮更新至 `283cb64`，包含 P0 后端修复、契约夹具与跨 PR CI） |
+| 第三阶段新分支 | `feature/backend-phase3-policy-experiments`：基于 PR #7 `283cb64`（已合并最新 PR #7 提交），实现任务 7–14 与文档 |
+| 修复落点 | 前端修复提交在 PR #6；后端 P0、契约字段与集成 CI 提交在 PR #7；新增第三阶段功能在独立分支，等待负责人决定合并顺序 |
 
-依赖关系：`#7 → #5`；`#6 → main`。PR #7 合并前应先合 #5；PR #6 与 #7 都改过
-`backend/README.md`/契约文档，合并顺序由负责人决定。本阶段未合并任何 PR、未推送 main、
-未 force push。
-
-**修复落点**
-- 前端 P0 修复提交：PR #6 分支 `c73ca86`（`fix(frontend): 适配后端 Metric 对象、统一财富口径并改用人口绘制纺锤`）。
-- 后端 P0 与新增功能：PR #7 之后的提交，合并到新分支 `feature/backend-phase3-policy-experiments`。
+依赖关系：`#7 → #5`；`#6 → main`。PR #7 与 PR #6 的跨 PR CI 会检出 PR #6 分支执行真实 JSON 适配测试。
+本阶段未合并任何 PR、未推送 main、未 force push、未重写共享分支历史。
 
 ## 2. 修改与新增文件
 
-| 文件 | 类型 | 说明 |
-| --- | --- | --- |
-| `backend/simulation.py` | 改 | `tax_threshold_schedule`、消费策略分支、`policy_path`、`validate_scenario`、`first_affected_snapshot`、`tax_thresholds_for` |
-| `backend/grouping.py` | 改 | `income_measure` 白名单拒绝未实现口径；`threshold_schedule` 与 `assign_groups(..., year=)`；逐快照记录阈值 |
-| `backend/policy_analysis.py` | 改 | 诊断读取同年实际税档 |
-| `backend/serialization.py` | 改 | `wealthBasis`/`assetsBasis`/`grossAssetsWan`/`netWealthWan`/人口可用性/`taxThresholds` |
-| `backend/consumption.py` | 新增 | `ConsumptionPolicy`（uniform/group，候选机制拒绝） |
-| `backend/thresholds.py` | 新增 | 阈值时间序列规范化与校验 |
-| `backend/inequality.py` | 新增 | 加权基尼、组占比、中等收入占比、高低收入比、有效税率、实际捐赠成本 |
-| `backend/interaction_analysis.py` | 新增 | 四情景 S0/S2/S3/S23 与交互效应 |
-| `backend/experiments.py` | 新增 | 批量实验与终期/年度聚合指标 |
-| `backend/experiment_store.py` | 新增 | 实验 JSON 保存/加载/复现、`DonationPolicy`、样本摘要 |
-| `backend/timing_analysis.py` | 新增 | 政策实施时间对比与等持续年数数据 |
-| `backend/exporters.py` | 新增 | CSV/JSON 导出与六文件捆绑导出 |
-| `scripts/export_contract_fixture.py` | 新增 | 前端契约夹具投影与摘要 |
-| `scripts/benchmark_phase3.py` | 新增 | 性能基线（虚拟测试数据） |
-| `tests/test_backend_phase3.py`、`tests/test_backend_phase3_ext.py`、`tests/test_contract_fixture.py` | 新增 | 第三阶段自动化测试 |
-| `frontend/src/domain/backendTimeline.ts`、`data.ts`、`DistributionCharts.tsx`、`backendTimeline.test.ts`、`backendFixture.test.ts`、`domain/__fixtures__/backend-payload.json`、`docs/frontend-data-contract.md` | 改/新增（PR #6 分支） | Metric 适配、财富口径、人口纺锤、真实后端夹具测试 |
-| `docs/BACKEND_DATA_CONTRACT.md` | 改 | §11 P0 字段 + §12 第三阶段接口 |
-| `docs/MODEL_ASSUMPTIONS.md`、`docs/POLICY_EXPERIMENTS.md`、`docs/BACKEND_PHASE3_REPORT.md`、`backend/README.md` | 新增/改 | 假设清单、实验指南、本报告、接口说明 |
+**PR #6 分支（前端 P0）**
+- `frontend/src/domain/backendTimeline.ts`：读取 Metric 对象（保留 unit/available/reason），不可用不补 0，校验单位与财富/资产口径，透传人口与净财富字段。
+- `frontend/src/DistributionCharts.tsx`、`frontend/src/data.ts`：图二金额/占比/差值按 `wealthBasis` 取净财富口径；图三纺锤按 `populationShare`，人口不可用时显示不可用而非回退户数；新增 `DistributionCharts.test.tsx`。
+- `frontend/src/domain/__fixtures__/backend-payload.json`、`backendFixture.test.ts`、`docs/frontend-data-contract.md`：真实后端夹具与字段文档。
 
-未修改：`AGENTS.md` 与四份根目录交接文档、`reference/model.py`、已确认经济规则。
+**PR #7 分支（后端 P0 与集成）**
+- `backend/simulation.py`、`grouping.py`、`serialization.py`、`policy_analysis.py`：`income_measure` 白名单；年份语义 `first_affected_snapshot`；`wealthBasis`、`grossAssetsWan`、`netWealthWan`、人口可用性与 `taxThresholds` 字段。
+- `scripts/export_contract_fixture.py`、`tests/test_contract_fixture.py`、`.github/workflows/tests.yml`：正式序列化 JSON 夹具、摘要防漂移、跨 PR 前端适配 CI。
+- `docs/BACKEND_DATA_CONTRACT.md`、`docs/MODEL_ASSUMPTIONS.md`、`backend/README.md`、`demo/index.html`、`frontend/dist/*`（移出跟踪，本地保留）。
+
+**第三阶段分支（任务 7–14，新增）**
+- `backend/consumption.py`：`ConsumptionPolicy`（uniform/group，候选机制拒绝）。
+- `backend/thresholds.py`：税档与收入阶层阈值时间序列规范化与校验。
+- `backend/inequality.py`：加权基尼、五组占比、中等收入占比、高低收入比、组有效税率、实际捐赠成本。
+- `backend/interaction_analysis.py`：S0/S2/S3/S23 四情景与交互效应。
+- `backend/experiments.py`：批量实验与终期/年度聚合指标。
+- `backend/experiment_store.py`：实验 JSON 保存/加载/复现、`DonationPolicy`、样本摘要。
+- `backend/timing_analysis.py`：政策实施时间对比与等持续年数数据。
+- `backend/exporters.py`：CSV/JSON 导出与六文件捆绑导出。
+- `scripts/benchmark_phase3.py`：性能基线（虚拟测试数据）。
+- `tests/test_backend_phase3.py`（10）、`tests/test_contract_fixture.py`（3）、`tests/test_backend_phase3_ext.py`（47）。
+- `docs/POLICY_EXPERIMENTS.md`、`docs/BACKEND_PHASE3_REPORT.md`、`docs/MODEL_ASSUMPTIONS.md`、`backend/README.md`、`docs/BACKEND_DATA_CONTRACT.md` 更新。
 
 ## 3. 各任务状态
 
-| 任务 | 状态 | 主要证据 |
+| 任务 | 状态 | 证据 |
 | --- | --- | --- |
-| 1 前后端契约（Metric 对象） | 完成 | 后端 `test_backend_phase3.py`；前端 `backendTimeline.ts` + 9 项新测试 + `backendFixture.test.ts`（真实后端夹具） |
-| 2 总资产/净财富口径 | 完成 | `wealthBasis`+`grossAssetsWan`/`netWealthWan` 一致性测试；前端 `amountWan()`/`totalWan()` 按口径取净财富 |
-| 3 人口结构图 | 完成 | 后端 `populationAvailable`/`populationShareAvailable`；前端纺锤宽度改用 `populationShare`，不可用显式提示 |
+| 1 前后端契约（Metric 对象） | 完成，本地跨 PR 验证通过 | 后端 `test_backend_phase3.py`；前端适配器读取对象并校验单位；正式序列化 JSON 集成模式 49 项通过（PR #6 后续提交；CI 跨 PR job 通过） |
+| 2 总资产/净财富口径 | 完成 | 后端 `wealthBasis` + `grossAssetsWan`/`netWealthWan` 一致性测试；前端蛋糕图金额、占比与总量缩放统一为净财富 |
+| 3 人口结构图 | 完成 | 后端 `populationAvailable`/`populationShareAvailable`；纺锤只按 `populationShare`，缺失显示不可用、不回退户数 |
 | 4 `income_measure` | 完成 | 白名单拒绝空串/空白/未知/非字符串/缺失；`annual_income` 参与计算 |
 | 5 年份语义 | 完成 | `first_affected_snapshot` 与 0/1/15/49/50 边界测试；前后端一致，无二次加减 |
-| 6 构建产物 | 完成 | `ea9e4d9` 移出 `demo/index.html`、`frontend/dist/*`，本地文件与源码保留 |
-| 7 分层消费 | 完成 | `ConsumptionPolicy` + 6 项测试（统一=五组相同、按初始分组生效、非法配置、资格不变） |
-| 8 动态阈值 | 完成 | `thresholds.py` + 9 项测试（缺年/非递增、固定=等值序列、逐年税务与审计、独立性与记录） |
+| 6 构建产物 | 完成 | `demo/index.html`、`frontend/dist/*` 已停止跟踪，本地文件与源码保留 |
+| 7 分组异质消费 | 完成 | `consumption.py` + 6 项测试（统一=五组相同、按初始分组、非法配置、资格不变） |
+| 8 动态阈值 | 完成 | `thresholds.py` + 9 项测试（缺年/非递增、固定=等值序列、逐年税务与审计、独立性、记录） |
 | 9 不平等指标 | 完成 | `inequality.py` + 9 项测试（手工基尼、加权=展开、负财富不可用、跨档捐赠成本） |
 | 10 交互效应 | 完成 | `interaction_analysis.py` + 7 项测试（相同=0、单政策=0、手工非零、样本/期限/生效前校验） |
 | 11 批量实验 | 完成 | `experiments.py` + 6 项测试（批量=逐个、可复现、变更参数、原子拒绝、年度指标） |
@@ -109,11 +105,11 @@ export_experiment_bundle(
 )
 ```
 
-## 5. 实际测试与验证结果
+## 5. 实际测试结果
 
 ```text
 $ python -B -m unittest discover -s tests
-Ran 125 tests in 5.0s
+Ran 125 tests in 19.2s
 OK
 $ python -m compileall -q backend reference tests scripts
 (exit 0)
@@ -121,26 +117,17 @@ $ python -m compileall -q backend reference tests scripts
 
 - 原 65 项参考/第二阶段测试全部保留并通过；第三阶段新增 60 项
   （`test_backend_phase3.py` 10 + `test_contract_fixture.py` 3 + `test_backend_phase3_ext.py` 47）。
-- 前端（PR #6 分支，Windows，Node 24 / vitest 5.1.2）：
-
-```text
-npx tsc --noEmit                                   → 0
-node node_modules/eslint/bin/eslint.js src ...     → 0
-node node_modules/vitest/vitest.mjs run            → 8 files, 45 tests passed
-node node_modules/vite/bin/vite.js build           → built in 1.1s
-```
-
-  说明：`npm run` 在 Windows shim 下曾出现无输出/退出 126，以上为等价 node 入口，退出码均为 0。
-
-### 前后端集成验证
-
-- 夹具 `frontend/src/domain/__fixtures__/backend-payload.json`（193 KB，虚拟样本 3 户 × 50 年）
-  由后端真实 `build_comparison_payload` 经 `scripts/export_contract_fixture.py` 投影生成，
-  SHA-256 `9fafa0b81017d4e472c1d68d5222e6604298a11581ec636403b22a6de0d4abcb`。
-- 前端 `backendFixture.test.ts`：夹具经 `adaptBackendTimeline` 成功解析，51 帧、Metric 对象
-  转数字并保留单位、净财富口径与占比一致、人口字段/空组合法。
-- 后端 `test_contract_fixture.py` 锁定同一摘要；后端改动导致夹具漂移时测试立即失败。
-- 前端生产构建不再静默回退演示数据（既有测试）；Mock 仅保留在开发演示路径。
+- 前端（PR #6 分支，Windows，Node 24 / vitest 5.1.2）：`npm run typecheck` 0、
+  `npm run lint` 0、vitest 9 文件 48 项通过 + 1 项集成用例按设计跳过；
+  本地按 CI 流程用 `serialize_comparison()` 生成 2.6 MB 完整 JSON 运行适配器集成模式：
+  9 文件 49 项全部通过。
+- CI：PR #7 的 `frontend-contract-integration` job 与 `unittest` 通过
+  （[run](https://github.com/gqy114/three-distribution-simulator/actions/runs/49832792177)；
+  PR #6 的 `unittest` 通过
+  [run](https://github.com/gqy114/three-distribution-simulator/actions/runs/49832244308)）。
+- 夹具 `frontend/src/domain/__fixtures__/backend-payload.json` 摘要 `9fafa0b8…`
+  由 `scripts/export_contract_fixture.py` 生成，`tests/test_contract_fixture.py` 锁定同一摘要。
+- 说明：`npm run` 在 Windows shim 下曾出现无输出/退出 126，等价 node 入口退出码均为 0。
 
 ## 6. 性能测试结果（虚拟测试数据）
 
@@ -158,25 +145,25 @@ node node_modules/vite/bin/vite.js build           → built in 1.1s
 
 见 `docs/MODEL_ASSUMPTIONS.md`：2% 收益基数（总资产/净财富）、家庭收入定义（仅
 `annual_income` 已实现）、五档比例与收入阈值、税档门槛与调整步长、社保受益范围与结余规则、
-λ 与 M 的生成规则、公益资金最终流向、消费函数/储蓄率与负储蓄、图一总量指标、动态阈值的
-外部数据来源、负财富的基尼/占比处理、交互效应的教学表述。所有未确认项均保持显式配置，
-未新增默认值。
+λ 与 M 的生成规则、公益资金最终流向、消费函数/储蓄率与负储蓄、图一总量指标、动态阈值的外部
+数据来源、负财富的基尼/占比处理、交互效应的教学表述。所有未确认项均保持显式配置，未新增默认值。
 
 ## 8. 已知风险与未完成事项
 
-1. 前端与真实后端的 HTTP 联调尚未实现（本阶段仍无 HTTP 服务层）；前端已能读取后端序列化
-   JSON 夹具并在非法载荷时 fail closed，但生产部署、接口协议与 Mock 构建护栏待集成阶段处理。
-2. 交互效应与批量实验为解释器单线程实现；3000 户 50 年交互分析约 161 秒，课堂实时交互
-   需预计算或缓存。
-3. PR #6 与 PR #7 对 `backend/README.md` 与契约文档的改动合并时可能冲突，需人工解决；
-   PR #7 仍为 draft 且依赖 PR #5。
-4. 等持续年数比较仅提供同口径数据，不构成因果结论；真实课堂投影与设备验收未验证。
-5. PR 创建：若本机无法创建新 PR，将在交付说明中给出 compare 链接由负责人创建。
+1. 前端与真实后端的 HTTP 联调尚未实现（本阶段仍无 HTTP 服务层）；前端能读取后端序列化 JSON
+   夹具并在非法载荷时 fail closed；生产部署、接口协议与 Mock 构建护栏待集成阶段处理。
+2. 交互效应与批量实验为解释器单线程实现；3000 户 50 年交互分析约 161 秒，课堂实时交互需
+   预计算或缓存。
+3. PR #7 的 CI 暂时固定检出 PR #6 分支；两 PR 合并或分支名变化后，需按负责人确定的顺序更新
+   或移除跨 PR job。PR #6/#7 对 `backend/README.md` 与契约文档的改动合并时可能冲突，需人工解决。
+4. PR #7 仍为 draft 且基于 PR #5；合并顺序由负责人统一决定。
+5. 等持续年数比较仅提供同口径数据，不构成因果结论；真实课堂投影与设备验收未验证。
+6. 新增 PR 若本机无法创建，将在交付说明中给出 compare 链接由负责人创建。
 
 ## 9. PR 链接
 
 - PR #5：https://github.com/gqy114/three-distribution-simulator/pull/5
 - PR #6：https://github.com/gqy114/three-distribution-simulator/pull/6
 - PR #7：https://github.com/gqy114/three-distribution-simulator/pull/7
-- 第三阶段 PR：feature/backend-phase3-policy-experiments → 由负责人/凭据创建
+- 第三阶段分支：`feature/backend-phase3-policy-experiments`
   （compare：https://github.com/gqy114/three-distribution-simulator/compare/feature/backend-statistics-and-policy-analysis...feature/backend-phase3-policy-experiments）

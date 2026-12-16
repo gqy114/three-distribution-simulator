@@ -156,6 +156,8 @@ CSV 使用以下唯一表头；JSON 使用顶层对象数组。两种格式均�
 
 现有前端适配器要求简表图表数值为有限数字。因此当财富份额没有经济含义时，序列中的份额明确为 `null`，严格适配应失败并让正式界面显示“数据不可用”；集成时需确保页面在此情形检查 `wealthSharesVisualizable` 并 fail closed，不得填零。GDP 保持不可用，不以家庭总资产或收入代替。
 
+传导字段如 `groups[*].savings` 使用 `Metric` 对象。前端适配器按字段校验单位，将 `CNY` / `CNY/year` 的金额值换算为 `wan-yuan` / `wan-yuan/year` 写入 UI 数值字段；比率保持 `ratio`。原始 `Metric` 对象和单位保留，`available: false` 转为 `null`，不补零。
+
 ## 11. 第三阶段 P0 附加字段（2026-12-16）
 
 | 位置 | 字段 | 单位 | 说明 |
@@ -172,9 +174,11 @@ CSV 使用以下唯一表头；JSON 使用顶层对象数组。两种格式均�
 **前端义务**
 
 1. 金额指标以 Metric 对象出现：`{"value", "unit", "available", "reason"}`。适配层必须读取该结构，
-   不能假定是数字；`available=false` 转为 `null` 并进入“数据不可用”态，不得填 0。
-2. 同一图表的金额、占比与政策差值取同一口径：按 `wealthBasis` 选择 `netWealthWan`（净财富）
-   或 `grossAssetsWan`（总资产），与 `wealthShare` 的净财富口径匹配。
+   不能假定是数字；按字段验证 `unit` 并将 CNY 金额换算为前端万元单位；`available=false`
+   转为 `null` 并进入“数据不可用”态，不得填 0。原始 Metric 保留用于追溯单位和原因。
+2. 本序列化器固定声明 `wealthBasis: "net_wealth"`。每组必须有 `netWealthWan`，每个快照必须有
+   `totalNetWealthWan`；缺失时拒绝适配。金额、占比、总量缩放与政策差值均使用净财富口径，
+   不回退到总资产。
 3. 图三宽度按 `populationShare`；缺失时显示不可用，不得回退 `householdShare`。
    户数 `households` 与 `householdShare` 只能作为辅助信息并列展示。
 4. 年份语义：快照 `year = 0..years`；政策干预首个可能影响的快照为 `intervention_year + 1`，

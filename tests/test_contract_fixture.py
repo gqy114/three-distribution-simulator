@@ -7,6 +7,7 @@
 
 import hashlib
 import importlib.util
+import json
 import pathlib
 import unittest
 
@@ -59,6 +60,15 @@ class ContractFixtureTests(unittest.TestCase):
                 self.assertEqual(group["assetsBasis"], "gross_assets")
                 self.assertEqual(group["savings"]["unit"], "CNY")
                 self.assertTrue(group["savings"]["available"])
+
+    def test_full_json_comes_from_the_public_serializer(self):
+        payload = json.loads(self.module.serialize_full_payload())
+        self.assertIn("funding", payload)
+        self.assertIn("policyEffects", payload)
+        self.assertIn("charts", payload["baseline"][1])
+        savings = payload["baseline"][1]["groups"][0]["savings"]
+        self.assertEqual(set(savings), {"value", "unit", "available", "reason"})
+        self.assertEqual(savings["unit"], "CNY")
 
     def test_fixture_file_is_absent_from_this_branch_but_digest_is_pinned(self):
         # 夹具正文只提交在 PR #6 分支；本分支用摘要锁定，避免重复提交 190 KB 文件。
