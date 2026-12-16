@@ -9,6 +9,7 @@ from dataclasses import replace
 from backend.consumption import PENDING_MODES, ConsumptionPolicy
 from backend.grouping import GroupingConfig, assign_groups, build_group_history
 from backend.inequality import compute_inequality, tax_saving, weighted_gini
+from backend.experiments import ExperimentSpec, run_experiments
 from backend.interaction_analysis import (
     analyze_interaction,
     build_interaction_scenarios,
@@ -728,3 +729,160 @@ class InteractionAnalysisTests(Phase3ExtBase):
                     t.e_joint.value - t.e_secondary.value - t.e_third.value,
                     places=9,
                 )
+
+
+class BatchExperimentTests(Phase3ExtBase):
+    def setUp(self):
+        super().setUp()
+        self.base = replace(self.scenario(10), intensity=0)
+        self.accounts = Accounts(10000, 2000, 500)
+        self.policy_rates = (.10, .15, .25, .35, .40)
+        self.equal_consumption = ConsumptionPolicy(
+            "group_fraction", fractions={group: .3 for group in GROUPS})
+        self.specs = (
+            ExperimentSpec("e_rates", "提高税率", {"rates": self.policy_rates}),
+            ExperimentSpec(
+                "e_medical", "提高社保标准并延后实施",
+                {"medical_standard": 2000, "intervention_year": 2}),
+            ExperimentSpec(
+                "e_consumption", "统一改为 30% 消费",
+                {"spending_fraction": self.equal_consumption}),
+        )
+        self.default_year = 1
+
+    def run_batch(self, specs, *, include_annual=True, years=None):
+        base = self.base if years is None else replace(self.base, years=years)
+        default_year = self.default_year if years is None else 0
+        return run_experiments(
+            self.households, self.accounts, base, specs,
+            intervention_year=default_year, include_annual=include_annual)
+
+    def test_batch_matches_individual_runs_and_is_reproducible(self):
+        first = self.run_batch(self.specs)
+        second = self.run_batch(self.specs)
+        self.assertEqual(first, second)
+        for spec, result in zip(self.specs, first):
+            self.assertEqual(
+                result,
+                self.run_batch([spec])[0],
+            )
+        result = first[0]
+        self.assertEqual(result.terminal_year, 10)
+        self.assertEqual(len(result.annual), 10)
+        self.assertEqual([item["year"] for item in result.annual], list(range(1, 11)))
+        path = policy_path(
+            self.households, self.accounts, self.base,
+            replace(self.base, rates=self.policy_rates), intervention_year=1)
+        expected_wealth = sum(
+            row.household.weight * row.wealth for row in path[-1].households)
+        self.assertAlmostEqual(result.terminal["total:net_wealth"].value, expected_wealth)
+        expected_donation = sum(
+            sum(row.household.weight * row.donation for row in snapshot.households)
+            for snapshot in path
+        )
+        self.assertAlmostEqual(
+            result.terminal["cumulative_donation"].value, expected_donation)
+        self.assertEqual(result.terminal["cumulative_donation"].unit, "CNY")
+
+    def test_changed_and_ineffective_parameters_are_recorded(self):
+        noop = ExperimentSpec(
+            "e_noop", "与基准完全相同",
+            {"rates": self.base.rates, "medical_standard": 1500, "intervention_year": 1})
+        empty = ExperimentSpec("e_empty", "无变更", {})
+        results = self.run_batch(self.specs + (noop, empty))
+        rates, medical, consumption, noop_result, empty_result = results
+        self.assertEqual(rates.changed_parameters, ("rates",))
+        self.assertEqual(rates.requested_parameters, ("rates",))
+        self.assertEqual(rates.ineffective_parameters, ())
+        self.assertEqual(
+            medical.changed_parameters, ("intervention_year", "medical_standard"))
+        self.assertEqual(medical.intervention_year, 2)
+        self.assertEqual(consumption.changed_parameters, ("spending_fraction",))
+        self.assertEqual(noop_result.changed_parameters, ())
+        self.assertEqual(
+            noop_result.ineffective_parameters,
+            ("intervention_year", "medical_standard", "rates"))
+        self.assertEqual(empty_result.changed_parameters, ())
+        self.assertEqual(empty_result.requested_parameters, ())
+        # 空变更实验等价于基准路径
+        baseline_path = simulate(self.households, self.accounts, self.base)
+        expected = sum(row.household.weight * row.wealth for row in baseline_path[-1].households)
+        self.assertAlmostEqual(empty_result.terminal["total:net_wealth"].value, expected)
+
+    def test_illegal_specs_are_rejected_atomically(self):
+        valid = ExperimentSpec("e_ok", "正常", {"medical_standard": 2000})
+        cases = [
+            ExperimentSpec("e_ok", "重复 ID", {"medical_standard": 1600}),
+            ExperimentSpec("e_unknown", "未知参数", {"spending_target": .5}),
+            ExperimentSpec("e_bad_rate", "超出带宽", {"rates": (.05, .10, .20, .30, .50)}),
+            ExperimentSpec("e_bad_year", "越界年份", {"intervention_year": 11}),
+            ExperimentSpec("e_neg_year", "负年份", {"intervention_year": -1}),
+            ExperimentSpec("e_bad_med", "负标准", {"medical_standard": -1}),
+            ExperimentSpec("e_bad_cb", "非函数捐赠", {"donation_amount": 10}),
+            "not a spec",
+        ]
+        with self.assertRaises(ValueError):
+            ExperimentSpec("", "空 ID", {})
+        with self.assertRaises(ValueError):
+            ExperimentSpec("e_desc", None, {})
+        with self.assertRaises(ValueError):
+            ExperimentSpec("e_dup_key", "重复参数", (("rates", self.policy_rates), ("rates", self.policy_rates)))
+        for bad in cases:
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    self.run_batch((valid, bad))
+        with self.assertRaises(ValueError):
+            run_experiments(
+                self.households, self.accounts, self.base, (valid,),
+                intervention_year=1, group_of={self.households[0].id: "low"})
+        with self.assertRaises(ValueError):
+            run_experiments(
+                self.households, self.accounts, self.base, (valid,),
+                intervention_year=1, group_of={
+                    household.id: "unknown" for household in self.households})
+        with self.assertRaises(ValueError):
+            run_experiments(
+                self.households, self.accounts, self.base, (valid,),
+                intervention_year=12)
+        with self.assertRaises(ValueError):
+            run_experiments(
+                self.households, None, self.base, (valid,), intervention_year=1)
+
+    def test_annual_metrics_are_optional(self):
+        without = self.run_batch(self.specs[:1], include_annual=False)
+        self.assertIsNone(without[0].annual)
+        self.assertEqual(self.run_batch(()), ())
+        self.assertIn("total:net_wealth", without[0].terminal)
+        self.assertIn("cumulative_donation", without[0].terminal)
+        self.assertNotIn("year", without[0].terminal)
+
+    def test_zero_year_horizon(self):
+        result, = self.run_batch(
+            (ExperimentSpec("e_zero", "零年", {"medical_standard": 2000}),),
+            years=0, include_annual=True)
+        self.assertIsNone(result.terminal_year)
+        self.assertEqual(result.terminal, {})
+        self.assertEqual(result.annual, ())
+        self.assertEqual(result.changed_parameters, ("medical_standard",))
+
+    def test_consumption_policy_change_takes_effect(self):
+        baseline_result, changed_result = self.run_batch((
+            ExperimentSpec("e_base", "基准", {}),
+            ExperimentSpec("e_high_consumption", "提高消费", {
+                "spending_fraction": ConsumptionPolicy(
+                    "group_fraction",
+                    fractions={"low": .9, "lower_mid": .6, "mid": .4, "upper_mid": .2, "high": .1}),
+            }),
+        ))
+        self.assertNotAlmostEqual(
+            baseline_result.terminal["total:net_wealth"].value,
+            changed_result.terminal["total:net_wealth"].value)
+        self.assertAlmostEqual(
+            baseline_result.annual[0]["total:net_wealth"].value,
+            changed_result.annual[0]["total:net_wealth"].value,
+            places=6)
+        self.assertTrue(any(
+            abs(baseline_result.annual[index]["total:net_wealth"].value
+                - changed_result.annual[index]["total:net_wealth"].value) > 1e-6
+            for index in range(1, 10)
+        ))

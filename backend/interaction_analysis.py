@@ -199,7 +199,7 @@ def _validate_paths(paths, intervention_year):
     return normalized
 
 
-def _snapshot_metrics(result: AnnualResult, effective, group_of) -> dict[str, Metric]:
+def snapshot_metrics(result: AnnualResult, effective, group_of) -> dict[str, Metric]:
     rows = result.households
     weights = [row.household.weight for row in rows]
     metrics: dict[str, Metric] = {}
@@ -299,7 +299,7 @@ def interaction_from_paths(paths, *, baseline, policies, intervention_year,
                 effective = baseline
             else:
                 effective = policy_map[name]
-            per_year.append(_snapshot_metrics(result, effective, group_of))
+            per_year.append(snapshot_metrics(result, effective, group_of))
         metrics_by_scenario[name] = per_year
     years = []
     for index, result in enumerate(normalized["S0"]):
