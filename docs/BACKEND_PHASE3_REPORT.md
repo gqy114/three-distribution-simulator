@@ -158,12 +158,12 @@ $ python -m compileall -q backend reference tests scripts
    或移除跨 PR job。PR #6/#7 对 `backend/README.md` 与契约文档的改动合并时可能冲突，需人工解决。
 4. PR #7 仍为 draft 且基于 PR #5；合并顺序由负责人统一决定。
 5. 等持续年数比较仅提供同口径数据，不构成因果结论；真实课堂投影与设备验收未验证。
-6. 新增 PR 若本机无法创建，将在交付说明中给出 compare 链接由负责人创建。
+6. 第三阶段 PR 已创建为 PR #8（2026-12-17），基于 `feature/backend-statistics-and-policy-analysis`，依赖 PR #5/#7 先合并。
 
 ## 9. PR 链接
 
 - PR #5：https://github.com/gqy114/three-distribution-simulator/pull/5
 - PR #6：https://github.com/gqy114/three-distribution-simulator/pull/6
 - PR #7：https://github.com/gqy114/three-distribution-simulator/pull/7
-- 第三阶段分支：`feature/backend-phase3-policy-experiments`
-  （compare：https://github.com/gqy114/three-distribution-simulator/compare/feature/backend-statistics-and-policy-analysis...feature/backend-phase3-policy-experiments）
+- PR #8（第三阶段）：https://github.com/gqy114/three-distribution-simulator/pull/8
+  分支 `feature/backend-phase3-policy-experiments` → `feature/backend-statistics-and-policy-analysis`
