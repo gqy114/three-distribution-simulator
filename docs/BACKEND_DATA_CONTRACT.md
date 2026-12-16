@@ -155,3 +155,27 @@ CSV 使用以下唯一表头；JSON 使用顶层对象数组。两种格式均�
 `baseline` 和 `intervention` 保留 PR #3 `YearFrame` 使用的键名及单位：`year`、`totalAssets`、`totalHouseholds`，以及各组 `code`、`assets`、`wealthShare`、`households`、`householdShare`。附加字段不会修改前端源码。
 
 现有前端适配器要求简表图表数值为有限数字。因此当财富份额没有经济含义时，序列中的份额明确为 `null`，严格适配应失败并让正式界面显示“数据不可用”；集成时需确保页面在此情形检查 `wealthSharesVisualizable` 并 fail closed，不得填零。GDP 保持不可用，不以家庭总资产或收入代替。
+
+## 11. 第三阶段 P0 附加字段（2026-12-16）
+
+| 位置 | 字段 | 单位 | 说明 |
+| --- | --- | --- | --- |
+| 快照 | `wealthBasis` | — | 恒为 `net_wealth`；图表金额、占比与政策差值均按此口径 |
+| 快照 | `totalAssetsBasis` | — | `gross_assets`，即 `totalAssets` 为总资产（万元） |
+| 快照 | `totalNetWealthWan` | 万元 | 净财富合计 |
+| 每组 | `assetsBasis` | — | 恒为 `gross_assets` |
+| 每组 | `grossAssetsWan` | 万元 | 总资产（不扣负债） |
+| 每组 | `netWealthWan` | 万元 | 净财富（扣负债） |
+| 每组 | `populationAvailable`、`populationReason` | — | 人口数是否可用及原因 |
+| 每组 | `populationShareAvailable`、`populationShareReason` | — | 人口占比是否可用及原因 |
+
+**前端义务**
+
+1. 金额指标以 Metric 对象出现：`{"value", "unit", "available", "reason"}`。适配层必须读取该结构，
+   不能假定是数字；`available=false` 转为 `null` 并进入“数据不可用”态，不得填 0。
+2. 同一图表的金额、占比与政策差值取同一口径：按 `wealthBasis` 选择 `netWealthWan`（净财富）
+   或 `grossAssetsWan`（总资产），与 `wealthShare` 的净财富口径匹配。
+3. 图三宽度按 `populationShare`；缺失时显示不可用，不得回退 `householdShare`。
+   户数 `households` 与 `householdShare` 只能作为辅助信息并列展示。
+4. 年份语义：快照 `year = 0..years`；政策干预首个可能影响的快照为 `intervention_year + 1`，
+   前后端只换算一次。

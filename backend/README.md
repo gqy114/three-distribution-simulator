@@ -104,3 +104,20 @@ payload_json = serialize_comparison(
 ```
 
 完整输入字段、单位、不可用值、年份语义和各统计指标见 [后端数据契约](../docs/BACKEND_DATA_CONTRACT.md)。本阶段新增测试使用虚拟测试夹具，不代表现实家庭分布或经老师确认的分组规则。
+
+## 第三阶段 P0 口径（2026-12-16）
+
+- **收入口径**：分组只实现 `annual_income`（家庭年度初次分配收入）。`GroupingConfig.check()`
+  对其他取值直接拒绝，并在错误信息中列出待实现口径；不会静默改用其他字段。
+- **年份语义**：年度计算索引 `t = 0..years-1`，年末快照 `year = t + 1`；第 1 个快照只含
+  0 次复利，政策干预情景首个可能影响的快照为 `intervention_year + 1`。
+  `simulation.first_affected_snapshot(n)` 返回 `n + 1`，与前端 `timeline.ts` 的
+  `firstAffectedYear` 一致，联调时只换算一次。
+- **财富口径**：`wealthBasis: "net_wealth"` 与 `totalAssetsBasis: "gross_assets"` 显式声明；
+  每组同时提供 `grossAssetsWan`（总资产，万元）与 `netWealthWan`（净财富，万元），
+  `wealthShare` 始终是净财富占比。同一图表的金额、占比与政策差值必须取同一口径。
+- **人口字段**：`population`、`populationShare` 与 `populationAvailable`、
+  `populationShareAvailable`、`populationReason` 一同输出；不可用时为 `null` 并给原因，
+  前端不得把户数当人口数，也不得把不可用填成 0。
+- **构建产物**：`demo/index.html` 与 `frontend/dist/` 是生成物，已移出版本库跟踪，
+  本地文件与构建脚本保留。
