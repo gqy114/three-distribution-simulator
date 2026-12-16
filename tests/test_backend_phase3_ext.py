@@ -3,6 +3,7 @@
 夹具为虚拟测试样本，不代表现实家庭分布或老师确认参数。
 """
 
+import csv
 import json
 import tempfile
 import unittest
@@ -12,7 +13,21 @@ from pathlib import Path
 from backend.consumption import PENDING_MODES, ConsumptionPolicy
 from backend.grouping import GroupingConfig, assign_groups, build_group_history
 from backend.inequality import compute_inequality, tax_saving, weighted_gini
+from backend.experiment_store import (
+    DonationPolicy,
+    capture_experiment,
+    load_experiment,
+    save_experiment,
+)
 from backend.experiments import ExperimentSpec, run_experiments
+from backend.exporters import (
+    ANNUAL_FIELDS,
+    EFFECT_FIELDS,
+    GROUP_FIELDS,
+    INTERACTION_FIELDS,
+    export_experiment_bundle,
+    write_experiment_config_json,
+)
 from backend.interaction_analysis import (
     analyze_interaction,
     build_interaction_scenarios,
@@ -1144,3 +1159,170 @@ class TimingAnalysisTests(Phase3ExtBase):
         self.assertEqual(case.equal_duration, ())
         self.assertEqual(case.unavailable_horizons, (1,))
         self.assertEqual(case.policy_active_years_at_terminal, 0)
+
+
+class ExportTests(Phase3ExtBase):
+    def setUp(self):
+        super().setUp()
+        self.donation = DonationPolicy("constant_amount", {"amount": 20})
+        self.base = replace(
+            self.scenario(5), intensity=0, donation_amount=self.donation)
+        self.policy = replace(
+            self.base, rates=(.10, .15, .25, .35, .40), intensity=.5,
+            donation_amount=self.donation)
+        self.accounts = Accounts(10000, 2000, 500)
+        self.record = capture_experiment(
+            experiment_id="exp-export",
+            name="导出测试",
+            baseline=self.base,
+            households=self.households,
+            accounts=self.accounts,
+            intervention_year=1,
+            grouping=GroupingConfig("fixed_initial", "annual_income", "each_snapshot"),
+            model_version="test-model",
+            initial_sample_id="fixture-5",
+        )
+        self.specs = (
+            ExperimentSpec("e_rates", "提高税率", {"rates": self.policy.rates}),
+            ExperimentSpec("e_medical", "提高社保标准", {"medical_standard": 2000}),
+        )
+
+    def read_csv(self, path):
+        with open(path, "r", encoding="utf-8-sig", newline="") as handle:
+            reader = csv.DictReader(handle)
+            return list(reader.fieldnames), list(reader)
+
+    def export(self, directory, *, specs=None, secondary=None, third=None, group_of=None):
+        return export_experiment_bundle(
+            directory,
+            record=self.record,
+            households=self.households,
+            accounts=self.accounts,
+            policy=self.policy,
+            intervention_year=1,
+            specs=self.specs if specs is None else specs,
+            secondary_changes=secondary,
+            third_changes=third,
+            group_of=group_of,
+        )
+
+    def test_bundle_exports_six_files_with_expected_schema(self):
+        with tempfile.TemporaryDirectory() as directory:
+            paths = self.export(
+                directory,
+                secondary={"rates": self.policy.rates},
+                third={"intensity": 1.0})
+            self.assertEqual(set(paths), {
+                "annual_statistics.csv", "group_statistics.csv",
+                "policy_effects.csv", "interaction_effects.csv",
+                "experiment_config.json", "aggregate_results.json",
+            })
+            for name, path in paths.items():
+                self.assertTrue(Path(path).exists(), name)
+                if name.endswith(".csv"):
+                    self.assertTrue(Path(path).read_bytes().startswith(b"\xef\xbb\xbf"), name)
+                text = Path(path).read_text(encoding="utf-8-sig")
+                for household in self.households:
+                    self.assertNotIn(household.id, text)
+            annual_fields, annual_rows = self.read_csv(paths["annual_statistics.csv"])
+            self.assertEqual(annual_fields, list(ANNUAL_FIELDS))
+            self.assertEqual(len(annual_rows), len(self.specs) * 5 * 26)
+            self.assertEqual(
+                {row["experimentId"] for row in annual_rows}, {"e_rates", "e_medical"})
+            rates_rows = [row for row in annual_rows if row["experimentId"] == "e_rates"]
+            self.assertEqual({row["year"] for row in rates_rows}, {"1", "2", "3", "4", "5"})
+            net_wealth_row = next(
+                row for row in rates_rows
+                if row["year"] == "5" and row["metric"] == "total:net_wealth")
+            in_memory = run_experiments(
+                self.households, self.accounts, self.base, self.specs,
+                intervention_year=1, include_annual=True)
+            expected = in_memory[0].annual[-1]["total:net_wealth"].value
+            self.assertAlmostEqual(float(net_wealth_row["value"]), expected, places=6)
+            self.assertEqual(net_wealth_row["unit"], "CNY")
+            self.assertEqual(net_wealth_row["available"], "true")
+            self.assertEqual(net_wealth_row["reason"], "")
+
+            group_fields, group_rows = self.read_csv(paths["group_statistics.csv"])
+            self.assertEqual(group_fields, list(GROUP_FIELDS))
+            self.assertEqual(len(group_rows), len(self.specs) * 5 * 5 * 3)
+            self.assertEqual({row["group"] for row in group_rows}, set(GROUPS))
+
+            effect_fields, effect_rows = self.read_csv(paths["policy_effects.csv"])
+            self.assertEqual(effect_fields, list(EFFECT_FIELDS))
+            self.assertEqual(len(effect_rows), 5 * 26)
+            share_row = next(
+                row for row in effect_rows
+                if row["year"] == "2" and row["metric"] == "low:net_wealth_share")
+            self.assertEqual(share_row["effectUnit"], "percentage_point")
+            self.assertEqual(share_row["unit"], "ratio")
+            self.assertAlmostEqual(
+                float(share_row["effect"]),
+                (float(share_row["intervention"]) - float(share_row["baseline"])) * 100,
+                places=6)
+            tax_row = next(
+                row for row in effect_rows
+                if row["year"] == "2" and row["metric"] == "total:government_tax")
+            self.assertEqual(tax_row["effectUnit"], "CNY/year")
+
+            interaction_fields, interaction_rows = self.read_csv(
+                paths["interaction_effects.csv"])
+            self.assertEqual(interaction_fields, list(INTERACTION_FIELDS))
+            self.assertEqual(len(interaction_rows), 5 * 26)
+            for row in interaction_rows:
+                if row["interactionAvailable"] != "true":
+                    continue
+                self.assertAlmostEqual(
+                    float(row["interaction"]),
+                    float(row["eJoint"]) - float(row["eSecondary"]) - float(row["eThird"]),
+                    places=6)
+
+            aggregate = json.loads(
+                Path(paths["aggregate_results.json"]).read_text(encoding="utf-8"))
+            self.assertEqual(aggregate["schemaVersion"], "1.0")
+            self.assertEqual(aggregate["initialSample"]["checksum"],
+                             self.record.initial_sample_checksum)
+            self.assertEqual(aggregate["experiments"][0]["id"], "e_rates")
+            self.assertAlmostEqual(
+                aggregate["experiments"][0]["terminal"]["total:net_wealth"]["value"],
+                expected, places=6)
+            self.assertEqual(len(aggregate["interaction"]["years"]), 5)
+            config = json.loads(
+                Path(paths["experiment_config.json"]).read_text(encoding="utf-8"))
+            self.assertEqual(config, self.record.to_dict())
+            for path in paths.values():
+                if str(path).endswith(".json"):
+                    text = Path(path).read_text(encoding="utf-8")
+                    self.assertNotIn("NaN", text)
+                    self.assertNotIn("Infinity", text)
+
+    def test_zero_available_and_unavailable_are_distinguished(self):
+        group_of = {household.id: "mid" for household in self.households}
+        with tempfile.TemporaryDirectory() as directory:
+            paths = self.export(
+                directory, secondary={"rates": self.policy.rates},
+                third={"intensity": 1.0}, group_of=group_of)
+            _fields, rows = self.read_csv(paths["annual_statistics.csv"])
+            rate_rows = [row for row in rows if row["experimentId"] == "e_rates" and row["year"] == "5"]
+            zero_row = next(row for row in rate_rows if row["metric"] == "low:net_wealth")
+            self.assertEqual(zero_row["value"], "0")
+            self.assertEqual(zero_row["available"], "true")
+            self.assertEqual(zero_row["reason"], "")
+            unavailable = next(
+                row for row in rate_rows
+                if row["metric"] == "total:high_low_mean_income_ratio")
+            self.assertEqual(unavailable["value"], "")
+            self.assertEqual(unavailable["available"], "false")
+            self.assertTrue(unavailable["reason"])
+
+    def test_experiment_config_json_accepts_dict_and_rejects_bad_payload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = write_experiment_config_json(
+                Path(directory) / "config.json", self.record.to_dict())
+            self.assertEqual(
+                json.loads(path.read_text(encoding="utf-8")), self.record.to_dict())
+            with self.assertRaises(ValueError):
+                write_experiment_config_json(Path(directory) / "bad.json", "not-a-dict")
+            with self.assertRaises(ValueError):
+                write_experiment_config_json(
+                    Path(directory) / "nan.json", {"value": float("nan")})
