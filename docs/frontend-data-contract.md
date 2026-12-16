@@ -136,13 +136,12 @@
 { "value": 200, "unit": "CNY", "available": true, "reason": null }
 ```
 
-- 适配器同时接受 Metric 对象与旧版纯数字夹具（便于对比历史快照）；`available=false` 时 `value` 必须为 `null`，适配器转为 `null`，**不补 0**；`available=true` 但值非有限、缺 `unit`、缺 `available` 均抛错。
-- 读取 `groups[].savings` 等字段后，数值写入对应的 `ConductionFields`，完整对象保留在 `groups[].metrics`（含 unit/available/reason）。
-- 财富口径：快照 `wealthBasis` 必须为 `"net_wealth"`，每组 `assetsBasis` 若给出必须为 `"gross_assets"`；后端额外提供 `netWealthWan`（净财富，万元）、`grossAssetsWan`（总资产，万元）、`totalNetWealthWan`。图二的金额、占比与政策差值一律按 `wealthBasis` 取同一口径：净财富口径时用 `netWealthWan` 与 `wealthShare`。
-- 人口字段：`population`（加权人口 = 家庭人数 × 户权重求和）、`populationShare`、`populationAvailable`、`populationShareAvailable`。图三纺锤宽度按 `populationShare`；后端显式不可用（值为 `null` 或 `*Available=false`）时显示不可用提示，**不用户数替代**；`households`/`householdShare` 仅作辅助信息。旧演示数据没有人口字段时保留按户数绘制的演示行为。
+- 适配器同时接受 Metric 对象与旧版纯数字夹具（便于对比历史快照）；`available=false` 时 `value` 必须为 `null`，适配器转为 `null`，**不补 0**；`available=true` 但值非有限、缺 `unit`、缺 `available` 或单位与字段不符均抛错。Metric 对象保留在 `groups[].metrics`；写入 `ConductionFields` 的金额按其声明单位从元换算为万元或万元/年，比率保持不变。旧版纯数字值沿用前端已约定单位。
+- 财富口径：后端声明 `wealthBasis: "net_wealth"` 时，必须同时提供 `netWealthWan` 与 `totalNetWealthWan`；缺失时适配失败，不回退总资产。图二的金额、占比、总量缩放与政策差值均按净财富口径，分别使用 `netWealthWan`、`totalNetWealthWan` 和 `wealthShare`。只有未声明口径的旧离线演示数据才按总资产呈现。
+- 人口字段：`population`（加权人口 = 家庭人数 × 户权重求和）、`populationShare`、`populationAvailable`、`populationShareAvailable`。图三纺锤宽度只按 `populationShare`；字段缺失、值为 `null` 或 `*Available=false` 时显示不可用提示，**不用户数替代**；`households`/`householdShare` 仅作辅助信息。旧演示数据没有人口字段时也显示人口数据不可用。
 - 年份语义与后端一致：快照 0～50；政策干预年份 N 下，第 N 年末及以前与基准一致，首个可能受影响的快照是 N+1。
 
-测试夹具 `frontend/src/domain/__fixtures__/backend-payload.json` 由后端真实序列化输出投影生成（`scripts/export_contract_fixture.py`，虚拟样本 3 户 × 50 年，仅保留适配器读取的键）；`backendFixture.test.ts` 用它做前后端集成验证。
+测试夹具 `frontend/src/domain/__fixtures__/backend-payload.json` 由后端真实序列化输出投影生成（`scripts/export_contract_fixture.py`，虚拟样本 3 户 × 50 年，仅保留适配器读取的键）。PR #7 的 CI 另检出 PR #6 前端分支，用后端 `serialize_comparison()` 生成完整 JSON 覆盖临时夹具，再运行 `backendFixture.test.ts` 的跨端集成用例；不合并 PR，也不以投影夹具替代该集成检查。
 
 ## 校验、来源与回退
 
@@ -156,4 +155,4 @@
 
 - 请按“情景 × 收入群体五组 × 年份 0～50”输出年度序列，第 0 年为所有情景共同快照，第 N 年实施政策时首次差异最早出现在 N+1 年末。
 - 请返回 `capabilities.supportedParameters` 能力列表，税率与门槛按上表稳定键分别声明。当前缺失能力声明时前端只启用临时配置。
-- 传导金额建议由服务端输出组内合计并统一换算成万元，缺失项传 `null`。`savings` 的存量定义和 `propertyIncome` 的跨年期间口径待后端确认。
+- 传导金额由服务端输出组内合计，序列化 Metric 保持 CNY 单位；前端适配器在 UI 数值字段中换算成万元。`savings` 的存量定义和 `propertyIncome` 的跨年期间口径待后端确认。

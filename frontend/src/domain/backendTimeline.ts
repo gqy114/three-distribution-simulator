@@ -15,6 +15,17 @@ const CONDUCTION_FIELDS = [
   "propertyIncome",
 ] as const satisfies readonly (keyof ConductionFields)[];
 
+const CONDUCTION_UNITS: Record<keyof ConductionFields, string> = {
+  effectiveTaxRate: "ratio",
+  taxableIncome: "CNY/year",
+  taxPaid: "CNY/year",
+  socialSecurityFund: "CNY/year",
+  socialSecurityIncome: "CNY/year",
+  socialSecurityUse: "CNY/year",
+  savings: "CNY",
+  propertyIncome: "CNY/year",
+};
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -50,12 +61,12 @@ function validateUnits(payload: Record<string, unknown>) {
 
 /**
  * 读取一个后端指标字段。
- * 后端以 Metric 对象输出（value/unit/available/reason）；不可用时返回 null，绝不补 0。
- * 旧版纯数字夹具仍可读取，便于对比历史快照。
+ * 后端以 Metric 对象输出（value/unit/available/reason）；金额统一换算为万元，不可用时返回 null。
+ * 旧版纯数字夹具仍按前端单位读取，便于对比历史快照。
  */
 function readMetricField(
   entry: Record<string, unknown>,
-  field: string,
+  field: keyof ConductionFields,
   context: string,
 ): { numeric: number | null | undefined; metric?: BackendMetric } {
   const value = entry[field];
@@ -64,6 +75,10 @@ function readMetricField(
   if (isRecord(value)) {
     if (typeof value.available !== "boolean") throw new Error(context + " 的 " + field + " 缺少 available 声明");
     if (typeof value.unit !== "string" || !value.unit) throw new Error(context + " 的 " + field + " 缺少 unit 声明");
+    const expectedUnit = CONDUCTION_UNITS[field];
+    if (value.unit !== expectedUnit) {
+      throw new Error(context + " 的 " + field + " 单位必须是 " + expectedUnit);
+    }
     const reason = value.reason === undefined ? null : value.reason;
     if (reason !== null && typeof reason !== "string") throw new Error(context + " 的 " + field + " reason 必须是字符串或 null");
     if (!value.available) {
@@ -71,13 +86,20 @@ function readMetricField(
       return { numeric: null, metric: { value: null, unit: value.unit, available: false, reason } };
     }
     if (!finite(value.value)) throw new Error(context + " 的 " + field + " 可用值必须是有限数值");
-    return { numeric: value.value, metric: { value: value.value, unit: value.unit, available: true, reason } };
+    const numeric = value.unit === "ratio" ? value.value : value.value / 10000;
+    return { numeric, metric: { value: value.value, unit: value.unit, available: true, reason } };
   }
   if (finite(value)) return { numeric: value };
   throw new Error(context + " 的 " + field + " 只能是后端指标对象、有限数值或 null");
 }
 
-function readGroup(entry: unknown, index: number, name: string, year: number): GroupFrame {
+function readGroup(
+  entry: unknown,
+  index: number,
+  name: string,
+  year: number,
+  wealthBasis: "gross_assets" | "net_wealth",
+): GroupFrame {
   const group = GROUPS[index];
   const context = name + "第 " + year + " 年第 " + group.code + " 组";
   if (!isRecord(entry)) throw new Error(context + " 数据无效");
@@ -97,20 +119,23 @@ function readGroup(entry: unknown, index: number, name: string, year: number): G
   if (wealthShare === null) {
     throw new Error(context + " 的净财富占比不可用（后端声明财富结构不适合可视化），不以 0 代替");
   }
+  const netWealthWan = wealthBasis === "net_wealth"
+    ? requireNumber(entry.netWealthWan, context + " 的 netWealthWan")
+    : optionalNumber(entry.netWealthWan, context + " 的 netWealthWan") ?? null;
   return {
     ...group,
     assets: requireNumber(entry.assets, context + " 的 assets"),
     wealthShare,
     households: requireNumber(entry.households, context + " 的 households"),
     householdShare: requireNumber(entry.householdShare, context + " 的 householdShare"),
-    netWealthWan: optionalNumber(entry.netWealthWan, context + " 的 netWealthWan") ?? null,
+    netWealthWan,
     population: optionalNumber(entry.population, context + " 的 population") ?? null,
     populationShare: optionalNumber(entry.populationShare, context + " 的 populationShare") ?? null,
     populationAvailable: entry.populationAvailable === undefined
-      ? true
+      ? false
       : requireBoolean(entry.populationAvailable, context + " 的 populationAvailable"),
     populationShareAvailable: entry.populationShareAvailable === undefined
-      ? true
+      ? false
       : requireBoolean(entry.populationShareAvailable, context + " 的 populationShareAvailable"),
     ...conduction,
     metrics,
@@ -128,13 +153,16 @@ function readSeries(value: unknown, name: string): YearFrame[] {
     if (frame.wealthBasis !== undefined && frame.wealthBasis !== "net_wealth") {
       throw new Error(name + "第 " + year + " 年的财富口径只支持 net_wealth");
     }
+    const wealthBasis = frame.wealthBasis === "net_wealth" ? "net_wealth" : "gross_assets";
     return {
       year,
       totalAssets: requireNumber(frame.totalAssets, name + "第 " + year + " 年的 totalAssets"),
       totalHouseholds: requireNumber(frame.totalHouseholds, name + "第 " + year + " 年的 totalHouseholds"),
-      totalNetWealthWan: optionalNumber(frame.totalNetWealthWan, name + "第 " + year + " 年的 totalNetWealthWan") ?? null,
-      wealthBasis: "net_wealth",
-      groups: (frame.groups as unknown[]).map((entry, index) => readGroup(entry, index, name, year)),
+      totalNetWealthWan: wealthBasis === "net_wealth"
+        ? requireNumber(frame.totalNetWealthWan, name + "第 " + year + " 年的 totalNetWealthWan")
+        : optionalNumber(frame.totalNetWealthWan, name + "第 " + year + " 年的 totalNetWealthWan") ?? null,
+      wealthBasis,
+      groups: (frame.groups as unknown[]).map((entry, index) => readGroup(entry, index, name, year, wealthBasis)),
     };
   });
 }
@@ -147,6 +175,7 @@ function sameGroup(left: GroupFrame, right: GroupFrame) {
 
 function sameSnapshot(left: YearFrame, right: YearFrame) {
   return left.year === right.year
+    && left.wealthBasis === right.wealthBasis
     && left.totalAssets === right.totalAssets
     && left.totalHouseholds === right.totalHouseholds
     && (left.totalNetWealthWan ?? null) === (right.totalNetWealthWan ?? null)

@@ -15,14 +15,20 @@ interface DistributionProps {
   interaction: GroupInteraction;
 }
 
-// 财富口径：后端声明 net_wealth 时金额与占比都用净财富；旧演示数据没有 netWealthWan 时回退总资产。
+// 后端明确声明净财富口径时，金额字段必须与 wealthShare 使用同一口径。
 function amountWan(group: { assets: number; netWealthWan?: number | null }, frame: YearFrame) {
-  return frame.wealthBasis === "net_wealth" && typeof group.netWealthWan === "number" ? group.netWealthWan : group.assets;
+  if (frame.wealthBasis === "net_wealth") {
+    if (typeof group.netWealthWan !== "number") throw new Error("净财富金额不可用");
+    return group.netWealthWan;
+  }
+  return group.assets;
 }
 function totalWan(frame: YearFrame) {
-  return frame.wealthBasis === "net_wealth" && typeof frame.totalNetWealthWan === "number"
-    ? frame.totalNetWealthWan
-    : frame.totalAssets;
+  if (frame.wealthBasis === "net_wealth") {
+    if (typeof frame.totalNetWealthWan !== "number") throw new Error("净财富总量不可用");
+    return frame.totalNetWealthWan;
+  }
+  return frame.totalAssets;
 }
 
 function Avatar({ index }: { index: number }) {
@@ -99,8 +105,8 @@ function shareEffectDescription(delta: number) {
   return (difference.direction > 0 ? "高出 " : "低出 ") + difference.magnitude.toFixed(1) + " 个百分点";
 }
 
-function cakeGeometry(width: number, height: number, totalAssets: number, peak: number) {
-  const scale = Math.sqrt(totalAssets / peak);
+function cakeGeometry(width: number, height: number, totalWealth: number, peak: number) {
+  const scale = Math.sqrt(totalWealth / peak);
   const radius = Math.min(width * .43, height * .485) * scale;
   const depth = 2 + radius * .05;
   return { x: width / 2, y: (height - depth) / 2, radius, rise: radius * .95, depth };
@@ -121,10 +127,10 @@ function CakeCanvas({ frame, next, progress, peak, ghost, theme, interaction, la
 }) {
   const { active, onHover, onPin } = interaction;
   const angles = cutAngles(frame, next, progress);
-  const displayAssets = mix(frame.totalAssets, next.totalAssets, progress);
+  const displayWealth = mix(totalWan(frame), totalWan(next), progress);
   const canvas = useCanvas((context, width, height) => {
     const colors = palette[theme];
-    const { x, y, radius, rise, depth } = cakeGeometry(width, height, displayAssets, peak);
+    const { x, y, radius, rise, depth } = cakeGeometry(width, height, displayWealth, peak);
     context.beginPath();
     context.ellipse(x, y + depth + 1, radius * 1.06, rise * 1.02, 0, 0, Math.PI * 2);
     context.fillStyle = theme === "console" ? "#050e1c99" : "#c2d2e680";
@@ -193,7 +199,7 @@ function CakeCanvas({ frame, next, progress, peak, ghost, theme, interaction, la
 
   function pointedGroup(event: PointerEvent<HTMLCanvasElement>) {
     const box = event.currentTarget.getBoundingClientRect();
-    const geometry = cakeGeometry(box.width, box.height, displayAssets, peak);
+    const geometry = cakeGeometry(box.width, box.height, displayWealth, peak);
     const x = (event.clientX - box.left - geometry.x) / geometry.radius;
     const y = (event.clientY - box.top - geometry.y) / geometry.rise;
     if (Math.hypot(x, y) > (active === null ? 1 : 1.15)) return null;
@@ -245,10 +251,10 @@ export function WealthChart({ worlds, year, progress, layout, theme, interaction
   const baselineFrame = worlds.baseline[year];
   const baselineNext = worlds.baseline[Math.min(year + 1, 50)];
   const initial = frames[0];
-  // 两个蛋糕共用同一缩放基准，尺寸差异反映总资产差异。
+  // 两个蛋糕共用同一财富口径的缩放基准。
   const peak = Math.max(...frames.map(totalWan), ...worlds.baseline.map(totalWan));
   const group = active === null ? null : frame.groups[active];
-  const cakeLabel = (world: YearFrame, name: string) => "第 " + year + " 年" + name + (amountMode ? "各组资产金额。" : "财富占比。")
+  const cakeLabel = (world: YearFrame, name: string) => "第 " + year + " 年" + name + (amountMode ? "各组财富金额。" : "财富占比。")
     + world.groups.map(entry => entry.label + (amountMode ? money.format(amountWan(entry, world)) + " 万元" : percent.format(entry.wealthShare))).join("，");
   const sideBySide = layout === "side";
 
@@ -306,7 +312,7 @@ export function WealthChart({ worlds, year, progress, layout, theme, interaction
           <CakeCanvas frame={frame} next={next} progress={progress} peak={peak} ghost={false} theme={theme} interaction={interaction} label={cakeLabel(frame, "政策干预情景")} onPoint={setPoint} />
           <div className="cake-reading">{(frame.wealthBasis === "net_wealth" ? "净财富" : "总资产")}为期初的 <strong>{(totalWan(frame) / totalWan(initial)).toFixed(2)}</strong> 倍</div>
         </div>
-        <div id="cake-legend" className="cake-legend" aria-label={amountMode ? "五组资产金额" : "五组资产占比"}>
+        <div id="cake-legend" className="cake-legend" aria-label={amountMode ? "五组财富金额" : "五组财富占比"}>
           {frame.groups.map((entry, index) => (
             <button key={entry.label} type="button" style={groupStyle(index, theme)} data-active={index === active} aria-pressed={index === pinned}
               onFocus={() => onHover(index)} onBlur={() => onHover(null)} onPointerEnter={() => onHover(index)}
@@ -374,17 +380,25 @@ export function HouseholdChart({ worlds, year, progress, theme, interaction }: D
   const baselineNext = worlds.baseline[Math.min(year + 1, 50)];
   const initial = frames[0];
   const group = active === null ? null : frame.groups[active];
-  // 人口口径：后端提供 population/populationShare 时按人口画纺锤；显式不可用时显示不可用，不回退户数。
-  const legacyPopulation = frame.groups.some(group => group.populationShare === undefined);
-  const populationUnavailable = !legacyPopulation && frame.groups.some(
-    group => group.population === null || group.populationShare === null
-      || group.populationShareAvailable === false || group.populationAvailable === false,
+  const populationMode = [frame, next, baselineFrame, baselineNext, initial].every(snapshot =>
+    snapshot.groups.every(group =>
+      typeof group.population === "number"
+      && typeof group.populationShare === "number"
+      && group.populationAvailable === true
+      && group.populationShareAvailable === true,
+    ),
   );
-  const populationMode = !legacyPopulation && !populationUnavailable;
-  const shareOf = (group: GroupFrame) => populationMode ? (group.populationShare as number) : group.householdShare;
-  const delta = active === null ? 0 : (shareOf(frame.groups[active]) - shareOf(baselineFrame.groups[active])) * 100;
-  const deltaText = active === null ? "" : shareEffectDescription(delta);
+  const populationUnavailable = !populationMode;
+  const shareOf = (group: GroupFrame) => {
+    if (typeof group.populationShare !== "number") throw new Error("人口占比不可用");
+    return group.populationShare;
+  };
+  const delta = active === null || populationUnavailable
+    ? null
+    : (shareOf(frame.groups[active]) - shareOf(baselineFrame.groups[active])) * 100;
+  const deltaText = delta === null ? "" : shareEffectDescription(delta);
   const canvas = useCanvas((context, width, height) => {
+    if (populationUnavailable) return;
     const colors = palette[theme];
     const center = width / 2;
     const maxWidth = center * .92;
@@ -482,7 +496,7 @@ export function HouseholdChart({ worlds, year, progress, theme, interaction }: D
         {populationUnavailable
           ? <p className="chart-unavailable" role="status">人口数据不可用：后端未提供该年的人口数或占比，未以家庭户数替代。</p>
           : <><canvas ref={canvas} aria-hidden="true" />
-        <div className="spindle-labels" aria-label={populationMode ? "五个收入组的加权人口与占比，附家庭户数" : "五个收入组的家庭户数与占比"}>
+        <div className="spindle-labels" aria-label="五个收入组的加权人口与占比，附家庭户数">
           {order.map(index => {
             const entry = frame.groups[index];
             const rowDelta = (shareOf(entry) - shareOf(baselineFrame.groups[index])) * 100;
@@ -493,19 +507,15 @@ export function HouseholdChart({ worlds, year, progress, theme, interaction }: D
               <span>{entry.label}</span>
               <span className="spindle-value">
                 <strong>{percent.format(shareOf(entry))}</strong>
-                <small>{populationMode
-                  ? money.format(entry.population as number) + " 人 · " + money.format(entry.households) + " 户"
-                  : money.format(entry.households) + " 户"} · <b data-direction={rowDifference.direction}>{effectText(rowDelta)}</b></small>
+                <small>{money.format(entry.population as number)} 人 · {money.format(entry.households)} 户 · <b data-direction={rowDifference.direction}>{effectText(rowDelta)}</b></small>
               </span>
             </button>;
           })}
         </div></>}
       </div>
       <div className="chart-detail spindle-reading">
-        <span className="line-key"><i />政策干预情景</span><span className="line-key ghost"><i />基准情景</span><span className="line-key dotted"><i />第 0 年</span><span>{populationMode ? "宽度按加权人口占比" : "宽度按家庭户数占比"}</span>
-        {group && (populationMode
-          ? <span id="household-detail">{group.label} {money.format(group.population as number)} 人（{percent.format(shareOf(group))}）· {money.format(group.households)} 户 · 较基准情景{deltaText}</span>
-          : <span id="household-detail">{group.label} {money.format(group.households)} 户 · {percent.format(group.householdShare)} · 较基准情景{deltaText}</span>)}
+        <span className="line-key"><i />政策干预情景</span><span className="line-key ghost"><i />基准情景</span><span className="line-key dotted"><i />第 0 年</span><span>宽度按加权人口占比，户数为辅助指标</span>
+        {group && populationMode && <span id="household-detail">{group.label} {money.format(group.population as number)} 人（{percent.format(shareOf(group))}）· {money.format(group.households)} 户 · 较基准情景{deltaText}</span>}
       </div>
     </article>
   );

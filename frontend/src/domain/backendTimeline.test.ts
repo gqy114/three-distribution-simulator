@@ -132,8 +132,8 @@ describe("后端 Metric 对象、财富口径与人口字段", () => {
     const result = adaptBackendTimeline(payload({ ...frames, intervention }), 15, () => frames, true);
     if (!result.frames) throw new Error("后端适配结果不应为空");
     const group = result.frames.intervention[20].groups[0];
-    expect(group.taxPaid).toBe(12);
-    expect(group.savings).toBe(30);
+    expect(group.taxPaid).toBe(12 / 10000);
+    expect(group.savings).toBe(30 / 10000);
     expect(group.effectiveTaxRate).toBe(0.2);
     expect(group.socialSecurityFund).toBeNull();
     expect(group.socialSecurityFund).not.toBe(0);
@@ -149,20 +149,31 @@ describe("后端 Metric 对象、财富口径与人口字段", () => {
       ["可用但值为 null", { taxPaid: { value: null, unit: "CNY/year", available: true, reason: null } }],
       ["不可用却带值", { taxPaid: { value: 1, unit: "CNY/year", available: false, reason: "x" } }],
       ["可用值非有限", { taxPaid: { value: Number.NaN, unit: "CNY/year", available: true, reason: null } }],
+      ["金额单位错误", { savings: { value: 1, unit: "CNY/year", available: true, reason: null } }],
     ];
     for (const [label, fields] of cases) {
       const intervention = frames.intervention.map((frame, year) => year === 20
         ? addRawFields(frame, fields)
         : frame);
+      const field = "savings" in fields ? "savings" : "taxPaid";
       expect(() => adaptBackendTimeline(payload({ ...frames, intervention }), 15, fallback, true))
-        .toThrow("taxPaid");
+        .toThrow(field);
       expect(label.length).toBeGreaterThan(0);
     }
   });
 
   it("读取财富口径声明与净财富字段，拒绝未声明口径", () => {
     const intervention = frames.intervention.map((frame, year) => year === 20
-      ? { ...addRawFields(frame, { netWealthWan: 123.4, assetsBasis: "gross_assets" }), wealthBasis: "net_wealth" as const, totalNetWealthWan: 999.5 }
+      ? {
+          ...frame,
+          wealthBasis: "net_wealth" as const,
+          totalNetWealthWan: 999.5,
+          groups: frame.groups.map((group, index) => ({
+            ...group,
+            assetsBasis: "gross_assets",
+            netWealthWan: index === 0 ? 123.4 : group.assets * .8,
+          })),
+        }
       : frame);
     const result = adaptBackendTimeline(payload({ ...frames, intervention }), 15, () => frames, true);
     if (!result.frames) throw new Error("后端适配结果不应为空");
@@ -181,6 +192,17 @@ describe("后端 Metric 对象、财富口径与人口字段", () => {
       : item);
     expect(() => adaptBackendTimeline(payload({ ...frames, intervention: wrongAssets }), 15, () => frames, true))
       .toThrow("assetsBasis 只支持 gross_assets");
+
+    const missingNetWealth = intervention.map((item, year) => {
+      if (year !== 20) return item;
+      const { netWealthWan: _netWealthWan, ...group } = item.groups[0];
+      return {
+        ...item,
+        groups: [group, ...item.groups.slice(1)],
+      };
+    });
+    expect(() => adaptBackendTimeline(payload({ ...frames, intervention: missingNetWealth }), 15, () => frames, true))
+      .toThrow("netWealthWan");
   });
 
   it("财富占比不可用时拒绝且不以 0 代替", () => {

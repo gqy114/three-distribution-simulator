@@ -21,6 +21,24 @@ describe("真实后端序列化 JSON 夹具", () => {
     expect(result.frames.intervention[POLICY_YEAR + 1]).not.toEqual(result.frames.baseline[POLICY_YEAR + 1]);
   });
 
+  it.skipIf(import.meta.env.VITE_BACKEND_INTEGRATION !== "true")(
+    "把 PR #7 运行时生成的完整后端 JSON 交给前端适配器",
+    () => {
+      const payload = fixture as {
+        baseline: Array<{ groups: Array<{ savings: { value: number; unit: string } }> }>;
+        funding?: unknown;
+        charts?: unknown;
+      };
+      expect(payload.funding).toBeDefined();
+      expect(payload.charts).toBeDefined();
+      const result = adaptBackendTimeline(fixture, POLICY_YEAR);
+      if (!result.frames) throw new Error("后端适配结果不应为空");
+      const group = result.frames.baseline[1].groups[0];
+      expect(group.savings).toBe(payload.baseline[1].groups[0].savings.value / 10000);
+      expect(group.metrics?.savings?.unit).toBe("CNY");
+    },
+  );
+
   it("Metric 对象被转换成数字并保留单位，不把对象当数字", () => {
     const result = adaptBackendTimeline(fixture, POLICY_YEAR);
     if (!result.frames) throw new Error("后端适配结果不应为空");
@@ -29,6 +47,7 @@ describe("真实后端序列化 JSON 夹具", () => {
     expect(Number.isFinite(group.savings as number)).toBe(true);
     expect(group.metrics?.savings?.unit).toBe("CNY");
     expect(group.metrics?.savings?.available).toBe(true);
+    expect(group.savings).toBe(group.metrics?.savings?.value! / 10000);
   });
 
   it("财富口径取净财富：金额与占比同口径，且声明 wealthBasis", () => {
