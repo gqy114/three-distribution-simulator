@@ -9,6 +9,7 @@ from collections.abc import Callable
 from math import fsum, isclose, isfinite
 
 from reference import model as reference
+from .consumption import ConsumptionPolicy, consumption_fraction, normalise_spending_fraction
 from .formulas import five_bracket_tax, initial_debt
 
 
@@ -73,7 +74,7 @@ class Rules:
     medical_scope: str | None = None
     medical_surplus: str | None = None
     charity: str | None = None
-    spending_fraction: float | None = None
+    spending_fraction: float | ConsumptionPolicy | None = None
     donation_funding: str | None = None
 
     def check(self):
@@ -98,7 +99,8 @@ class Rules:
         for name, allowed in choices.items():
             if getattr(self, name) not in allowed:
                 raise ValueError(f"unsupported rule: {name}")
-        if not 0 <= self.spending_fraction <= 1 or not 0 <= self.debt_half_width < 0.30:
+        normalise_spending_fraction(self.spending_fraction)
+        if not 0 <= self.debt_half_width < 0.30:
             raise ValueError("invalid spending fraction or debt band")
         if self.medical_standard is not None and (
                 not isfinite(self.medical_standard) or self.medical_standard < 0):
@@ -233,7 +235,7 @@ def _policy_path(current, accounts, baseline, policy, intervention_year):
             medical = medical_total / recipients if h.group == "low" else 0
             charity = charity_total / recipients if h.group == "low" else 0
             resources = income - paid - gift + medical + charity
-            consumption = rules.spending_fraction * max(0, resources)
+            consumption = consumption_fraction(rules, h.group) * max(0, resources)
             liquid = fsum((h.savings, resources, -consumption))
             if -1e-9 < liquid < 0:
                 liquid = 0.0
