@@ -20,6 +20,7 @@ from backend.interaction_analysis import (
     interaction_paths,
 )
 from backend.serialization import build_comparison_payload
+from backend.timing_analysis import compare_timing
 from backend.simulation import (
     Accounts,
     AnnualResult,
@@ -1038,3 +1039,108 @@ class ExperimentStoreTests(Phase3ExtBase):
         with tempfile.TemporaryDirectory() as directory:
             saved = save_experiment(self.record, Path(directory) / "ok.json")
             self.assertTrue(saved.exists())
+
+
+class TimingAnalysisTests(Phase3ExtBase):
+    def setUp(self):
+        super().setUp()
+        self.base = replace(self.scenario(10), intensity=0)
+        self.policy = replace(
+            self.base, rates=(.10, .15, .25, .35, .40), intensity=.5,
+            donation_amount=self.donate)
+        self.accounts = Accounts(10000, 2000, 500)
+
+    def test_terminal_and_equal_duration_match_policy_paths(self):
+        comparison = compare_timing(
+            self.households, self.accounts, self.base, self.policy,
+            [0, 3], horizons=(2, 5, 20))
+        self.assertEqual(comparison.years, 10)
+        self.assertEqual(comparison.horizons, (2, 5, 20))
+        self.assertTrue(comparison.notes)
+        self.assertIn("不", comparison.notes)
+        case0, case3 = comparison.cases
+        self.assertEqual(case0.intervention_year, 0)
+        self.assertEqual(case0.first_affected_year, 1)
+        self.assertEqual(case0.policy_active_years_at_terminal, 10)
+        self.assertEqual(case0.terminal_year, 10)
+        path0 = policy_path(
+            self.households, self.accounts, self.base, self.policy, intervention_year=0)
+        expected_wealth = sum(
+            row.household.weight * row.wealth for row in path0[-1].households)
+        self.assertAlmostEqual(case0.terminal["net_wealth"].value, expected_wealth)
+        self.assertEqual(case0.terminal["net_wealth"].unit, "CNY")
+        self.assertEqual(case0.terminal["low:net_wealth_share"].unit, "ratio")
+        self.assertEqual(case0.terminal["middle_population_share"].unit, "ratio")
+        expected_tax = sum(
+            sum(row.household.weight * row.tax for row in snapshot.households)
+            for snapshot in path0)
+        self.assertAlmostEqual(
+            case0.terminal["cumulative_income_tax"].value, expected_tax)
+        self.assertEqual(case0.terminal["cumulative_income_tax"].unit, "CNY")
+        expected_donation = sum(
+            sum(row.household.weight * row.donation for row in snapshot.households)
+            for snapshot in path0)
+        self.assertAlmostEqual(
+            case0.terminal["cumulative_donation"].value, expected_donation)
+        durations0 = dict(case0.equal_duration)
+        self.assertIn(2, durations0)
+        self.assertIn(5, durations0)
+        self.assertEqual(case0.unavailable_horizons, (20,))
+        self.assertAlmostEqual(
+            durations0[2]["net_wealth"].value,
+            sum(row.household.weight * row.wealth for row in path0[1].households))
+        self.assertEqual(case3.intervention_year, 3)
+        self.assertEqual(case3.first_affected_year, 4)
+        self.assertEqual(case3.policy_active_years_at_terminal, 7)
+        path3 = policy_path(
+            self.households, self.accounts, self.base, self.policy, intervention_year=3)
+        durations3 = dict(case3.equal_duration)
+        self.assertIn(2, durations3)
+        self.assertAlmostEqual(
+            durations3[2]["net_wealth"].value,
+            sum(row.household.weight * row.wealth for row in path3[4].households))
+        self.assertNotAlmostEqual(
+            durations0[2]["net_wealth"].value, durations3[2]["net_wealth"].value)
+        self.assertAlmostEqual(
+            case3.terminal["middle_population_share"].value,
+            sum(row.household.weight * row.household.people
+                for row in path3[-1].households if row.household.group == "mid")
+            / sum(row.household.weight * row.household.people
+                  for row in path3[-1].households))
+
+    def test_invalid_inputs_are_rejected(self):
+        for years in ([1, 1], [-1], [11], ["1"]):
+            with self.subTest(years=years):
+                with self.assertRaises(ValueError):
+                    compare_timing(
+                        self.households, self.accounts, self.base, self.policy, years)
+        for horizons in ((0,), (-1,), ("5",), (2, 2)):
+            with self.subTest(horizons=horizons):
+                with self.assertRaises(ValueError):
+                    compare_timing(
+                        self.households, self.accounts, self.base, self.policy,
+                        [1], horizons=horizons)
+        with self.assertRaises(ValueError):
+            compare_timing(
+                self.households, self.accounts, self.base,
+                replace(self.policy, years=5), [1])
+        with self.assertRaises(ValueError):
+            compare_timing(self.households, None, self.base, self.policy, [1])
+        with self.assertRaises(ValueError):
+            compare_timing((), self.accounts, self.base, self.policy, [1])
+        with self.assertRaises(ValueError):
+            compare_timing(
+                self.households, self.accounts, self.base, self.policy, [1],
+                group_of={self.households[0].id: "low"})
+
+    def test_zero_year_horizon(self):
+        base0 = replace(self.base, years=0)
+        policy0 = replace(self.policy, years=0)
+        comparison = compare_timing(
+            self.households, self.accounts, base0, policy0, [0], horizons=(1,))
+        case, = comparison.cases
+        self.assertIsNone(case.terminal_year)
+        self.assertEqual(case.terminal, {})
+        self.assertEqual(case.equal_duration, ())
+        self.assertEqual(case.unavailable_horizons, (1,))
+        self.assertEqual(case.policy_active_years_at_terminal, 0)
