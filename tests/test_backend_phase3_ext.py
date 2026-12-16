@@ -9,6 +9,12 @@ from dataclasses import replace
 from backend.consumption import PENDING_MODES, ConsumptionPolicy
 from backend.grouping import GroupingConfig, assign_groups, build_group_history
 from backend.inequality import compute_inequality, tax_saving, weighted_gini
+from backend.interaction_analysis import (
+    analyze_interaction,
+    build_interaction_scenarios,
+    interaction_from_paths,
+    interaction_paths,
+)
 from backend.serialization import build_comparison_payload
 from backend.simulation import (
     Accounts,
@@ -18,6 +24,7 @@ from backend.simulation import (
     Rules,
     Scenario,
     compare,
+    policy_path,
     simulate,
 )
 from reference.model import GROUPS, tax as reference_tax
@@ -524,3 +531,200 @@ class InequalityTests(Phase3ExtBase):
         self.assertTrue(all(not m.available for m in snapshot.donation_cost_by_group))
         self.assertIn("缺少", snapshot.donation_cost_by_group[0].reason)
         self.assertTrue(snapshot.income_gini_pretax.available)
+
+
+class InteractionAnalysisTests(Phase3ExtBase):
+    def setUp(self):
+        super().setUp()
+        self.base = replace(self.scenario(5), intensity=0)
+        self.accounts = Accounts(10000, 2000, 500)
+        self.secondary = {"rates": (.10, .15, .25, .35, .40)}
+        self.third = {"intensity": 1.0}
+
+    def term(self, report, year, key):
+        for item in report.years:
+            if item.year == year:
+                return next(t for t in item.terms if t.key == key)
+        raise AssertionError("year not found: " + str(year))
+
+    def test_identical_scenarios_have_zero_interaction(self):
+        report = analyze_interaction(
+            self.households, self.accounts, self.base, intervention_year=1)
+        self.assertEqual(report.scenarios, ("S0", "S2", "S3", "S23"))
+        self.assertEqual([item.year for item in report.years], [1, 2, 3, 4, 5])
+        for item in report.years:
+            for t in item.terms:
+                if t.interaction.available:
+                    self.assertAlmostEqual(t.interaction.value, 0.0, places=9)
+                    self.assertAlmostEqual(t.e_secondary.value, 0.0, places=9)
+                    self.assertAlmostEqual(t.e_third.value, 0.0, places=9)
+                    self.assertAlmostEqual(t.e_joint.value, 0.0, places=9)
+        # 指标不可用（如缺失低收入组时高/低均值比）传播为不可用，而不是补 0
+        group_of = {
+            household.id: ("high" if household.group == "high" else "mid")
+            for household in self.households
+        }
+        report_no_low = analyze_interaction(
+            self.households, self.accounts, self.base, intervention_year=1,
+            group_of=group_of)
+        unavailable = self.term(report_no_low, 1, "total:high_low_mean_income_ratio")
+        self.assertFalse(unavailable.interaction.available)
+        self.assertIsNone(unavailable.interaction.value)
+        self.assertIn("不可用", unavailable.interaction.reason)
+
+    def test_single_policy_change_has_zero_interaction(self):
+        report_secondary = analyze_interaction(
+            self.households, self.accounts, self.base, intervention_year=1,
+            secondary_changes={"medical_standard": 2000})
+        for item in report_secondary.years:
+            for t in item.terms:
+                if t.interaction.available:
+                    self.assertAlmostEqual(t.interaction.value, 0.0, places=9)
+                if t.e_third.available:
+                    self.assertAlmostEqual(t.e_third.value, 0.0, places=9)
+                if t.e_joint.available:
+                    self.assertAlmostEqual(t.e_joint.value, t.e_secondary.value, places=9)
+        report_third = analyze_interaction(
+            self.households, self.accounts, self.base, intervention_year=1,
+            third_changes=self.third)
+        for item in report_third.years:
+            for t in item.terms:
+                if t.interaction.available:
+                    self.assertAlmostEqual(t.interaction.value, 0.0, places=9)
+                if t.e_secondary.available:
+                    self.assertAlmostEqual(t.e_secondary.value, 0.0, places=9)
+                if t.e_joint.available:
+                    self.assertAlmostEqual(t.e_joint.value, t.e_third.value, places=9)
+
+    def test_manual_nonzero_interaction_matches_formula(self):
+        report = analyze_interaction(
+            self.households, self.accounts, self.base, intervention_year=0,
+            secondary_changes=self.secondary, third_changes=self.third)
+        year1 = report.years[0]
+        self.assertEqual(year1.year, 1)
+        tax_term = next(t for t in year1.terms if t.key == "total:government_tax")
+        base_rows = simulate(self.households, self.accounts, self.base)[0].households
+        high = next(row for row in base_rows if row.household.group == "high")
+        baseline_rates = self.base.rates
+        policy_rates = self.secondary["rates"]
+        donation = min(self.third["intensity"] * self.donate(high.household, 0),
+                       high.household.savings + high.income - high.tax)
+        saving_base = tax_saving(high.income, donation, baseline_rates, self.thresholds)
+        saving_policy = tax_saving(high.income, donation, policy_rates, self.thresholds)
+        expected = -(saving_policy - saving_base) * high.household.weight
+        self.assertGreater(abs(expected), 1e-6)
+        self.assertAlmostEqual(tax_term.interaction.value, expected, places=9)
+        self.assertEqual(tax_term.interaction.unit, "CNY/year")
+        share_term = next(t for t in year1.terms if t.key == "high:net_wealth_share")
+        self.assertEqual(share_term.value_unit, "ratio")
+        self.assertEqual(share_term.difference_unit, "percentage_point")
+        self.assertEqual(share_term.interaction.unit, "percentage_point")
+        self.assertAlmostEqual(
+            share_term.interaction.value,
+            share_term.e_joint.value - share_term.e_secondary.value - share_term.e_third.value,
+            places=9,
+        )
+
+    def test_pre_intervention_years_are_identical(self):
+        report = analyze_interaction(
+            self.households, self.accounts, self.base, intervention_year=2,
+            secondary_changes=self.secondary, third_changes=self.third)
+        for item in report.years[:2]:
+            for t in item.terms:
+                if t.interaction.available:
+                    self.assertAlmostEqual(t.interaction.value, 0.0, places=9)
+                    self.assertAlmostEqual(t.e_secondary.value, 0.0, places=9)
+                    self.assertAlmostEqual(t.e_third.value, 0.0, places=9)
+        affected = [
+            t for t in report.years[2].terms
+            if t.interaction.available and abs(t.interaction.value) > 1e-9
+        ]
+        self.assertTrue(affected)
+
+    def test_disallowed_or_invalid_parameters_are_rejected(self):
+        for changes in (
+            {"spending_fraction": .5},
+            {"wealth_basis": "assets"},
+            {"tax_schedule": "no_redistribution"},
+            {"debt_half_width": 0.01},
+            {"unknown": 1},
+        ):
+            with self.subTest(changes=changes):
+                with self.assertRaises(ValueError):
+                    analyze_interaction(
+                        self.households, self.accounts, self.base, intervention_year=1,
+                        secondary_changes=changes)
+        for changes in (
+            {"rates": self.secondary["rates"]},
+            {"thresholds": self.thresholds},
+            {"medical_standard": 2000},
+            {"unknown": 1},
+        ):
+            with self.subTest(changes=changes):
+                with self.assertRaises(ValueError):
+                    analyze_interaction(
+                        self.households, self.accounts, self.base, intervention_year=1,
+                        third_changes=changes)
+        with self.assertRaises(ValueError):
+            analyze_interaction(
+                self.households, self.accounts, self.base, intervention_year=1,
+                secondary_changes={"rates": self.secondary["rates"]},
+                third_changes={"rates": self.secondary["rates"]})
+        with self.assertRaises(ValueError):
+            analyze_interaction(
+                self.households, self.accounts, self.base, intervention_year=1,
+                secondary_changes={"rates": (.05, .10, .20, .30, .50)})
+        with self.assertRaises(ValueError):
+            analyze_interaction(
+                self.households, self.accounts, self.base, intervention_year=1,
+                secondary_changes={"medical_standard": -1})
+        with self.assertRaises(ValueError):
+            analyze_interaction(
+                self.households, self.accounts, self.base, intervention_year=9,
+                secondary_changes=self.secondary)
+
+    def test_different_samples_or_horizons_are_rejected(self):
+        scenarios = build_interaction_scenarios(
+            self.base, secondary_changes=self.secondary, third_changes=self.third)
+        paths = interaction_paths(
+            self.households, self.accounts, self.base, intervention_year=1,
+            secondary_changes=self.secondary, third_changes=self.third)
+        report = interaction_from_paths(
+            paths, baseline=scenarios["S0"], policies=scenarios, intervention_year=1)
+        self.assertEqual(len(report.years), 5)
+        other_sample = (replace(self.households[0], weight=5.0),) + self.households[1:]
+        bad_paths = dict(paths)
+        bad_paths["S3"] = policy_path(
+            other_sample, self.accounts, scenarios["S0"], scenarios["S3"],
+            intervention_year=1)
+        with self.assertRaisesRegex(ValueError, "相同初始家庭样本"):
+            interaction_from_paths(
+                bad_paths, baseline=scenarios["S0"], policies=scenarios,
+                intervention_year=1)
+        short_paths = dict(paths)
+        short_paths["S23"] = paths["S23"][:-1]
+        with self.assertRaisesRegex(ValueError, "相同期限"):
+            interaction_from_paths(
+                short_paths, baseline=scenarios["S0"], policies=scenarios,
+                intervention_year=1)
+        early = interaction_paths(
+            self.households, self.accounts, self.base, intervention_year=0,
+            secondary_changes=self.secondary, third_changes=self.third)
+        with self.assertRaisesRegex(ValueError, "生效前"):
+            interaction_from_paths(
+                early, baseline=scenarios["S0"], policies=scenarios,
+                intervention_year=2)
+
+    def test_interaction_equals_joint_minus_individual_effects(self):
+        report = analyze_interaction(
+            self.households, self.accounts, self.base, intervention_year=1,
+            secondary_changes=self.secondary, third_changes=self.third)
+        for item in report.years:
+            for t in item.terms:
+                if not t.interaction.available:
+                    continue
+                self.assertAlmostEqual(
+                    t.interaction.value,
+                    t.e_joint.value - t.e_secondary.value - t.e_third.value,
+                    places=9,
+                )

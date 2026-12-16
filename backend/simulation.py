@@ -294,8 +294,12 @@ def _policy_path(current, accounts, baseline, policy, intervention_year):
     return tuple(results)
 
 
-def compare(households, accounts, baseline, policy, *, intervention_year):
-    """零起始政策生效年。政策分支使用相同初值，生效前使用基准配置。"""
+def validate_scenario(scenario):
+    """校验情景配置（规则、年份、税档与税率等）；非法配置直接抛 ValueError。"""
+    _validate(scenario)
+
+
+def _check_shared_inputs(households, accounts, baseline, policy, intervention_year):
     baseline.rules.check()
     if baseline.rules.tax_schedule != "five_bracket":
         raise ValueError("baseline requires five_bracket")
@@ -308,6 +312,20 @@ def compare(households, accounts, baseline, policy, *, intervention_year):
         raise ValueError("intervention_year must be an integer")
     if baseline.rules.debt_half_width != policy.rules.debt_half_width:
         raise ValueError("initial debt configuration must match")
+    return sample
+
+
+def policy_path(households, accounts, baseline, policy, *, intervention_year):
+    """只运行政策干预情景的年度结果路径（生效前按基准规则逐项重放）。"""
+    sample = _check_shared_inputs(
+        households, accounts, baseline, policy, intervention_year)
+    return _policy_path(sample, accounts, baseline, policy, intervention_year)
+
+
+def compare(households, accounts, baseline, policy, *, intervention_year):
+    """零起始政策生效年。政策分支使用相同初值，生效前使用基准配置。"""
+    sample = _check_shared_inputs(
+        households, accounts, baseline, policy, intervention_year)
     base = simulate(sample, accounts, baseline)
     # 从相同初值重放，按年度切换政策，始终保留绝对年份。
     alternative = _policy_path(sample, accounts, baseline, policy, intervention_year)
