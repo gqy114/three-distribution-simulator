@@ -8,10 +8,13 @@ from dataclasses import replace
 
 from backend.consumption import PENDING_MODES, ConsumptionPolicy
 from backend.grouping import GroupingConfig, assign_groups, build_group_history
+from backend.inequality import compute_inequality, tax_saving, weighted_gini
 from backend.serialization import build_comparison_payload
 from backend.simulation import (
     Accounts,
+    AnnualResult,
     HouseholdAgent,
+    HouseholdYear,
     Rules,
     Scenario,
     compare,
@@ -374,3 +377,150 @@ class ThresholdScheduleTests(Phase3ExtBase):
         self.assertEqual(payload["intervention"][15]["taxThresholds"], [30.0, 60.0, 100.0, 200.0])
         self.assertEqual(payload["intervention"][16]["taxThresholds"], [1000.0, 2000.0, 3000.0, 4000.0])
         self.assertEqual(payload["baseline"][1]["grouping"]["thresholds"], None)
+
+
+class InequalityTests(Phase3ExtBase):
+    def result_rows(self, rows, year=1):
+        return AnnualResult(year, tuple(rows), Accounts(0, 0, 0), 0.0)
+
+    def row(self, household, *, wealth=100.0, income=10.0, tax=0.0, donation=0.0,
+            medical=0.0, charity=0.0, consumption=0.0):
+        return HouseholdYear(household, wealth, income, tax, donation, medical, charity, consumption)
+
+    def test_weighted_gini_equal_incomes_is_zero(self):
+        g = weighted_gini([100, 100, 100], [1, 2, 3])
+        self.assertTrue(g.available)
+        self.assertAlmostEqual(g.value, 0.0)
+        self.assertEqual(g.unit, "ratio")
+
+    def test_weighted_gini_hand_computed_values(self):
+        self.assertAlmostEqual(weighted_gini([10, 20, 30], [1, 1, 1]).value, 2 / 9)
+        self.assertAlmostEqual(weighted_gini([0, 100], [1, 1]).value, 0.5)
+
+    def test_weighted_gini_matches_expanded_sample(self):
+        values = [5, 15, 25, 40]
+        weights = [2, 1, 3, 1]
+        expanded = [values[i] for i in range(len(values)) for _ in range(weights[i])]
+        self.assertAlmostEqual(
+            weighted_gini(values, weights).value,
+            weighted_gini(expanded, [1] * len(expanded)).value,
+        )
+
+    def test_weighted_gini_invalid_or_unavailable_inputs(self):
+        negative = weighted_gini([-5, 10], [1, 1])
+        self.assertFalse(negative.available)
+        self.assertIsNone(negative.value)
+        self.assertIn("负", negative.reason)
+        zero_total = weighted_gini([0, 0], [1, 1])
+        self.assertFalse(zero_total.available)
+        self.assertIn("非正", zero_total.reason)
+        for values, weights in (
+            ([1, 2], [1]),
+            ([], []),
+            ([1, float("nan")], [1, 1]),
+            ([1, 2], [1, 0]),
+            ([1, 2], [1, -1]),
+            ([True, 2], [1, 1]),
+            ([1, 2], [1, float("inf")]),
+        ):
+            with self.subTest(values=values, weights=weights):
+                with self.assertRaises(ValueError):
+                    weighted_gini(values, weights)
+
+    def test_snapshot_metrics_match_manual_weighted_calculations(self):
+        result, = simulate(self.households, self.accounts, self.scenario(1, intensity=.5))
+        snapshot = compute_inequality(result, rates=self.rates, thresholds=self.thresholds)
+        rows = result.households
+        weights = [row.household.weight for row in rows]
+        total_income = sum(w * row.income for w, row in zip(weights, rows))
+        total_wealth = sum(w * row.wealth for w, row in zip(weights, rows))
+        self.assertEqual(snapshot.wealth_basis, "net_wealth")
+        self.assertEqual(snapshot.year, 1)
+        self.assertAlmostEqual(sum(m.value for m in snapshot.income_share_by_group), 1.0)
+        self.assertAlmostEqual(sum(m.value for m in snapshot.wealth_share_by_group), 1.0)
+        for m in snapshot.income_share_by_group:
+            self.assertGreaterEqual(m.value, 0.0)
+        self.assertGreaterEqual(snapshot.income_gini_pretax.value, 0.0)
+        self.assertLessEqual(snapshot.income_gini_pretax.value, 1.0)
+        self.assertGreaterEqual(snapshot.wealth_gini.value, 0.0)
+        self.assertLessEqual(snapshot.wealth_gini.value, 1.0)
+        # 中等收入组家庭/人口占比
+        mid_rows = [row for row in rows if row.household.group == "mid"]
+        self.assertAlmostEqual(
+            snapshot.middle_household_share.value,
+            sum(row.household.weight for row in mid_rows) / sum(weights),
+        )
+        self.assertAlmostEqual(
+            snapshot.middle_population_share.value,
+            sum(row.household.weight * row.household.people for row in mid_rows)
+            / sum(row.household.weight * row.household.people for row in rows),
+        )
+        # 组有效税率 = 组税额 / 组初次分配收入
+        for index, group in enumerate(GROUPS):
+            group_rows = [row for row in rows if row.household.group == group]
+            group_income = sum(row.household.weight * row.income for row in group_rows)
+            group_tax = sum(row.household.weight * row.tax for row in group_rows)
+            self.assertAlmostEqual(
+                snapshot.effective_tax_rate_by_group[index].value,
+                group_tax / group_income,
+            )
+            expected_cost = sum(
+                row.household.weight
+                * (row.donation - tax_saving(row.income, row.donation, self.rates, self.thresholds))
+                for row in group_rows
+            )
+            self.assertAlmostEqual(snapshot.donation_cost_by_group[index].value, expected_cost)
+        # 高低收入组户均收入比
+        high_mean = sum(r.household.weight * r.income for r in rows if r.household.group == "high") / sum(
+            r.household.weight for r in rows if r.household.group == "high")
+        low_mean = sum(r.household.weight * r.income for r in rows if r.household.group == "low") / sum(
+            r.household.weight for r in rows if r.household.group == "low")
+        self.assertAlmostEqual(snapshot.high_low_mean_income_ratio.value, high_mean / low_mean)
+
+    def test_negative_wealth_and_nonpositive_denominators_are_unavailable(self):
+        household = HouseholdAgent("h1", "mid", 2, 1, 10, 100, 50, 0)
+        result = self.result_rows([self.row(household, wealth=-5.0, income=10.0)])
+        snapshot = compute_inequality(result, rates=self.rates, thresholds=self.thresholds)
+        self.assertFalse(snapshot.wealth_gini.available)
+        self.assertIsNone(snapshot.wealth_gini.value)
+        self.assertIn("负", snapshot.wealth_gini.reason)
+        self.assertTrue(all(not m.available for m in snapshot.wealth_share_by_group))
+        self.assertIn("负", snapshot.wealth_share_by_group[0].reason)
+        zero_income = self.result_rows([self.row(household, wealth=10.0, income=0.0)])
+        snapshot_zero = compute_inequality(zero_income, rates=self.rates, thresholds=self.thresholds)
+        self.assertFalse(snapshot_zero.income_gini_pretax.available)
+        self.assertFalse(snapshot_zero.income_gini_posttax.available)
+        self.assertTrue(all(not m.available for m in snapshot_zero.income_share_by_group))
+        self.assertTrue(all(not m.available for m in snapshot_zero.effective_tax_rate_by_group))
+
+    def test_group_of_override_and_middle_share_unavailable(self):
+        result, = simulate(self.households, self.accounts, self.scenario(1))
+        group_of = {household.id: "high" for household in self.households}
+        snapshot = compute_inequality(
+            result, rates=self.rates, thresholds=self.thresholds, group_of=group_of)
+        self.assertAlmostEqual(snapshot.middle_household_share.value, 0.0)
+        self.assertAlmostEqual(snapshot.middle_population_share.value, 0.0)
+        self.assertAlmostEqual(snapshot.income_share_by_group[4].value, 1.0)
+        self.assertFalse(snapshot.high_low_mean_income_ratio.available)
+        with self.assertRaises(ValueError):
+            compute_inequality(result, group_of={self.households[0].id: "high"})
+        with self.assertRaises(ValueError):
+            compute_inequality(result, group_of={**group_of, self.households[0].id: "unknown"})
+
+    def test_donation_cost_cross_bracket_manual(self):
+        # 收入 45、捐赠 40、门槛 (10,20,30,40)：T(45)−T(5)=8，实际成本 40−8=32
+        household = HouseholdAgent("h", "high", 1, 1, 45, 0, 0, 0)
+        result = self.result_rows([
+            self.row(household, income=45.0, donation=40.0, wealth=100.0)])
+        snapshot = compute_inequality(
+            result, rates=(.05, .10, .20, .30, .35), thresholds=(10, 20, 30, 40))
+        self.assertAlmostEqual(
+            tax_saving(45.0, 40.0, (.05, .10, .20, .30, .35), (10, 20, 30, 40)), 8.0)
+        self.assertAlmostEqual(snapshot.donation_cost_by_group[4].value, 32.0)
+
+    def test_missing_tax_basis_marks_donation_cost_unavailable(self):
+        result, = simulate(self.households, self.accounts, self.scenario(1))
+        snapshot = compute_inequality(result)
+        self.assertTrue(all(not m.available for m in snapshot.donation_cost_by_group))
+        self.assertIn("缺少", snapshot.donation_cost_by_group[0].reason)
+        self.assertTrue(snapshot.income_gini_pretax.available)
