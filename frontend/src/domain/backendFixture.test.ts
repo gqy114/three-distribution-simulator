@@ -25,12 +25,14 @@ describe("真实后端序列化 JSON 夹具", () => {
     "把 PR #7 运行时生成的完整后端 JSON 交给前端适配器",
     () => {
       const payload = fixture as {
-        baseline: Array<{ groups: Array<{ savings: { value: number; unit: string } }> }>;
+        baseline: Array<{
+          groups: Array<{ savings: { value: number; unit: string } }>;
+          charts?: unknown;
+        }>;
         funding?: unknown;
-        charts?: unknown;
       };
       expect(payload.funding).toBeDefined();
-      expect(payload.charts).toBeDefined();
+      expect(payload.baseline[1].charts).toBeDefined();
       const result = adaptBackendTimeline(fixture, POLICY_YEAR);
       if (!result.frames) throw new Error("后端适配结果不应为空");
       const group = result.frames.baseline[1].groups[0];
