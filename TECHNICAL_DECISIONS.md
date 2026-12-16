@@ -59,3 +59,13 @@ CONFIRMED_BY_TEACHER — 2026-12-09。劳动收入按基期值每年复利增长
 同日执行：`tax_schedule="no_redistribution"` 明确为无再分配敏感性情景、不得用作基准情景；`medical_standard` 由固定 1500 改为基准默认值、政策干预情景可覆盖；`AGENTS.md` 增术语口径，`docs/` 与 `backend/README.md` 同步用词；新增 `pyproject.toml`、`.github/workflows/tests.yml`、`docs/FRONTEND_LOG.md`。
 
 2026-12-15 Codex 复核负责人决定 A1–A5，无新增技术决策。基准校验仅在情景比较入口执行，单情景接口保留敏感性实验能力。
+
+## 2026-12-16 前后端审查修复
+
+| 决策 | 原因 |
+| --- | --- |
+| PR #6 前端与 PR #7 后端保持独立分支；在 PR #7 CI 中单独检出 PR #6 分支，将 `serialize_comparison()` 生成的完整 JSON 交给前端适配器测试，不合并 PR | 在负责人统一决定合并顺序前验证真实跨端契约，同时避免仅依赖分别运行的前后端单元测试 |
+| Metric 的 CNY / CNY/year 金额在前端 `ConductionFields` 中换算为万元 / 万元每年，原始 Metric 和单位仍保留 | 避免将后端元数值直接当作前端万元数值展示 |
+| `wealthBasis: "net_wealth"` 下图二金额与总量缩放必须使用净财富；图三只使用人口占比，人口不可用时 fail closed | 保持同一图表内财富金额与占比口径一致，且不以家庭户数替代人口结构 |
+
+本轮未变更仿真公式、生产依赖或技术栈；合并顺序仍待负责人决定。

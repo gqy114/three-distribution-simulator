@@ -7,13 +7,12 @@
 | 项 | 值 |
 | --- | --- |
 | PR #5 基线 | `codex/backend-simulation-core` = `6f6891d` |
-| PR #6 基线 | `fix/pr5-pr2-pr3-contradictions-20261215` = `952fd6a`（基于 `main`，含前端 Vitest 36 项与 49 项 Python 测试） |
-| PR #7 基线 | `feature/backend-statistics-and-policy-analysis` = `f0d7ec8`（**stacked on PR #5**，draft；PR #7 基于 PR #5 开发） |
-| 第三阶段起点 | PR #7 = `f0d7ec8`（含 `serialization.py`、`statistics.py`、`grouping.py`、`policy_analysis.py`） |
-| 修复落点 | 后端修复提交到 PR #7 分支；前端修复提交到 PR #6 分支；新增功能计划放到 `feature/backend-phase3-policy-experiments`（基于 PR #7 之后的提交） |
+| PR #6 分支 | `fix/pr5-pr2-pr3-contradictions-20261215`（前端界面与适配器；本轮更新至 `4aa1245`） |
+| PR #7 分支 | `feature/backend-statistics-and-policy-analysis`（后端统计与序列化；基于 PR #5，draft） |
+| 第三阶段基线 | PR #7 含 `serialization.py`、`statistics.py`、`grouping.py`、`policy_analysis.py` 与构建产物清理 |
+| 修复落点 | 前端修复提交 PR #6，后端 JSON 导出与集成 CI 提交 PR #7；不合并 PR，等待负责人决定顺序 |
 
-依赖关系：`#7 → #5`，`#6 → main`。PR #7 合并前必须先合 #5；PR #6 与 #7 都会改
-`backend/README.md` 与数据契约文档，合并顺序需由负责人决定，本阶段不自行合并。
+PR #7 依赖 PR #5 的后端接口。PR #7 的跨 PR CI 会检出 PR #6 当前分支并执行实际 JSON 适配测试；PR 合并顺序待负责人决定，本阶段不自行合并。
 
 ## 2. 修改与新增文件
 
@@ -30,18 +29,19 @@
 | `backend/README.md` | 改 | 第三阶段口径与年份说明 |
 | `docs/MODEL_ASSUMPTIONS.md` | 新增 | 已确认/未确认口径清单 |
 | `docs/BACKEND_PHASE3_REPORT.md` | 新增 | 本文件 |
-| pr6 分支：`frontend/src/domain/backendTimeline.ts`、`data.ts`、`DistributionCharts.tsx`、`domain/backendFixture.test.ts`、`domain/__fixtures__/backend-payload.json`、`docs/frontend-data-contract.md` | 改/新增 | 前端 P0：Metric 适配、净财富口径、人口纺锤、真实后端夹具测试 |
+| PR #6：`frontend/src/domain/backendTimeline.ts`、`DistributionCharts.tsx`、前端测试、`docs/frontend-data-contract.md` | 改/新增 | Metric 单位校验与换算、净财富一致性、人口纺锤 fail-closed、UI 回归测试与真实 JSON 集成用例 |
+| PR #7：`scripts/export_contract_fixture.py`、`tests/test_contract_fixture.py`、`.github/workflows/tests.yml` | 改 | 导出正式序列化 JSON，并在 CI 跨 PR 运行 PR #6 适配器集成测试 |
 
 ## 3. 各任务状态
 
 | 任务 | 状态 | 证据 |
 | --- | --- | --- |
-| 1 前后端契约（Metric 对象） | 完成 | 后端 `tests/test_backend_phase3.py`；前端 `backendTimeline.ts` + `backendTimeline.test.ts` + `backendFixture.test.ts` |
-| 2 总资产/净财富口径 | 完成 | 后端 `wealthBasis` 声明 + `grossAssetsWan`/`netWealthWan` 一致性测试；前端 `amountWan()` 按 `wealthBasis` 取净财富口径 |
-| 3 人口结构图 | 完成 | 后端 `populationAvailable`/`populationShareAvailable`；前端纺锤宽度改用 `populationShare`，缺失显式不可用 |
+| 1 前后端契约（Metric 对象） | 完成，跨 PR CI 待运行 | 适配器读取对象，校验单位；CNY 金额换算为万元并保留原始 Metric；集成 job 用正式序列化 JSON |
+| 2 总资产/净财富口径 | 完成 | 快照/组缺少净财富时拒绝适配；蛋糕图金额、占比与总量缩放统一为净财富 |
+| 3 人口结构图 | 完成 | 纺锤只按 `populationShare`；缺少人口数/占比时显示不可用，不回退户数 |
 | 4 income_measure | 完成 | 白名单 + 类型/空串/缺失测试 |
 | 5 年份语义 | 完成（后端测试） | 0/1/15/49/50 边界测试，`first_affected_snapshot` |
-| 6 构建产物 | 完成 | 提交 `chore(repo): 移出误入库的前端构建产物` |
+| 6 构建产物 | 完成 | `demo/index.html` 与 `frontend/dist/` 已停止跟踪，维护独立演示版 |
 | 7 分组异质消费 | 未开始 | 计划见 §6 |
 | 8 动态阈值 | 未开始 | 计划见 §6 |
 | 9 不平等指标 | 未开始 | 计划见 §6 |
@@ -77,7 +77,7 @@ payload["baseline"][16]["groups"][0]["populationAvailable"]
 
 ```text
 $ python -B -m unittest discover -s tests
-Ran 78 tests in 4.2s
+Ran 79 tests
 OK
 $ python -m compileall -q backend reference tests scripts
 (exit 0)
@@ -86,19 +86,18 @@ $ python -m compileall -q backend reference tests scripts
 前端（pr6 分支，Windows，Node 24 / vitest 5.1.2）：
 
 ```text
-npx tsc --noEmit                                   → 0
-node node_modules/eslint/bin/eslint.js src ...     → 0
-node node_modules/vitest/vitest.mjs run            → 8 files, 45 tests passed
-node node_modules/vite/bin/vite.js build           → built in 1.1s
+npm run typecheck                                   → 0
+npm run lint                                        → 0
+node node_modules/vitest/vitest.mjs run --reporter=dot → 9 files, 47 tests passed, 1 integration test skipped
 ```
 
 说明：`npm run` 在 Windows shim 下曾出现无输出/退出 126，以上为等价 node 入口，退出码均为 0。
 夹具 `frontend/src/domain/__fixtures__/backend-payload.json` 摘要 `9fafa0b8…` 由
 `scripts/export_contract_fixture.py` 生成，`tests/test_contract_fixture.py` 锁定同一摘要。
 
-- 新增 `tests/test_backend_phase3.py` 10 项与 `tests/test_contract_fixture.py` 3 项；原 65 项全部保留并通过。
-- `python -m compileall -q backend reference tests`：见最终验收记录。
-- 前端修复与测试在 PR #6 分支的提交中；本分支不含前端源码。
+- 新增的单测覆盖实际 serializer 的完整 JSON 结构；前端集成用例在本地未设置跨 PR 输入时按设计跳过。
+- `python -m compileall -q backend reference tests scripts`：退出码 0。
+- 跨 PR 集成结果由 PR #7 的 `frontend-contract-integration` job 提供；CI 生成正式 JSON 到临时前端夹具后运行 `backendFixture.test.ts`。
 
 ## 6. 剩余任务（下一批）
 
@@ -117,10 +116,8 @@ node node_modules/vite/bin/vite.js build           → built in 1.1s
 
 - 未确认：2% 收益基数、家庭收入定义、阶层比例与阈值、税档门槛与步长、社保分配与结转、
   λ 与 M、消费函数、图一总量指标（见 `docs/MODEL_ASSUMPTIONS.md`）。
-- 风险：PR #6 与 #7 都改 `backend/README.md` 与契约文档，合并时需人工解决冲突；
-  PR #7 仍为 draft 且 stacked，先合 #5 才能合 #7。
-- 风险：前端严格适配器（PR #6）当前只接受数字，遇到后端 Metric 对象会报错；
-  本分支给出的字段已可用于修复，前端修复提交在 PR #6 分支。
+- 风险：PR #7 CI 暂时固定检出 PR #6 分支；两 PR 合并或分支名变化后，需按负责人确定的顺序更新或移除跨 PR job。
+- 风险：PR #7 仍为 draft 且基于 PR #5；PR #6/#7 合并安排由负责人统一决定，本阶段不合并。
 
 ## 8. PR 链接
 

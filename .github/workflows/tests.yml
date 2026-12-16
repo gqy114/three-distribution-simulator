@@ -17,3 +17,35 @@ jobs:
         run: python -B -m unittest discover -s tests -v
       - name: Byte-compile check
         run: python -m compileall -q backend reference tests
+
+  frontend-contract-integration:
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 7
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out PR #6 frontend
+        uses: actions/checkout@v4
+        with:
+          ref: fix/pr5-pr2-pr3-contradictions-20261215
+          path: frontend-pr
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Generate full JSON with the backend serializer
+        run: >-
+          python scripts/export_contract_fixture.py --full-json
+          frontend-pr/frontend/src/domain/__fixtures__/backend-payload.json
+      - name: Install frontend dependencies
+        working-directory: frontend-pr/frontend
+        run: npm ci
+      - name: Run cross-PR adapter integration and frontend checks
+        working-directory: frontend-pr/frontend
+        env:
+          VITE_BACKEND_INTEGRATION: "true"
+        run: |
+          npm test
+          npm run typecheck
+          npm run lint

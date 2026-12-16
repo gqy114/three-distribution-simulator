@@ -31,3 +31,9 @@
 2026-12-15 按负责人决定 A1–A5 完成第一轮落地（DSH 执行，已推送 fb45f93）：`tax_schedule` 改为 `no_redistribution` 并明确不得用作基准情景；`medical_standard` 改为基准默认值、政策干预情景可覆盖；新增术语口径并统一 `AGENTS.md`、`docs/` 五份与 `backend/README.md` 用词；补 P5-06/08/09 实现边界；新增 `pyproject.toml`、`.github/workflows/tests.yml`、`docs/FRONTEND_LOG.md`；`.gitignore` 增加 Python 缓存与 `node_modules`。后端测试由 44 项增至 46 项（新增社保标准政策杠杆与政策年切换用例）。
 
 2026-12-15 Codex 在 compare 中限制基准情景采用五级税制和每户每年 1500 元的给付标准。保留政策调整和独立敏感性实验，补测非法基准及捐赠动用储蓄，调整年份与零年测试。全量 49 项通过。
+
+## 2026-12-16
+
+- PR #6：适配后端 Metric 对象并校验字段单位；金额在前端数值字段中转换为万元；净财富口径严格要求 `netWealthWan` / `totalNetWealthWan`，蛋糕图金额、占比和缩放统一按净财富；纺锤图只按 `populationShare` 绘制，人口不可用时不回退户数。新增对应适配器和图表回归测试。
+- PR #7：契约导出脚本支持输出完整正式序列化 JSON；增加 PR #7 CI 跨 PR 集成 job，使用 PR #6 适配器加载运行时生成的 JSON。未合并任何 PR。
+- 本地验证：前端 47 项通过、1 项跨 PR 用例在无集成环境时跳过；前端类型检查及 lint 通过。后端 79 项通过，编译检查通过。跨 PR 集成结果待完整执行后记录。
