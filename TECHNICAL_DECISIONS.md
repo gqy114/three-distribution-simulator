@@ -69,3 +69,5 @@ CONFIRMED_BY_TEACHER — 2026-12-09。劳动收入按基期值每年复利增长
 | `wealthBasis: "net_wealth"` 下图二金额与总量缩放必须使用净财富；图三只使用人口占比，人口不可用时 fail closed | 保持同一图表内财富金额与占比口径一致，且不以家庭户数替代人口结构 |
 
 本轮未变更仿真公式、生产依赖或技术栈；合并顺序仍待负责人决定。
+
+2026-12-16 核对记录：无新增技术决策。PR #6 `unittest` 与 PR #7 `unittest`、`frontend-contract-integration` 均通过。Dropbox 指定同步目录在本机不可用，本轮未同步副本。

@@ -1,8 +1,8 @@
 # 当前项目状态
 
-截至 2026-12-16，后端第三阶段分析与序列化位于 PR #7，前端界面与适配器位于 PR #6；两者均未合并。本轮按审查意见修正 Metric 金额单位、净财富图表口径与人口纺锤，并为真实后端 JSON 到前端适配器增加跨 PR CI。合并顺序待负责人统一决定，未执行合并。
+截至 2026-12-16，后端第三阶段分析与序列化位于 PR #7，前端界面与适配器位于 PR #6；两者均未合并。本轮按审查意见修正 Metric 金额单位、净财富图表口径与人口纺锤，并为真实后端 JSON 到前端适配器增加跨 PR CI。两个现有 PR 已更新，合并顺序待负责人统一决定，未执行合并。
 
-本地验证：PR #6 常规前端测试 48 项通过、1 项跨 PR 用例按预期跳过，TypeScript 检查和 ESLint 通过；另用 PR #7 的正式序列化器生成完整 JSON 喂给 PR #6 适配器，集成模式 49 项全部通过。PR #7 后端 79 项测试通过，编译检查通过。GitHub 跨 PR job 将在推送后再运行。模型规格和教师待确认事项见[待确认问题](docs/OPEN_QUESTIONS.md)。
+本地验证：PR #6 常规前端测试 48 项通过、1 项跨 PR 用例按预期跳过，TypeScript 检查和 ESLint 通过；另用 PR #7 的正式序列化器生成完整 JSON 喂给 PR #6 适配器，集成模式 49 项全部通过。PR #7 后端 79 项测试通过，编译检查通过。GitHub Actions 的 PR #6 `unittest` 与 PR #7 `unittest`、`frontend-contract-integration` 均通过。Dropbox 文档副本未同步：指定目录当前在本机不可用。模型规格和教师待确认事项见[待确认问题](docs/OPEN_QUESTIONS.md)。
 
 后续工作见[下一步任务](NEXT_TASKS.md)，决策见[已确认的技术决策](TECHNICAL_DECISIONS.md)，变更记录见[变更日志](CHANGELOG.md)。
 

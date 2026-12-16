@@ -98,7 +98,7 @@ node node_modules/vitest/vitest.mjs run --reporter=dot → 9 files, 48 tests pas
 - 新增的单测覆盖实际 serializer 的完整 JSON 结构；前端集成用例在本地未设置跨 PR 输入时按设计跳过。
 - `python -m compileall -q backend reference tests scripts`：退出码 0。
 - 本地按 CI 流程用 `serialize_comparison()` 生成 2.6 MB 完整 JSON，临时放入 PR #6 前端夹具并运行适配器集成模式：9 个测试文件、49 项全部通过；测试后恢复原投影夹具。
-- PR #7 的 `frontend-contract-integration` job 会重复上述跨端测试；GitHub Actions 运行结果待推送后确认。
+- PR #7 的 `frontend-contract-integration` job 已通过，并与后端 `unittest` 一同通过；[GitHub Actions run](https://github.com/gqy114/three-distribution-simulator/actions/runs/49832792177)。PR #6 的 `unittest` 也已通过（[GitHub Actions run](https://github.com/gqy114/three-distribution-simulator/actions/runs/49832244308)）。
 
 ## 6. 剩余任务（下一批）
 
