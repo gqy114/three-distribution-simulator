@@ -3,8 +3,11 @@
 夹具为虚拟测试样本，不代表现实家庭分布或老师确认参数。
 """
 
+import json
+import tempfile
 import unittest
 from dataclasses import replace
+from pathlib import Path
 
 from backend.consumption import PENDING_MODES, ConsumptionPolicy
 from backend.grouping import GroupingConfig, assign_groups, build_group_history
@@ -886,3 +889,152 @@ class BatchExperimentTests(Phase3ExtBase):
                 - changed_result.annual[index]["total:net_wealth"].value) > 1e-6
             for index in range(1, 10)
         ))
+
+
+class ExperimentStoreTests(Phase3ExtBase):
+    def setUp(self):
+        super().setUp()
+        from backend.experiment_store import (
+            DonationPolicy,
+            capture_experiment,
+        )
+
+        self.donation_policy = DonationPolicy("constant_amount", {"amount": 20})
+        self.base = replace(
+            self.scenario(5), intensity=.5, donation_amount=self.donation_policy,
+            tax_threshold_schedule={year: self.thresholds for year in range(1, 6)},
+        )
+        self.accounts = Accounts(10000, 2000, 500)
+        self.grouping = GroupingConfig(
+            "fixed_threshold", "annual_income", "each_snapshot",
+            threshold_schedule={year: (5, 10, 20, 40) for year in range(0, 6)},
+            tie_method="lower",
+        )
+        self.record = capture_experiment(
+            experiment_id="exp-001",
+            name="测试实验",
+            baseline=self.base,
+            households=self.households,
+            accounts=self.accounts,
+            intervention_year=2,
+            grouping=self.grouping,
+            model_version="test-model",
+            seed=20261216,
+            initial_sample_id="fixture-5",
+            output_summary={"terminal": {"netWealth": 123.4}},
+        )
+
+    def test_save_load_roundtrip_and_schema(self):
+        from backend.experiment_store import load_experiment, save_experiment
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "experiment.json"
+            saved = save_experiment(self.record, path)
+            text = saved.read_text(encoding="utf-8")
+            loaded = load_experiment(saved)
+            self.assertEqual(loaded, self.record)
+        data = json.loads(text)
+        for key in (
+            "schemaVersion", "experimentId", "name", "contractVersion", "modelVersion",
+            "statisticsDefinition", "years", "interventionYear", "rates", "rules",
+            "donationPolicy", "taxThresholdSchedule", "grouping", "initialSample",
+            "seed", "initialAccounts", "outputSummary",
+        ):
+            self.assertIn(key, data)
+        self.assertEqual(data["schemaVersion"], "1.0")
+        self.assertEqual(data["experimentId"], "exp-001")
+        self.assertEqual(data["initialSample"]["householdCount"], len(self.households))
+        self.assertEqual(len(data["initialSample"]["checksum"]), 64)
+        self.assertEqual(data["seed"], 20261216)
+        self.assertNotIn("labor0", text)
+        self.assertNotIn("\"h1\"", text)
+        self.assertNotIn("NaN", text)
+        self.assertNotIn("Infinity", text)
+
+    def test_rerun_matches_original_results(self):
+        from backend.experiment_store import load_experiment, save_experiment
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = save_experiment(self.record, Path(directory) / "e.json")
+            loaded = load_experiment(path)
+        original = simulate(self.households, self.accounts, self.base)
+        self.assertEqual(loaded.rerun(self.households, self.accounts), original)
+        built = loaded.build_scenario()
+        self.assertEqual(simulate(self.households, self.accounts, built), original)
+        self.assertEqual(built.rates, self.base.rates)
+        self.assertEqual(built.intensity, self.base.intensity)
+        self.assertEqual(loaded.build_grouping(), self.grouping)
+        self.assertEqual(loaded.initial_sample_checksum,
+                         __import__("backend.experiment_store", fromlist=["sample_checksum"]).sample_checksum(
+                             self.households, self.accounts))
+
+    def test_unreproducible_callback_is_rejected(self):
+        from backend.experiment_store import (
+            UnreproducibleExperimentError,
+            capture_experiment,
+        )
+
+        lambda_base = replace(self.base, donation_amount=lambda household, year: 20.0)
+        with self.assertRaises(UnreproducibleExperimentError):
+            capture_experiment(
+                experiment_id="exp-callback", name="回调", baseline=lambda_base,
+                households=self.households, accounts=self.accounts,
+                intervention_year=2)
+
+    def test_invalid_saved_records_are_rejected(self):
+        from backend.experiment_store import (
+            experiment_record_from_dict,
+            load_experiment,
+            save_experiment,
+        )
+
+        original = self.record.to_dict()
+        cases = []
+        wrong_field = json.loads(json.dumps(original))
+        wrong_field["unexpected"] = 1
+        cases.append(("unknown field", wrong_field))
+        missing = json.loads(json.dumps(original))
+        missing.pop("rates")
+        cases.append(("missing field", missing))
+        wrong_schema = json.loads(json.dumps(original))
+        wrong_schema["schemaVersion"] = "9.9"
+        cases.append(("schema", wrong_schema))
+        wrong_policy = json.loads(json.dumps(original))
+        wrong_policy["donationPolicy"] = {"policyId": "eval_code", "params": {}}
+        cases.append(("policy", wrong_policy))
+        wrong_rules = json.loads(json.dumps(original))
+        wrong_rules["rules"]["unexpected"] = 1
+        cases.append(("rules", wrong_rules))
+        wrong_rates = json.loads(json.dumps(original))
+        wrong_rates["rates"] = [0.05, 0.10, 0.20]
+        cases.append(("rates", wrong_rates))
+        nan_summary = json.loads(json.dumps(original))
+        nan_summary["outputSummary"] = {"x": float("nan")}
+        cases.append(("nan", nan_summary))
+        bad_consumption = json.loads(json.dumps(original))
+        bad_consumption["rules"]["consumption"] = {"mode": "progressive"}
+        cases.append(("consumption", bad_consumption))
+        bad_grouping = json.loads(json.dumps(original))
+        bad_grouping["grouping"]["mode"] = "unknown"
+        cases.append(("grouping", bad_grouping))
+        for label, data in cases:
+            with self.subTest(label=label):
+                with self.assertRaises(ValueError):
+                    experiment_record_from_dict(data)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "broken.json"
+            path.write_text("{not json", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_experiment(path)
+        tampered = json.loads(json.dumps(original))
+        tampered["initialSample"]["checksum"] = "0" * 64
+        record = experiment_record_from_dict(tampered)
+        with self.assertRaisesRegex(ValueError, "校验摘要"):
+            record.verify_sample(self.households, self.accounts)
+        with self.assertRaises(ValueError):
+            self.record.verify_sample(self.households, Accounts(0, 2000, 500))
+        with self.assertRaisesRegex(ValueError, "户数"):
+            self.record.verify_sample(self.households[:1], self.accounts)
+        with tempfile.TemporaryDirectory() as directory:
+            saved = save_experiment(self.record, Path(directory) / "ok.json")
+            self.assertTrue(saved.exists())
