@@ -36,7 +36,7 @@ PR #7 依赖 PR #5 的后端接口。PR #7 的跨 PR CI 会检出 PR #6 当前�
 
 | 任务 | 状态 | 证据 |
 | --- | --- | --- |
-| 1 前后端契约（Metric 对象） | 完成，跨 PR CI 待运行 | 适配器读取对象，校验单位；CNY 金额换算为万元并保留原始 Metric；集成 job 用正式序列化 JSON |
+| 1 前后端契约（Metric 对象） | 完成，本地跨 PR 验证通过 | 适配器读取对象，校验单位；CNY 金额换算为万元并保留原始 Metric；正式序列化 JSON 集成模式 48 项全通过 |
 | 2 总资产/净财富口径 | 完成 | 快照/组缺少净财富时拒绝适配；蛋糕图金额、占比与总量缩放统一为净财富 |
 | 3 人口结构图 | 完成 | 纺锤只按 `populationShare`；缺少人口数/占比时显示不可用，不回退户数 |
 | 4 income_measure | 完成 | 白名单 + 类型/空串/缺失测试 |
@@ -97,7 +97,8 @@ node node_modules/vitest/vitest.mjs run --reporter=dot → 9 files, 47 tests pas
 
 - 新增的单测覆盖实际 serializer 的完整 JSON 结构；前端集成用例在本地未设置跨 PR 输入时按设计跳过。
 - `python -m compileall -q backend reference tests scripts`：退出码 0。
-- 跨 PR 集成结果由 PR #7 的 `frontend-contract-integration` job 提供；CI 生成正式 JSON 到临时前端夹具后运行 `backendFixture.test.ts`。
+- 本地按 CI 流程用 `serialize_comparison()` 生成 2.6 MB 完整 JSON，临时放入 PR #6 前端夹具并运行适配器集成模式：9 个测试文件、48 项全部通过；测试后恢复原投影夹具。
+- PR #7 的 `frontend-contract-integration` job 会重复上述跨端测试；GitHub Actions 运行结果待推送后确认。
 
 ## 6. 剩余任务（下一批）
 
