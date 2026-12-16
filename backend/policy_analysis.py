@@ -7,7 +7,13 @@ from typing import Mapping
 from reference.model import GROUPS
 
 from .grouping import GroupingConfig, build_group_history
-from .simulation import Accounts, AnnualResult, HouseholdAgent, Scenario
+from .simulation import (
+    Accounts,
+    AnnualResult,
+    HouseholdAgent,
+    Scenario,
+    tax_thresholds_for,
+)
 from .statistics import AnnualStatistics, Metric, aggregate_snapshot
 
 
@@ -230,9 +236,11 @@ def _field_unchanged(before: AnnualResult, after: AnnualResult, field: str) -> b
 
 
 def _income_enters_changed_rate_band(result: AnnualResult, baseline: Scenario, policy: Scenario) -> bool:
-    if baseline.rules.thresholds != policy.rules.thresholds:
+    baseline_thresholds = tax_thresholds_for(baseline, result.year)
+    policy_thresholds = tax_thresholds_for(policy, result.year)
+    if tuple(baseline_thresholds) != tuple(policy_thresholds):
         return True
-    thresholds = baseline.rules.thresholds
+    thresholds = baseline_thresholds
     changed = {
         index for index, (before, after) in enumerate(zip(baseline.rates, policy.rates))
         if before != after

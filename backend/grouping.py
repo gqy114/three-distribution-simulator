@@ -12,6 +12,11 @@ from typing import Mapping
 from reference.model import GROUPS
 
 from .simulation import AnnualResult, HouseholdAgent
+from .thresholds import (
+    normalise_income_schedule,
+    require_income_years,
+    validate_income_thresholds,
+)
 
 
 # 已实现、真正参与计算的收入口径。新增口径必须先有收入定义，再接计算。
@@ -34,6 +39,9 @@ class GroupingConfig:
     target_shares: tuple[float, ...] | None = None
     quantile_weight: str | None = None
     tie_method: str | None = None
+    # 可选动态收入阶层阈值：{快照年份: 4 个阈值} 或 ((年份, 阈值), ...)，仅 fixed_threshold
+    # 使用，与 thresholds 二选一；缺年/非递增拒绝，不静默延用。
+    threshold_schedule: Mapping | tuple | None = None
 
     def check(self) -> None:
         if self.mode not in ("fixed_initial", "fixed_threshold", "weighted_quantile"):
@@ -51,10 +59,19 @@ class GroupingConfig:
         if self.update_timing not in ("each_snapshot", "initial_only"):
             raise ValueError("update_timing must be each_snapshot or initial_only")
         if self.mode == "fixed_threshold":
-            _validate_thresholds(self.thresholds)
+            if self.thresholds is None and self.threshold_schedule is None:
+                raise ValueError("fixed_threshold requires four explicit income thresholds")
+            if self.thresholds is not None and self.threshold_schedule is not None:
+                raise ValueError(
+                    "fixed_threshold requires either thresholds or threshold_schedule")
+            if self.thresholds is not None:
+                _validate_thresholds(self.thresholds)
+            else:
+                normalise_income_schedule(
+                    self.threshold_schedule, validate_income_thresholds)
             if self.tie_method not in ("lower", "upper"):
                 raise ValueError("fixed_threshold requires tie_method lower or upper")
-        elif self.thresholds is not None:
+        elif self.thresholds is not None or self.threshold_schedule is not None:
             raise ValueError("thresholds are only valid for fixed_threshold")
         if self.mode == "weighted_quantile":
             _validate_shares(self.target_shares)
@@ -64,6 +81,21 @@ class GroupingConfig:
                 raise ValueError("weighted_quantile requires tie_method lower or upper")
         elif any(value is not None for value in (self.target_shares, self.quantile_weight)):
             raise ValueError("quantile settings are only valid for weighted_quantile")
+
+
+def _thresholds_for(config, year: int | None) -> tuple[float, ...] | None:
+    """返回某快照年份实际使用的收入阶层阈值：固定配置或动态序列。"""
+    if config.mode != "fixed_threshold":
+        return None
+    if config.threshold_schedule is None:
+        return _validate_thresholds(config.thresholds)
+    if type(year) is not int or year < 0:
+        raise ValueError("threshold_schedule requires a non-negative integer snapshot year")
+    schedule = normalise_income_schedule(
+        config.threshold_schedule, validate_income_thresholds)
+    if year not in schedule:
+        raise ValueError("missing income thresholds for year " + str(year))
+    return schedule[year]
 
 
 def _validate_thresholds(thresholds: tuple[float, ...] | None) -> tuple[float, ...]:
@@ -122,6 +154,8 @@ def assign_groups(
     households: tuple[HouseholdAgent, ...] | list[HouseholdAgent],
     incomes: Mapping[str, float] | None,
     config: GroupingConfig,
+    *,
+    year: int | None = None,
 ) -> tuple[
     dict[str, str],
     tuple[float, ...] | None,
@@ -142,7 +176,7 @@ def assign_groups(
     if any(not isfinite(value) for value in incomes.values()):
         raise ValueError("grouping incomes must be finite")
     if config.mode == "fixed_threshold":
-        thresholds = _validate_thresholds(config.thresholds)
+        thresholds = _thresholds_for(config, year)
         assignments = {}
         for household in members:
             value = incomes[household.id]
@@ -225,16 +259,20 @@ def build_group_history(
     initial_incomes: Mapping[str, float] | None = None,
 ) -> tuple[GroupSnapshot, ...]:
     config.check()
+    if config.threshold_schedule is not None:
+        schedule = normalise_income_schedule(
+            config.threshold_schedule, validate_income_thresholds)
+        require_income_years(schedule, len(results))
     initial_ids = {household.id for household in initial_households}
     if not initial_households or len(initial_ids) != len(initial_households):
         raise ValueError("provide a nonempty sample with unique household ids")
     first, first_targets, first_actual, first_deviations = assign_groups(
-        initial_households, initial_incomes, config
+        initial_households, initial_incomes, config, year=0
     )
     initial_groups = {household.id: household.group for household in initial_households}
     history = [_snapshot(
         0, initial_groups, first, initial_households, first_targets, first_actual,
-        first_deviations, config,
+        first_deviations, config, thresholds=_thresholds_for(config, 0),
     )]
     previous = first
     for expected_year, result in enumerate(results, start=1):
@@ -252,23 +290,27 @@ def build_group_history(
             )
         else:
             incomes = {row.household.id: row.income for row in result.households}
-            current, targets, actual, deviations = assign_groups(households, incomes, config)
+            current, targets, actual, deviations = assign_groups(
+                households, incomes, config, year=expected_year)
         history.append(_snapshot(
             expected_year, initial_groups, current, households, targets, actual,
-            deviations, config,
+            deviations, config, thresholds=_thresholds_for(config, expected_year),
         ))
         previous = current
     return tuple(history)
 
 
-def _snapshot(year, initial_groups, assignments, households, targets, actual, deviations, config):
+def _snapshot(year, initial_groups, assignments, households, targets, actual, deviations, config,
+              thresholds=None):
     rows = tuple(
         HouseholdGrouping(household.id, initial_groups[household.id], assignments[household.id])
         for household in households
     )
     return GroupSnapshot(
         year, rows, targets, actual, deviations, config.mode, config.income_measure,
-        config.update_timing, config.thresholds, config.quantile_weight, config.tie_method,
+        config.update_timing,
+        config.thresholds if thresholds is None else thresholds,
+        config.quantile_weight, config.tie_method,
     )
 
 

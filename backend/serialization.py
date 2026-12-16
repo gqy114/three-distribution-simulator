@@ -13,7 +13,7 @@ from .policy_analysis import (
     PolicyAnalysis,
     analyze_policy,
 )
-from .simulation import Accounts, HouseholdAgent, Scenario, compare
+from .simulation import Accounts, HouseholdAgent, Scenario, compare, tax_thresholds_for
 from .statistics import AnnualStatistics, GroupStatistics, Metric
 
 
@@ -112,7 +112,14 @@ def _grouping_payload(snapshot) -> dict[str, Any]:
     }
 
 
-def _snapshot_payload(statistics: AnnualStatistics, grouping_snapshot) -> dict[str, Any]:
+def _tax_thresholds_payload(scenario, year: int) -> list[float] | None:
+    if year < 1 or year > scenario.years:
+        return None
+    return [float(value) for value in tax_thresholds_for(scenario, year)]
+
+
+def _snapshot_payload(statistics: AnnualStatistics, grouping_snapshot,
+                      tax_thresholds: list[float] | None = None) -> dict[str, Any]:
     groups = [
         _group_payload(group, wealth_shares_visualizable=statistics.wealth_shares_visualizable)
         for group in statistics.groups
@@ -123,6 +130,7 @@ def _snapshot_payload(statistics: AnnualStatistics, grouping_snapshot) -> dict[s
         "totalAssetsBasis": "gross_assets",
         "totalNetWealthWan": _optional(statistics.net_wealth_total, 10000),
         "wealthBasis": "net_wealth",
+        "taxThresholds": tax_thresholds,
         "totalHouseholds": _optional(statistics.weighted_households),
         "sampleHouseholds": statistics.sample_households,
         "totalPopulation": _optional(statistics.population),
@@ -295,11 +303,15 @@ def build_comparison_payload(
         initial_households, intervention_results, grouping, initial_incomes=initial_incomes
     )
     baseline_timeline = [
-        _snapshot_payload(stat, group)
+        _snapshot_payload(
+            stat, group, _tax_thresholds_payload(baseline, stat.year))
         for stat, group in zip(analysis.baseline_statistics, baseline_groups)
     ]
     intervention_timeline = [
-        _snapshot_payload(stat, group)
+        _snapshot_payload(
+            stat, group,
+            _tax_thresholds_payload(
+                baseline if stat.year <= intervention_year else policy, stat.year))
         for stat, group in zip(analysis.intervention_statistics, intervention_groups)
     ]
     if baseline.years == 50 and (
