@@ -174,7 +174,7 @@ button:disabled, input:disabled { opacity: .55; cursor: default; }
 .cake-world > .world-tag { position: absolute; z-index: 2; top: 0; left: 50%; transform: translateX(-50%); padding: .02rem .4rem; background: color-mix(in srgb, var(--surface) 84%, transparent); }
 .cake-world .cake { height: 100%; min-height: 0; }
 .cake-world[data-world="free"] { border-left: 1px dashed var(--line); padding-left: .5rem; }
-.cake-effects { display: grid; grid-template-rows: auto repeat(5, minmax(36px, 1fr)); gap: .06rem; align-content: stretch; min-width: 0; min-height: 0; padding-inline: .3rem; border-inline: 1px solid var(--line); overflow: hidden; }
+.cake-effects { display: grid; grid-template-rows: auto repeat(5, minmax(0, 1fr)); gap: .06rem; align-content: stretch; min-width: 0; min-height: 0; padding-inline: .3rem; border-inline: 1px solid var(--line); overflow: hidden; }
 .cake-effects h3 { font-size: var(--fs-aux); color: var(--subtle); text-align: center; font-weight: 650; white-space: nowrap; }
 .cake-effects button { display: flex; gap: .3rem; align-items: center; appearance: none; border: 1px solid transparent; background: transparent; color: var(--text); padding: 0 .15rem; font-size: var(--fs-aux); min-height: 0; overflow: hidden; }
 .cake-effects .avatar { width: 36px; height: 36px; flex: none; }

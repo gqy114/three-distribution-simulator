@@ -188,6 +188,7 @@ export function TrendChart({ worlds, layout, year, position, mode, theme, animat
     },
     yAxis: {
       type: "value" as const, min, max, interval: (max - min) / 4, name,
+      nameLocation: "middle" as const, nameGap: 40, nameRotate: 90,
       nameTextStyle: { color: colors.text, fontSize: Math.round(18 * fontScale) },
       axisLabel: { color: colors.text, fontSize: Math.round(16 * fontScale), formatter: percentAxis ? "{value}%" : "{value}" },
       axisLine: { show: false }, splitLine: { lineStyle: { color: colors.grid } },
