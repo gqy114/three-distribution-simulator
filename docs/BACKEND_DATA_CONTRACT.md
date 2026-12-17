@@ -183,3 +183,15 @@ CSV 使用以下唯一表头；JSON 使用顶层对象数组。两种格式均�
    户数 `households` 与 `householdShare` 只能作为辅助信息并列展示。
 4. 年份语义：快照 `year = 0..years`；政策干预首个可能影响的快照为 `intervention_year + 1`，
    前后端只换算一次。
+
+## 12. 第三阶段补充（2026-12-16）
+
+- 快照新增 `taxThresholds`：该年末快照实际使用的四个所得税档门槛（元，`[b1,b2,b3,b4]`）；
+  第 0 年初始状态不涉税，为 `null`；政策生效前的年份按基准情景阈值记录，以后按当年实际
+  生效情景（基准或政策）记录。动态税档由 `Scenario.tax_threshold_schedule` 提供，
+  固定配置时每年等于 `rules.thresholds`。
+- 分组快照 `grouping.thresholds` 记录该年实际使用的收入阶层阈值；动态序列由
+  `GroupingConfig.threshold_schedule` 提供，`grouping.mode` 等字段不变。
+- 第三阶段新增的统计与实验接口（不平等指标、交互效应、批量实验、保存/导出、时点对比）
+  不改变本契约的字段语义，详见 [政策实验指南](POLICY_EXPERIMENTS.md) 与
+  [第三阶段报告](BACKEND_PHASE3_REPORT.md)。

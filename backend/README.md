@@ -121,3 +121,25 @@ payload_json = serialize_comparison(
   前端不得把户数当人口数，也不得把不可用填成 0。
 - **构建产物**：`demo/index.html` 与 `frontend/dist/` 是生成物，已移出版本库跟踪，
   本地文件与构建脚本保留。
+
+## 第三阶段扩展（2026-12-16）
+
+- **消费**：`backend/consumption.py` 的 `ConsumptionPolicy` 支持 `uniform_fraction` 与
+  `group_fraction`；`Rules.spending_fraction` 同时接受浮点比例（旧行为逐字段不变）与策略对象。
+  候选机制（基础消费+MPC、动用储蓄、最低流动资产）只报错不启用；按家庭初始分组消费。
+- **动态阈值**：`backend/thresholds.py` 校验逐年序列；`Scenario.tax_threshold_schedule`
+  键为快照年 `1..years`，`GroupingConfig.threshold_schedule` 键为 `0..years`；固定与等值序列
+  结果一致；快照 `taxThresholds` 与分组 `thresholds` 记录实际值。
+- **不平等指标**：`backend/inequality.py`（加权基尼 O(n log n)、五组收入/财富占比、中等收入组
+  家庭与人口占比、高低收入比、组有效税率、组实际捐赠成本；含负财富/零分母不可用状态）。
+- **交互效应**：`backend/interaction_analysis.py`（S0/S2/S3/S23 与 `E23−E2−E3` 交互项；参数
+  白名单；样本/期限/生效前一致性校验）。
+- **批量实验**：`backend/experiments.py`（`ExperimentSpec`、`run_experiments`，原子拒绝、
+  可复现、记录变更参数、终期与年度聚合指标）。
+- **保存/复现**：`backend/experiment_store.py`（标准 JSON `schemaVersion 1.0`、`DonationPolicy`
+  白名单策略、任意回调抛 `UnreproducibleExperimentError`、样本 SHA-256 摘要校验、无 eval/exec）。
+- **时点对比**：`backend/timing_analysis.py`（终期与等持续年数指标，超出观测期不外推）。
+- **导出**：`backend/exporters.py`（六文件捆绑导出；CSV 为 utf-8-sig 长表，带 unit/available/reason）。
+- 完整说明与调用示例见 [政策实验指南](../docs/POLICY_EXPERIMENTS.md)、
+  [第三阶段报告](../docs/BACKEND_PHASE3_REPORT.md) 与 [模型假设清单](../docs/MODEL_ASSUMPTIONS.md)。
+- 性能基线：`python -B scripts/benchmark_phase3.py 3000 50`（虚拟测试数据，结果见报告）。

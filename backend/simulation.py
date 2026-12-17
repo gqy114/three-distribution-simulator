@@ -5,11 +5,13 @@
 只是敏感性情景（关掉二次与三次分配），不是基准情景。金额单位元，权重为代表户数。
 """
 from dataclasses import dataclass, replace
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from math import fsum, isclose, isfinite
 
 from reference import model as reference
+from .consumption import ConsumptionPolicy, consumption_fraction, normalise_spending_fraction
 from .formulas import five_bracket_tax, initial_debt
+from .thresholds import normalise_tax_schedule, validate_tax_thresholds
 
 
 # 年份语义（须与前端 frontend/src/domain/timeline.ts 保持一致）：
@@ -73,7 +75,7 @@ class Rules:
     medical_scope: str | None = None
     medical_surplus: str | None = None
     charity: str | None = None
-    spending_fraction: float | None = None
+    spending_fraction: float | ConsumptionPolicy | None = None
     donation_funding: str | None = None
 
     def check(self):
@@ -98,7 +100,8 @@ class Rules:
         for name, allowed in choices.items():
             if getattr(self, name) not in allowed:
                 raise ValueError(f"unsupported rule: {name}")
-        if not 0 <= self.spending_fraction <= 1 or not 0 <= self.debt_half_width < 0.30:
+        normalise_spending_fraction(self.spending_fraction)
+        if not 0 <= self.debt_half_width < 0.30:
             raise ValueError("invalid spending fraction or debt band")
         if self.medical_standard is not None and (
                 not isfinite(self.medical_standard) or self.medical_standard < 0):
@@ -115,6 +118,9 @@ class Scenario:
     intensity: float
     # donation_amount(期初家庭, t) 返回本户基准金额（元），t 从 0 起，对应 year=t+1
     donation_amount: Callable[[HouseholdAgent, int], float]
+    # 可选动态税档门槛：{年末快照年份: 4 个阈值} 或 ((年份, 阈值), ...)，必须覆盖 1..years。
+    # 未提供时沿用 rules.thresholds；固定门槛与等值序列必须得到相同结果。
+    tax_threshold_schedule: Mapping | tuple | None = None
 
 
 @dataclass(frozen=True)
@@ -141,17 +147,44 @@ class AnnualResult:
         return fsum(r.household.weight * r.household.people for r in self.households)
 
 
+def _resolve_tax_schedule(scenario):
+    schedule = scenario.tax_threshold_schedule
+    if schedule is None:
+        return None
+    return normalise_tax_schedule(schedule, scenario.years, validate_tax_thresholds)
+
+
+def tax_thresholds_for(scenario, year: int) -> tuple:
+    """返回年末快照年份 ``year`` 实际使用的税档门槛（固定配置或动态序列）。"""
+    schedule = getattr(scenario, "tax_threshold_schedule", None)
+    if schedule is None:
+        return scenario.rules.thresholds
+    if type(year) is not int or not 1 <= year <= scenario.years:
+        raise ValueError("tax thresholds requested for invalid year")
+    resolved = _resolve_tax_schedule(scenario)
+    if year not in resolved:
+        raise ValueError("missing tax thresholds for year " + str(year))
+    return resolved[year]
+
+
 def _validate(scenario):
     rules = scenario.rules
     rules.check()
+    if type(scenario.years) is not int or not 0 <= scenario.years <= 50:
+        raise ValueError("years must be an integer from 0 to 50")
     if rules.tax_schedule == "no_redistribution":
         if tuple(scenario.rates) != (0,) * 5 or scenario.intensity != 0:
             raise ValueError(
                 "no-redistribution path requires zero rates and intensity")
     else:
         five_bracket_tax(0, rules.thresholds, scenario.rates)
-    if type(scenario.years) is not int or not 0 <= scenario.years <= 50:
-        raise ValueError("years must be an integer from 0 to 50")
+    if scenario.tax_threshold_schedule is not None:
+        if rules.tax_schedule != "five_bracket":
+            raise ValueError(
+                "tax_threshold_schedule is only valid with five_bracket tax schedule")
+        resolved = _resolve_tax_schedule(scenario)
+        for year in range(1, scenario.years + 1):
+            five_bracket_tax(0, resolved[year], scenario.rates)
     if not isfinite(scenario.intensity) or scenario.intensity < 0 or not callable(scenario.donation_amount):
         raise ValueError("invalid donation configuration")
 
@@ -160,13 +193,17 @@ def simulate(households, accounts, scenario):
     return _policy_path(tuple(households), accounts, scenario, scenario, 0)
 
 
-def _audit_flows(rows, opening, closing, scenario):
-    """从账户净变动和受益户实收反推两种入账，另按扣除差额复核逐户税款。"""
+def _audit_flows(rows, opening, closing, scenario, thresholds=None):
+    """从账户净变动和受益户实收反推两种入账，另按扣除差额复核逐户税款。
+
+    ``thresholds`` 为该年末快照年份实际使用的税档门槛；未传时沿用 ``rules.thresholds``。
+    """
     rules = scenario.rules
+    effective_thresholds = rules.thresholds if thresholds is None else thresholds
     for row in rows:
         expected = 0.0
         if rules.tax_schedule == "five_bracket":
-            args = (scenario.rates, rules.thresholds)
+            args = (scenario.rates, effective_thresholds)
             expected = (reference.tax(row.income, *args)
                         - reference.tax_saving(row.income, row.donation, *args))
         if not isclose(row.tax, expected, rel_tol=1e-12, abs_tol=1e-8):
@@ -192,10 +229,16 @@ def _policy_path(current, accounts, baseline, policy, intervention_year):
         raise ValueError("provide nonempty sample with unique household ids")
     debts = {h.id: initial_debt(h.group, h.fixed_assets, epsilon=h.epsilon,
                                 half_width=rules.debt_half_width) for h in current}
+    baseline_schedule = _resolve_tax_schedule(baseline)
+    policy_schedule = _resolve_tax_schedule(policy)
     results = []
     for t in range(baseline.years):
-        scenario = baseline if t < intervention_year else policy
+        year = t + 1
+        uses_policy = t >= intervention_year
+        scenario = policy if uses_policy else baseline
         rules = scenario.rules
+        schedule = policy_schedule if uses_policy else baseline_schedule
+        thresholds = rules.thresholds if schedule is None else schedule[year]
         active = rules.tax_schedule == "five_bracket"
         flows = []
         for h in current:
@@ -207,12 +250,12 @@ def _policy_path(current, accounts, baseline, policy, intervention_year):
                 continue
             gift = 0.0
             if h.group == "high":
-                before = five_bracket_tax(income, rules.thresholds, scenario.rates)
+                before = five_bracket_tax(income, thresholds, scenario.rates)
                 amount = scenario.donation_amount(h, t)
                 if not isfinite(amount) or amount < 0:
                     raise ValueError("invalid base donation")
                 gift = min(scenario.intensity * amount, h.savings + income - before)
-            paid = five_bracket_tax(max(0, income - gift), rules.thresholds, scenario.rates)
+            paid = five_bracket_tax(max(0, income - gift), thresholds, scenario.rates)
             flows.append((h, income, paid, gift))
         revenue = fsum(h.weight * tax for h, _, tax, _ in flows)
         pool = accounts.charity + fsum(h.weight * d for h, _, _, d in flows)
@@ -233,14 +276,14 @@ def _policy_path(current, accounts, baseline, policy, intervention_year):
             medical = medical_total / recipients if h.group == "low" else 0
             charity = charity_total / recipients if h.group == "low" else 0
             resources = income - paid - gift + medical + charity
-            consumption = rules.spending_fraction * max(0, resources)
+            consumption = consumption_fraction(rules, h.group) * max(0, resources)
             liquid = fsum((h.savings, resources, -consumption))
             if -1e-9 < liquid < 0:
                 liquid = 0.0
             end = replace(h, savings=liquid)
             wealth = end.savings + end.fixed_assets - debts[h.id]
             rows.append(HouseholdYear(end, wealth, income, paid, gift, medical, charity, consumption))
-        _audit_flows(rows, accounts, closing, scenario)
+        _audit_flows(rows, accounts, closing, scenario, thresholds)
         change = fsum(h.weight * (row.household.savings - h.savings)
                       for h, row in zip(current, rows)) + closing.total - accounts.total
         expected = fsum(row.household.weight * (row.income - row.consumption) for row in rows)
@@ -251,8 +294,12 @@ def _policy_path(current, accounts, baseline, policy, intervention_year):
     return tuple(results)
 
 
-def compare(households, accounts, baseline, policy, *, intervention_year):
-    """零起始政策生效年。政策分支使用相同初值，生效前使用基准配置。"""
+def validate_scenario(scenario):
+    """校验情景配置（规则、年份、税档与税率等）；非法配置直接抛 ValueError。"""
+    _validate(scenario)
+
+
+def _check_shared_inputs(households, accounts, baseline, policy, intervention_year):
     baseline.rules.check()
     if baseline.rules.tax_schedule != "five_bracket":
         raise ValueError("baseline requires five_bracket")
@@ -265,6 +312,20 @@ def compare(households, accounts, baseline, policy, *, intervention_year):
         raise ValueError("intervention_year must be an integer")
     if baseline.rules.debt_half_width != policy.rules.debt_half_width:
         raise ValueError("initial debt configuration must match")
+    return sample
+
+
+def policy_path(households, accounts, baseline, policy, *, intervention_year):
+    """只运行政策干预情景的年度结果路径（生效前按基准规则逐项重放）。"""
+    sample = _check_shared_inputs(
+        households, accounts, baseline, policy, intervention_year)
+    return _policy_path(sample, accounts, baseline, policy, intervention_year)
+
+
+def compare(households, accounts, baseline, policy, *, intervention_year):
+    """零起始政策生效年。政策分支使用相同初值，生效前使用基准配置。"""
+    sample = _check_shared_inputs(
+        households, accounts, baseline, policy, intervention_year)
     base = simulate(sample, accounts, baseline)
     # 从相同初值重放，按年度切换政策，始终保留绝对年份。
     alternative = _policy_path(sample, accounts, baseline, policy, intervention_year)
