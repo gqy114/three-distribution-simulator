@@ -1,0 +1,145 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { DataSourceBadge } from "../DataSourceBadge";
+import { ExperimentObservation } from "../ExperimentObservation";
+import { PolicyComparison } from "../PolicyComparison";
+import { Settings } from "../Settings";
+import { CLASSROOM_DEFAULTS, availableClassQuestions, demoWorldFrames } from "../data";
+import type { WorldFrames } from "../data";
+import { FRONTEND_FALLBACK_PARAMETER_CAPABILITIES } from "./parameterCapabilities";
+import { DEFAULT_TAX_BRACKETS } from "./taxBrackets";
+import {
+  DATA_CAPABILITY_CONFIG,
+  detectWorldCapabilities,
+  isTotalAssetsDifferenceSignificant,
+  quantizeDifference,
+} from "./dataCapabilities";
+
+function sameWorldsWithPolicyTotal(delta: number, fromYear = 0): WorldFrames {
+  const baseline = demoWorldFrames(CLASSROOM_DEFAULTS).baseline;
+  const intervention = baseline.map((frame, year) => year >= fromYear
+    ? { ...frame, totalAssets: frame.totalAssets + delta }
+    : frame);
+  return { baseline, intervention };
+}
+
+function tableRow(markup: string, label: string) {
+  const rows = markup.match(/<tr class="pe-row"[\s\S]*?<\/tr>/g) ?? [];
+  return rows.find(row => row.includes("<th scope=\"row\">" + label + "</th>")) ?? "";
+}
+
+describe("数据能力与显示精度", () => {
+  it("总资产只有浮点噪声时判为不变，显著差异时判为变化", () => {
+    const unchanged = detectWorldCapabilities(sameWorldsWithPolicyTotal(1e-11, 16));
+    expect(unchanged.totalAssetsVaries).toBe(false);
+    expect(unchanged.maxTotalAssetsDifference).toBeGreaterThan(0);
+    expect(unchanged.maxTotalAssetsDifference).toBeLessThan(1e-9);
+
+    const changed = detectWorldCapabilities(sameWorldsWithPolicyTotal(5000, 16));
+    expect(changed.totalAssetsVaries).toBe(true);
+  });
+
+  it("相对阈值严格在边界上生效", () => {
+    const config = { ...DATA_CAPABILITY_CONFIG, totalAssetsRelativeTolerance: 0.01 };
+    expect(isTotalAssetsDifferenceSignificant(9.99, 1000, config)).toBe(false);
+    expect(isTotalAssetsDifferenceSignificant(10, 1000, config)).toBe(true);
+  });
+
+  it("占比和金额都按半个最小显示单位判断无差异", () => {
+    expect(quantizeDifference(10.049, 10, 0.1)).toMatchObject({ direction: 0, magnitude: 0 });
+    expect(quantizeDifference(10.05, 10, 0.1)).toMatchObject({ direction: 1, magnitude: 0.1 });
+    expect(quantizeDifference(10, 10.05, 0.1)).toMatchObject({ direction: -1, magnitude: 0.1 });
+    expect(quantizeDifference(1000.49, 1000, 1)).toMatchObject({ direction: 0, magnitude: 0 });
+    expect(quantizeDifference(1000.5, 1000, 1)).toMatchObject({ direction: 1, magnitude: 1 });
+  });
+});
+
+describe("总量不变时的界面降级", () => {
+  const worlds = sameWorldsWithPolicyTotal(1e-11, 16);
+  const capabilities = detectWorldCapabilities(worlds);
+
+  it("课堂问题隐藏总量问题", () => {
+    expect(availableClassQuestions(capabilities.totalAssetsVaries).map(item => item.id))
+      .toEqual(["lowWealth", "incomeStructure"]);
+  });
+
+  it("政策效果表显示无差异，不渲染浮点涨跌", () => {
+    const props = {
+      frames: worlds,
+      year: 20,
+      intervention: 15,
+      basis: "baseline" as const,
+      onBasis: vi.fn(),
+      onYear: vi.fn(),
+      reducedMotion: true,
+      active: null,
+      adjustment: null,
+      capabilities,
+    };
+    const markup = renderToStaticMarkup(<PolicyComparison {...props} />);
+    expect(tableRow(markup, "家庭总资产")).toContain("无差异");
+    expect(tableRow(markup, "家庭总资产")).not.toContain("▲");
+    expect(tableRow(markup, "家庭总资产")).not.toContain("▼");
+    expect(tableRow(markup, "家庭总资产")).not.toContain("0.00");
+    expect(markup).not.toContain("▲");
+    expect(markup).not.toContain("▼");
+  });
+
+  it("实验观察不生成总资产变化句子并保留限制说明", () => {
+    const markup = renderToStaticMarkup(
+      <ExperimentObservation frames={worlds} year={20} intervention={15} adjustment={null} capabilities={capabilities} />,
+    );
+    expect(markup).not.toContain("家庭总资产");
+    expect(markup).toContain("这是教学模拟结果，取决于所选参数和模型假设。");
+  });
+});
+
+describe("存在显著总量差异时的恢复", () => {
+  const worlds = sameWorldsWithPolicyTotal(5000, 16);
+  const capabilities = detectWorldCapabilities(worlds);
+
+  it("总量问题自动出现", () => {
+    expect(availableClassQuestions(capabilities.totalAssetsVaries).map(item => item.id)).toContain("totalAssets");
+  });
+
+  it("对比表显示金额涨跌和单位，观察文案包含总资产句子", () => {
+    const table = renderToStaticMarkup(
+      <PolicyComparison frames={worlds} year={20} intervention={15} basis="baseline"
+        onBasis={vi.fn()} onYear={vi.fn()} reducedMotion active={null} adjustment={null}
+        capabilities={capabilities} />,
+    );
+    const totalRow = tableRow(table, "家庭总资产");
+    expect(totalRow).toContain("▲");
+    expect(totalRow).toContain("5,000 万元");
+    expect(totalRow).not.toContain("无差异");
+
+    const observation = renderToStaticMarkup(
+      <ExperimentObservation frames={worlds} year={20} intervention={15} adjustment={null} capabilities={capabilities} />,
+    );
+    expect(observation).toContain("家庭总资产");
+    expect(observation).toContain("高出 5,000 万元");
+    expect(observation).toContain("这是教学模拟结果，取决于所选参数和模型假设。");
+  });
+});
+
+describe("数据来源与说明", () => {
+  it("来源标识随数据源切换", () => {
+    expect(renderToStaticMarkup(<DataSourceBadge source="demo" />)).toContain("演示数据");
+    expect(renderToStaticMarkup(<DataSourceBadge source="backend" />)).toContain("后端模型");
+  });
+
+  it("专业设置的数据来源小节解释总量口径", () => {
+    const worlds = sameWorldsWithPolicyTotal(1e-11, 16);
+    const markup = renderToStaticMarkup(
+      <Settings classroom={CLASSROOM_DEFAULTS} taxBrackets={DEFAULT_TAX_BRACKETS}
+        onClassroom={vi.fn()} onTaxBrackets={vi.fn()} onRestore={vi.fn()} onClose={vi.fn()}
+        effectiveModified={0} unwiredModified={0} resetCount={0} initialGroup="" preview="第 20 年"
+        source="demo" capabilities={detectWorldCapabilities(worlds)}
+        parameterCapabilities={FRONTEND_FALLBACK_PARAMETER_CAPABILITIES}
+        worlds={worlds} year={20} selectedGroup={0} changedNodes={[]} />,
+    );
+    expect(markup).toContain("数据来源");
+    expect(markup).toContain("演示数据");
+    expect(markup).toContain("当前演示数据中，政策只改变财富在各收入群体之间的分配比例，不改变家庭总资产。总资产随政策变化的问题，将在接入完整模型后开放。");
+  });
+});

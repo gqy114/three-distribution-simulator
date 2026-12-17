@@ -1,0 +1,438 @@
+import { firstAffectedYear, isAffected, observationYear, policyTimingHint, snapshotProgress } from "./domain/timeline";
+import { DATA_CAPABILITY_CONFIG, quantizeDifference } from "./domain/dataCapabilities";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { PointerEvent } from "react";
+import type { LineSeriesOption } from "echarts/charts";
+import type { GridComponentOption } from "echarts/components";
+import type { ComposeOption } from "echarts/core";
+import { init } from "./echarts";
+import { GROUPS, LAST_YEAR, money, percent } from "./data";
+import type { ChartMode, CompareView, Theme, WorldFrames, YearFrame } from "./data";
+import { groupColor, groupStyle, palette } from "./visuals";
+import type { GroupInteraction } from "./visuals";
+
+type Options = ComposeOption<LineSeriesOption | GridComponentOption>;
+const BASE_GRID = { left: 52, right: 25, top: 26, bottom: 22 };
+
+function differenceStep(moneyMode: boolean) {
+  return moneyMode ? DATA_CAPABILITY_CONFIG.totalAssetsDisplayStep : DATA_CAPABILITY_CONFIG.shareDisplayStep;
+}
+
+function deltaLabel(delta: number, moneyMode: boolean, arrows = false) {
+  const difference = quantizeDifference(delta, 0, differenceStep(moneyMode));
+  if (difference.direction === 0) return "无差异";
+  const magnitude = moneyMode
+    ? money.format(difference.magnitude) + " 万元"
+    : difference.magnitude.toFixed(1) + " 个百分点";
+  return (arrows ? difference.direction > 0 ? "▲ " : "▼ " : difference.direction > 0 ? "+" : "−") + magnitude;
+}
+
+function differenceDirection(delta: number, moneyMode: boolean) {
+  return quantizeDifference(delta, 0, differenceStep(moneyMode)).direction;
+}
+
+interface TrendProps {
+  worlds: WorldFrames;
+  layout: CompareView;
+  year: number;
+  position: number;
+  mode: ChartMode;
+  theme: Theme;
+  animateIntro: boolean;
+  reducedMotion: boolean;
+  fontScale: number;
+  intervention: number | null;
+  policyPath: string | null;
+  pulse: boolean;
+  interaction: GroupInteraction;
+  onMode: (mode: ChartMode) => void;
+  onYear: (year: number) => void;
+}
+
+export function TrendChart({ worlds, layout, year, position, mode, theme, animateIntro, reducedMotion, fontScale, intervention, policyPath, pulse, interaction, onMode, onYear }: TrendProps) {
+  const { active, pinned, onHover, onPin } = interaction;
+  const frames = worlds.intervention;
+  const baselineFrames = worlds.baseline;
+  const moneyMode = mode === "amount";
+  const colors = palette[theme];
+  // 差值视图按选中群体展示，默认低收入组。
+  const focus = active ?? 0;
+  const grid = {
+    left: Math.round(BASE_GRID.left * fontScale), right: Math.round(BASE_GRID.right * fontScale),
+    top: Math.round(BASE_GRID.top * fontScale), bottom: Math.round(BASE_GRID.bottom * fontScale),
+  };
+  const plotInset = `${grid.top}px ${grid.right}px ${grid.bottom}px ${grid.left}px`;
+  const [point, setPoint] = useState<{ x: number; y: number; year: number } | null>(null);
+  const card = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (!point || !card.current) return;
+    const place = () => {
+      if (!card.current) return;
+      const { width, height } = card.current.getBoundingClientRect();
+      const clamp = (value: number, limit: number) => Math.max(8, Math.min(value, limit - 8));
+      const roomRight = window.innerWidth - point.x >= width + 22;
+      const roomLeft = point.x >= width + 22;
+      const left = roomRight ? point.x + 14 : roomLeft ? point.x - width - 14 : point.x - width / 2;
+      const top = roomRight || roomLeft ? point.y - height / 2
+        : point.y >= height + 22 ? point.y - height - 14 : point.y + 14;
+      card.current.style.left = clamp(left, window.innerWidth - width) + "px";
+      card.current.style.top = clamp(top, window.innerHeight - height) + "px";
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(card.current);
+    window.addEventListener("resize", place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", place);
+    };
+  }, [point]);
+
+  const groupMeasure = useCallback((frame: YearFrame, index: number) =>
+    moneyMode ? frame.groups[index].assets / 10000 : frame.groups[index].wealthShare * 100, [moneyMode]);
+  const effectMeasure = useCallback((index: number, group: number) =>
+    moneyMode ? frames[index].groups[group].assets - baselineFrames[index].groups[group].assets
+      : (frames[index].groups[group].wealthShare - baselineFrames[index].groups[group].wealthShare) * 100, [baselineFrames, frames, moneyMode]);
+
+  // 并列与叠加共用同一量程：两种情景取同一最大值，保证左右可比。
+  const stackMax = useMemo(() => {
+    if (!moneyMode) return 100;
+    const peak = Math.max(...frames.map(frame => frame.totalAssets), ...baselineFrames.map(frame => frame.totalAssets));
+    return Math.ceil(peak / 40000) * 4;
+  }, [baselineFrames, frames, moneyMode]);
+  const effectRange = useMemo(() => {
+    const values = frames.map((_, index) => effectMeasure(index, focus));
+    const bound = Math.max(moneyMode ? 100 : .2, ...values.map(Math.abs)) * 1.15;
+    const step = moneyMode ? Math.pow(10, Math.floor(Math.log10(bound))) / 2 : .5;
+    return Math.ceil(bound / step) * step;
+  }, [effectMeasure, focus, frames, moneyMode]);
+  const markerValue = useCallback((frame: YearFrame) => moneyMode ? frame.totalAssets / 10000 : 100, [moneyMode]);
+
+  const stackSeries = useCallback((world: YearFrame[], key: string, ghost: boolean): LineSeriesOption[] => {
+    const series: LineSeriesOption[] = GROUPS.map((group, index) => {
+      const color = groupColor(index, theme);
+      const dim = active !== null && index !== active;
+      const overlayFade = layout === "overlay" && index !== focus;
+      return {
+        id: key + group.code, name: group.label, type: "line", stack: key, zlevel: 1,
+        showSymbol: false, itemStyle: { color },
+        lineStyle: {
+          color, width: active === index ? 2.8 : index < 2 ? 1.9 : 1.3,
+          type: ghost ? "dashed" as const : "solid" as const,
+          opacity: overlayFade ? .2 : dim ? .56 : ghost ? .85 : 1,
+        },
+        areaStyle: ghost ? { color, opacity: overlayFade ? .04 : .1 } : {
+          color: { type: "linear", x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color }, { offset: 1, color: color + (index < 2 ? "bd" : "77") }] },
+          opacity: overlayFade ? .12 : dim ? .24 : active === index || index < 2 ? .92 : .59,
+        },
+        emphasis: { disabled: true },
+        data: world.map(frame => [frame.year, groupMeasure(frame, index)]),
+      };
+    });
+    series.push({
+      id: key + "total", name: "总量 · 五组合计", type: "line", showSymbol: false, zlevel: 1, z: 8,
+      data: world.map(frame => [frame.year, markerValue(frame)]),
+      lineStyle: {
+        color: ghost ? colors.ghost : colors.line, width: 2, type: ghost ? "dashed" as const : "solid" as const,
+        opacity: moneyMode ? 1 : 0, shadowBlur: theme === "console" && !ghost ? 8 : 0, shadowColor: colors.line,
+      },
+      markPoint: {
+        symbol: "circle", symbolSize: 8, silent: true, label: { show: false },
+        data: intervention === null || ghost ? [] : [{
+          name: "政策开始", coord: [intervention, markerValue(world[intervention])] as [number, number],
+          symbolSize: 12, itemStyle: { color: colors.marker, borderColor: colors.background, borderWidth: 2, shadowBlur: 14, shadowColor: colors.marker },
+        }],
+      },
+      markLine: {
+        symbol: "none", silent: true, animation: false,
+        data: intervention === null ? [] : [{ xAxis: intervention, lineStyle: { color: colors.marker, type: "solid" as const, width: 1.5 }, label: { show: false } }],
+      },
+    });
+    return series;
+  }, [active, colors, focus, groupMeasure, intervention, layout, markerValue, moneyMode, theme]);
+
+  // 叠加视图：基准情景画成虚线轮廓，选中群体两条线之间填充政策效果。
+  const overlaySeries = useMemo((): LineSeriesOption[] => {
+    const series = stackSeries(baselineFrames, "baseline", true);
+    const gap = frames.map((frame, index) => [frame.year, groupMeasure(frame, focus) - groupMeasure(baselineFrames[index], focus)] as [number, number]);
+    const positive = gap.map(([x, value]) => [x, Math.max(0, value)]);
+    const negative = gap.map(([x, value]) => [x, Math.min(0, value)]);
+    const base = baselineFrames.map(frame => [frame.year, groupMeasure(frame, focus)]);
+    const band = (id: string, data: number[][], color: string): LineSeriesOption[] => [
+      { id: id + "base", type: "line", stack: id, showSymbol: false, silent: true, zlevel: 1, z: 3, lineStyle: { opacity: 0 }, data: base, emphasis: { disabled: true } },
+      { id: id + "fill", type: "line", stack: id, showSymbol: false, silent: true, zlevel: 1, z: 3, lineStyle: { opacity: 0 }, areaStyle: { color, opacity: .3 }, data, emphasis: { disabled: true } },
+    ];
+    series.push(...band("gapPos", positive, colors.positive), ...band("gapNeg", negative, colors.negative));
+    return series;
+  }, [baselineFrames, colors, focus, frames, groupMeasure, stackSeries]);
+
+  // 叠加视图末端标注：所选群体在第 50 年的政策效果。
+  const overlayEndDelta = effectMeasure(LAST_YEAR, focus);
+  const overlayEndLevel = groupMeasure(frames[LAST_YEAR], focus) / stackMax;
+
+  const effectSeries = useMemo((): LineSeriesOption[] => {
+    const data = frames.map((_, index) => [index, effectMeasure(index, focus)]);
+    const color = groupColor(focus, theme);
+    return [
+      {
+        id: "effect", name: GROUPS[focus].label + " · 政策效果", type: "line", showSymbol: false, zlevel: 1,
+        lineStyle: { color, width: 2.6, shadowBlur: theme === "console" ? 6 : 0, shadowColor: color },
+        areaStyle: { color, opacity: .16 },
+        itemStyle: { color },
+        data,
+        markLine: {
+          symbol: "none", silent: true, animation: false,
+          data: [
+            { yAxis: 0, lineStyle: { color: colors.line, type: "solid" as const, width: 3 }, label: { show: false } },
+            ...(intervention === null ? [] : [{ xAxis: intervention, lineStyle: { color: colors.marker, type: "solid" as const, width: 1.5 }, label: { show: false } }]),
+          ],
+        },
+      },
+    ];
+  }, [colors, effectMeasure, focus, frames, intervention, theme]);
+
+  const axisOptions = useCallback((min: number, max: number, name: string, percentAxis: boolean) => ({
+    xAxis: {
+      type: "value" as const, min: 0, max: LAST_YEAR, interval: 10,
+      axisTick: { show: true, lineStyle: { color: colors.grid } }, axisLine: { lineStyle: { color: colors.grid } },
+      axisLabel: { color: colors.text, fontSize: Math.round(16 * fontScale) },
+      splitLine: { show: true, lineStyle: { color: colors.grid, opacity: .3 } },
+    },
+    yAxis: {
+      type: "value" as const, min, max, interval: (max - min) / 4, name,
+      nameTextStyle: { color: colors.text, fontSize: Math.round(18 * fontScale) },
+      axisLabel: { color: colors.text, fontSize: Math.round(16 * fontScale), formatter: percentAxis ? "{value}%" : "{value}" },
+      axisLine: { show: false }, splitLine: { lineStyle: { color: colors.grid } },
+    },
+  }), [colors, fontScale]);
+
+  const sideOptions = useCallback((world: YearFrame[], key: string, ghost: boolean): Options => ({
+    animation: false,
+    textStyle: { fontFamily: "IBM Plex Mono, Microsoft YaHei, PingFang SC, monospace" },
+    grid,
+    ...axisOptions(0, stackMax, moneyMode ? "亿元" : "占比", !moneyMode),
+    series: stackSeries(world, key, ghost),
+  }), [axisOptions, grid, moneyMode, stackMax, stackSeries]);
+
+  const overlayOptions: Options = useMemo(() => ({
+    animation: false,
+    textStyle: { fontFamily: "IBM Plex Mono, Microsoft YaHei, PingFang SC, monospace" },
+    grid,
+    ...axisOptions(0, stackMax, moneyMode ? "亿元" : "占比", !moneyMode),
+    series: [...stackSeries(frames, "intervention", false), ...overlaySeries],
+  }), [axisOptions, frames, grid, moneyMode, overlaySeries, stackMax, stackSeries]);
+
+  const effectOptions: Options = useMemo(() => ({
+    animation: false,
+    textStyle: { fontFamily: "IBM Plex Mono, Microsoft YaHei, PingFang SC, monospace" },
+    grid,
+    ...axisOptions(-effectRange, effectRange, moneyMode ? "万元" : "百分点", false),
+    series: effectSeries,
+  }), [axisOptions, effectRange, effectSeries, grid, moneyMode]);
+
+  const plotRefs = useRef(new Map<string, HTMLDivElement>());
+  const charts = useRef(new Map<string, ReturnType<typeof init>>());
+  const observers = useRef(new Map<string, ResizeObserver>());
+  const bindPlot = useCallback((key: string) => (element: HTMLDivElement | null) => {
+    const previous = plotRefs.current.get(key);
+    if (previous && previous !== element) {
+      charts.current.get(key)?.dispose();
+      charts.current.delete(key);
+      observers.current.get(key)?.disconnect();
+      observers.current.delete(key);
+      plotRefs.current.delete(key);
+    }
+    if (element && !plotRefs.current.has(key)) {
+      plotRefs.current.set(key, element);
+      const instance = init(element, undefined, { renderer: "canvas" });
+      charts.current.set(key, instance);
+      // 容器尺寸变化（窗口缩放、视图切换）时同步重设画布，保证曲线铺满横轴。
+      const observer = new ResizeObserver(() => {
+        const { clientWidth, clientHeight } = element;
+        if (clientWidth && clientHeight && (clientWidth !== instance.getWidth() || clientHeight !== instance.getHeight())) {
+          instance.resize({ width: clientWidth, height: clientHeight });
+        }
+      });
+      observer.observe(element);
+      observers.current.set(key, observer);
+    }
+  }, []);
+
+  useEffect(() => () => {
+    for (const instance of charts.current.values()) instance.dispose();
+    for (const observer of observers.current.values()) observer.disconnect();
+    charts.current.clear();
+    observers.current.clear();
+    plotRefs.current.clear();
+  }, []);
+
+  useEffect(() => {
+    const apply = (key: string, options: Options) => {
+      const instance = charts.current.get(key);
+      if (!instance) return;
+      const element = plotRefs.current.get(key)!;
+      if (element.clientWidth && element.clientHeight && (element.clientWidth !== instance.getWidth() || element.clientHeight !== instance.getHeight())) {
+        instance.resize({ width: element.clientWidth, height: element.clientHeight });
+      }
+      instance.setOption(options, { replaceMerge: ["series"] });
+    };
+    if (layout === "side") {
+      apply("intervention", sideOptions(frames, "intervention", false));
+      apply("baseline", sideOptions(baselineFrames, "baseline", true));
+    } else if (layout === "overlay") {
+      apply("single", overlayOptions);
+    } else {
+      apply("single", effectOptions);
+    }
+  }, [baselineFrames, layout, frames, sideOptions, overlayOptions, effectOptions]);
+
+  function locate(event: PointerEvent<HTMLDivElement> | React.MouseEvent<HTMLDivElement>) {
+    const box = event.currentTarget.getBoundingClientRect();
+    const x = (event.clientX - box.left - grid.left) / (box.width - grid.left - grid.right);
+    const y = (event.clientY - box.top - grid.top) / (box.height - grid.top - grid.bottom);
+    if (x < 0 || x > 1 || y < 0 || y > 1) return null;
+    const index = Math.round(x * LAST_YEAR);
+    if (layout === "effect") return { index, group: -1 };
+    let ceiling = 0;
+    const value = (1 - y) * stackMax;
+    const group = GROUPS.findIndex((_, row) => {
+      ceiling += groupMeasure(frames[index], row);
+      return value <= ceiling;
+    });
+    return { index, group };
+  }
+
+  const hoverFrame = point ? frames[point.year] : null;
+  const hoverBaseline = point ? baselineFrames[point.year] : null;
+  const currentLow = frames[year].groups[0];
+  const baselineLow = baselineFrames[year].groups[0];
+  const lowDelta = moneyMode ? currentLow.assets - baselineLow.assets : (currentLow.wealthShare - baselineLow.wealthShare) * 100;
+  const lowReadout = (group: typeof currentLow) => moneyMode ? money.format(group.assets) + " 万元" : percent.format(group.wealthShare);
+  const eventYear = intervention === null ? 0 : observationYear(intervention, 1);
+  const eventLevel = intervention === null ? 0
+    : layout === "effect" ? (effectMeasure(eventYear, focus) + effectRange) / (2 * effectRange)
+      : markerValue(frames[eventYear]) / stackMax;
+  const currentValue = layout === "effect" ? effectMeasure(year, focus) : markerValue(frames[year]);
+  const nextValue = layout === "effect" ? effectMeasure(Math.min(year + 1, LAST_YEAR), focus) : markerValue(frames[Math.min(year + 1, LAST_YEAR)]);
+  const playheadLevel = layout === "effect"
+    ? (currentValue + (nextValue - currentValue) * snapshotProgress(position, intervention) + effectRange) / (2 * effectRange)
+    : (currentValue + (nextValue - currentValue) * snapshotProgress(position, intervention)) / stackMax;
+  const focusDelta = layout === "effect" ? effectMeasure(year, focus) : null;
+
+  const plotSurface = (key: string, world: "intervention" | "baseline" | "single") => (
+    <div className="plot">
+      {intervention !== null && world !== "baseline" && layout !== "effect" && <div className="policy-periods" aria-hidden="true" style={{ inset: plotInset }}>
+        <div className="policy-before" style={{ width: eventYear / LAST_YEAR * 100 + "%" }} />
+      </div>}
+      <div ref={bindPlot(key)} className="trend-canvas" data-intro={animateIntro && !reducedMotion || undefined}
+        role="img" aria-label={world === "baseline" ? "基准情景的五组资产趋势，虚线表示。" : layout === "effect" ? "政策效果趋势：政策干预情景减基准情景，零线之上表示政策后更多。" : "政策干预情景的五组资产趋势。点击图层或图例高亮收入组。"}
+        onClick={event => {
+          const hit = locate(event);
+          if (!hit) return;
+          if (hit.group >= 0 && layout !== "effect") onPin(hit.group);
+          else onYear(hit.index);
+        }}
+        onPointerLeave={() => { setPoint(null); onHover(null); }}
+        onPointerMove={event => {
+          const hit = locate(event);
+          setPoint(hit ? { x: event.clientX, y: event.clientY, year: hit.index } : null);
+          onHover(hit && hit.group >= 0 && layout !== "effect" ? hit.group : null);
+        }} />
+      {intervention !== null && <div className="policy-axis-label" style={{ insetInline: `${grid.left}px ${grid.right}px` }}>
+        <span style={{ left: `clamp(3.6rem, ${intervention / LAST_YEAR * 100}%, calc(100% - 3.6rem))` }} title={policyTimingHint(intervention)}>政策 · 第 {intervention} 年起</span>
+      </div>}
+      {intervention !== null && pulse && !reducedMotion && world !== "baseline" && <span key={intervention + key} className="policy-pulse" aria-hidden="true" style={{
+        left: `calc(${grid.left}px + (100% - ${grid.left + grid.right}px) * ${firstAffectedYear(intervention) / LAST_YEAR})`,
+        top: `calc(${grid.top}px + (100% - ${grid.top + grid.bottom}px) * ${1 - eventLevel})`,
+      }} />}
+      <div className="trend-playhead" aria-hidden="true" style={{ inset: plotInset }}>
+        <span style={{ left: position / LAST_YEAR * 100 + "%" }}>
+          <i style={{ top: (1 - playheadLevel) * 100 + "%" }} />
+        </span>
+      </div>
+      {layout === "overlay" && world === "single" && (
+        <span className="trend-end-note" data-direction={differenceDirection(overlayEndDelta, moneyMode)} style={{
+          right: grid.right + 4 + "px",
+          top: `calc(${grid.top}px + (100% - ${grid.top + grid.bottom}px) * ${1 - overlayEndLevel})`,
+        }}>政策效果 {deltaLabel(overlayEndDelta, moneyMode)}</span>
+      )}
+    </div>
+  );
+
+  return (
+    <article className="module trend-panel" data-layout={layout}>
+      <div className="panel-heading">
+        <div><h2>{layout === "effect" ? "政策效果 · " + GROUPS[focus].label : "财富长期演化"}</h2>
+          {policyPath && intervention !== null && layout !== "effect" && <p className="policy-path"><b>{!isAffected(year, intervention) ? "第 " + intervention + " 年起" : "政策路径"}</b> {policyPath}</p>}
+          {layout === "effect" && <p className="policy-path effect-hint">线在零线之上 = 干预后更多，之下 = 更少</p>}
+        </div>
+        <dl className="trend-reading" aria-label="本年关键读数">
+          <div><dt>家庭总资产</dt><dd>{(frames[year].totalAssets / 10000).toFixed(2)} <small>亿元</small></dd></div>
+          <div><dt>低收入组财富占比</dt><dd>{percent.format(currentLow.wealthShare)}</dd></div>
+          <div><dt>中等收入组户数占比</dt><dd>{percent.format(frames[year].groups[2].householdShare)}</dd></div>
+        </dl>
+        <div className="segmented" role="group" aria-label="趋势图单位">
+          <button type="button" data-mode="amount" aria-pressed={moneyMode} onClick={() => onMode("amount")}>金额</button>
+          <button type="button" data-mode="share" aria-pressed={!moneyMode} onClick={() => onMode("share")}>占比</button>
+        </div>
+      </div>
+      {layout === "side" ? (
+        <div className="trend-pair">
+          <section className="trend-world" data-world="intervention" aria-label="政策干预情景">
+            <h3 className="world-tag"><i aria-hidden="true" />政策干预情景</h3>
+            {plotSurface("intervention", "intervention")}
+          </section>
+          <section className="trend-world" data-world="baseline" aria-label="基准情景">
+            <h3 className="world-tag"><i aria-hidden="true" />基准情景</h3>
+            {plotSurface("baseline", "baseline")}
+          </section>
+        </div>
+      ) : (
+        <div className="trend-single">
+          {layout === "overlay" && <div className="world-tags">
+            <span className="world-tag" data-world="intervention"><i aria-hidden="true" />政策干预情景 · 实线</span>
+            <span className="world-tag" data-world="baseline"><i aria-hidden="true" />基准情景 · 虚线</span>
+          </div>}
+          {plotSurface("single", "single")}
+        </div>
+      )}
+      {hoverFrame && hoverBaseline && <div className="trend-hud" ref={card} role="tooltip">
+        <div className="hud-title"><strong>第 {hoverFrame.year} 年</strong><span>总资产 政策干预情景 <b>{(hoverFrame.totalAssets / 10000).toFixed(2)}</b> · 基准情景 <b>{(hoverBaseline.totalAssets / 10000).toFixed(2)} 亿元</b></span></div>
+        <div className="hud-table" data-compare="true">
+          <div className="hud-row hud-heading"><span>收入群体</span><span>政策干预情景</span><span>基准情景</span><span>政策效果</span></div>
+          {hoverFrame.groups.map((group, index) => {
+            const change = moneyMode ? group.assets - hoverBaseline.groups[index].assets
+              : (group.wealthShare - hoverBaseline.groups[index].wealthShare) * 100;
+            return <div className="hud-row" key={group.code} style={groupStyle(index, theme)} data-dim={active !== null && index !== active || undefined}>
+              <span><i className="swatch" data-shape={index} aria-hidden="true" />{group.label}</span>
+              <strong>{moneyMode ? money.format(group.assets) + " 万元" : percent.format(group.wealthShare)}</strong>
+              <strong className="hud-baseline">{moneyMode ? money.format(hoverBaseline.groups[index].assets) + " 万元" : percent.format(hoverBaseline.groups[index].wealthShare)}</strong>
+              <strong data-direction={differenceDirection(change, moneyMode)}>{deltaLabel(change, moneyMode, true)}</strong>
+            </div>;
+          })}
+        </div>
+        <p className="hud-comparison">政策效果 = 同年同组政策干预情景 − 基准情景 · {moneyMode ? "金额差（万元）" : "占比差（百分点）"}</p>
+      </div>}
+      <div className="trend-footer">
+        <div id="trend-legend" className="trend-legend" aria-label="趋势图图例">
+          {GROUPS.map((group, index) => (
+            <button type="button" key={group.code} style={groupStyle(index, theme)} data-active={active === index} aria-pressed={pinned === index}
+              onFocus={() => onHover(index)} onBlur={() => onHover(null)} onPointerEnter={() => onHover(index)} onPointerLeave={() => onHover(null)} onClick={() => onPin(index)}>
+              <i className="swatch" data-shape={index} aria-hidden="true" /><span className="legend-code" aria-hidden="true">{group.code}</span>{group.label}
+            </button>
+          ))}
+          {layout !== "effect" && moneyMode && <span className="line-key"><i /><span className="key-full">总量 · 五组合计</span><span className="key-short">总量</span></span>}
+          {layout === "overlay" && <span className="line-key ghost"><i />基准情景</span>}
+        </div>
+        <div className="low-comparison" aria-label={"第 " + year + " 年低收入组政策效果"}>
+          <span className="low-title">低收入组</span>
+          <span className="line-key current-low" style={groupStyle(0, theme)}><i /><span className="low-world">政策干预情景</span><span className="low-subject"> · 低收入组</span> <strong>{lowReadout(currentLow)}</strong></span>
+          <span className="line-key ghost"><i /><span className="low-world">基准情景</span><span className="low-subject"> · 低收入组</span> <strong>{lowReadout(baselineLow)}</strong></span>
+          <span className="comparison-delta" data-direction={differenceDirection(lowDelta, moneyMode)}>政策效果 <strong>{deltaLabel(lowDelta, moneyMode, true)}</strong></span>
+          {focusDelta !== null && focus !== 0 && <span className="comparison-delta" data-direction={differenceDirection(focusDelta, moneyMode)}>{GROUPS[focus].label}效果 <strong>{deltaLabel(focusDelta, moneyMode, true)}</strong></span>}
+        </div>
+      </div>
+    </article>
+  );
+}

@@ -1,0 +1,573 @@
+import { clampTimelinePosition, crossesPolicyBoundary, policyTimingHint, snapshotProgress } from "./domain/timeline";
+import { detectWorldCapabilities } from "./domain/dataCapabilities";
+import type { SimulationDataset } from "./domain/dataCapabilities";
+import { adaptBackendTimeline } from "./domain/backendTimeline";
+import { detectChangedConductionNodes } from "./domain/conduction";
+import type { ConductionNodeId } from "./domain/conduction";
+import { FRONTEND_FALLBACK_PARAMETER_CAPABILITIES, isParameterWired } from "./domain/parameterCapabilities";
+import { countModifiedParameters } from "./domain/parameterModification";
+import {
+  cloneTaxBrackets,
+  createSimulationInput,
+  DEFAULT_TAX_BRACKETS,
+  taxLimitCapabilityKey,
+  taxRateCapabilityKey,
+} from "./domain/taxBrackets";
+import type { SimulationInput, TaxBracket } from "./domain/taxBrackets";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties } from "react";
+import { CustomParameterBadge } from "./CustomParameterBadge";
+import { HouseholdChart, WealthChart } from "./DistributionCharts";
+import { ExperimentObservation } from "./ExperimentObservation";
+import { FlowDiagram } from "./FlowDiagram";
+import { Mechanism } from "./Mechanism";
+import { PolicyComparison } from "./PolicyComparison";
+import { TrendChart } from "./TrendChart";
+import { CLASSROOM_DEFAULTS, CLASS_QUESTIONS, LAST_YEAR, SCENARIOS, STAGES, availableClassQuestions, demoWorldFrames, percent } from "./data";
+import type { ChartMode, ClassroomSettings, CompareView, Theme, WorldFrames } from "./data";
+import { DataSourceBadge } from "./DataSourceBadge";
+import { Settings } from "./Settings";
+import { SettingNumber } from "./SettingNumber";
+import { CLASSROOM_FIELDS } from "./settingsData";
+import { useReducedMotion } from "./visuals";
+import "./effects.css";
+
+const POLICY_STEPS = [
+  { id: "growth", label: "劳动与资产收益" },
+  { id: "tax", label: "所得税" },
+  { id: "social", label: "社保医保支持" },
+  { id: "donation", label: "公益捐赠" },
+];
+
+export type SimulationLoader = (input: SimulationInput, signal: AbortSignal) => Promise<unknown>;
+
+interface AppProps {
+  /** 可注入的后端传输层。返回值必须先经未知数据校验，再由适配器转换成页面数据。 */
+  loadSimulation?: SimulationLoader;
+}
+
+function ClassroomControls({ settings, onChange, onReset, onProfessional, resetCount }: {
+  settings: ClassroomSettings;
+  onChange: (settings: ClassroomSettings) => void;
+  onReset: () => void;
+  onProfessional: (group: string) => void;
+  resetCount: number;
+}) {
+  const current = SCENARIOS.find(scenario => scenario.id === settings.scenario)!;
+  const { strength } = settings;
+  const strengthLabel = strength <= 30 ? "低" : strength < 70 ? "中" : "高";
+  const donating = settings.scenario === "donation";
+  const activeSteps = settings.scenario === "baseline" ? 1 : donating ? 4 : 3;
+
+  return (
+    <aside className="module controls" aria-labelledby="controls-title">
+      <div className="controls-body" tabIndex={0} aria-label="课堂参数">
+        <h2 id="controls-title">普通设置</h2>
+        <p className="controls-scope">参数只改变政策干预情景，基准情景始终维持干预前规则。</p>
+        <section className="classroom-field">
+          <h3 id="scenario-title">干预政策</h3>
+          <div className="scenario-buttons" role="group" aria-labelledby="scenario-title" aria-describedby="scenario-note">
+            {SCENARIOS.map(scenario => (
+              <button key={scenario.id} type="button" data-scenario={scenario.id} aria-pressed={scenario.id === settings.scenario}
+                onClick={() => onChange({ ...settings, scenario: scenario.id })}>
+                <strong>{scenario.code}</strong><span>{scenario.label}</span>
+              </button>
+            ))}
+          </div>
+          <p id="scenario-note" className="helper"><strong>本政策</strong> · {current.description}</p>
+        </section>
+        <section className="classroom-field">
+          <div className="field-heading">
+            <label htmlFor="strength">{CLASSROOM_FIELDS.strength.label}</label>
+            <output id="strength-value" htmlFor="strength">{strengthLabel} · {strength}%</output>
+          </div>
+          <input id="strength" className="instrument-slider" type="range" disabled={!donating} value={strength}
+            min={CLASSROOM_FIELDS.strength.min} max={CLASSROOM_FIELDS.strength.max} step={CLASSROOM_FIELDS.strength.step}
+            aria-describedby="strength-help" aria-valuetext={strengthLabel + "，" + strength + "%"}
+            style={{ "--progress": strength + "%" } as CSSProperties}
+            onChange={event => onChange({ ...settings, strength: event.target.valueAsNumber })} />
+          <div className="slider-endpoints" aria-hidden="true"><span>较低</span><span>较高</span></div>
+          <p id="strength-help" className="helper">{donating ? CLASSROOM_FIELDS.strength.help : "切换到 C 情景后，可观察捐赠力度的影响。"}</p>
+        </section>
+        {(["amount", "intervention"] as const).map(key => {
+          const field = CLASSROOM_FIELDS[key];
+          return (
+            <section className="classroom-field" key={key}>
+              <label htmlFor={key}>{field.label}</label>
+              <SettingNumber key={resetCount} id={key} value={settings[key]} {...field} description={key + "-help"}
+                disabled={key === "amount" ? !donating : settings.scenario === "baseline"}
+                onChange={value => onChange({ ...settings, [key]: value })} />
+              <p id={key + "-help"} className="helper">{field.help}</p>
+            </section>
+          );
+        })}
+        <nav className="policy-path-summary" aria-label="政策路径">
+          <strong>政策路径</strong>
+          <div>
+            {POLICY_STEPS.slice(0, activeSteps).map(({ id, label }, index) => (
+              <span key={id}>{index > 0 && <span aria-hidden="true"> → </span>}
+                <a href={"#settings-group-" + id} title={"查看" + label + "的专业设置"} onClick={event => {
+                  event.preventDefault();
+                  onProfessional(id);
+                }}>{label}</a>
+              </span>
+            ))}
+          </div>
+        </nav>
+      </div>
+      <div className="controls-footer">
+        <button id="reset-experiment" type="button" className="button" title="恢复上方四项课堂设置" onClick={onReset}>恢复默认设置</button>
+      </div>
+    </aside>
+  );
+}
+
+export function App({ loadSimulation }: AppProps = {}) {
+  const [simulationInput, setSimulationInput] = useState<SimulationInput>(() =>
+    createSimulationInput(CLASSROOM_DEFAULTS, DEFAULT_TAX_BRACKETS));
+  const classroom = simulationInput.classroom;
+  const taxBrackets = simulationInput.taxBrackets;
+  const [view, setView] = useState<"trend" | "flow">("trend");
+  const [requestedLayout, setRequestedLayout] = useState<CompareView>("side");
+  const [basis, setBasis] = useState<"baseline" | "before">("baseline");
+  const [animateTrendIntro, setAnimateTrendIntro] = useState(true);
+  const [position, setPosition] = useState(20);
+  const positionRef = useRef(20);
+  const year = Math.floor(position);
+  const [mode, setMode] = useState<ChartMode>("amount");
+  const [speed, setSpeed] = useState(1);
+  const [playing, setPlaying] = useState(false);
+  const [settingsGroup, setSettingsGroup] = useState<string | null>(null);
+  const settingsOpen = settingsGroup !== null;
+  const [resetCount, setResetCount] = useState(0);
+  const [theme, setTheme] = useState<Theme>("console");
+  const [presentation, setPresentation] = useState(false);
+  const [motionOverride, setMotionOverride] = useState<boolean | null>(null);
+  const systemReducedMotion = useReducedMotion();
+  const reducedMotion = motionOverride ?? systemReducedMotion;
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+  const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight);
+  useEffect(() => {
+    const updateWidth = () => { setViewportWidth(window.innerWidth); setViewportHeight(window.innerHeight); };
+    window.addEventListener("resize", updateWidth);
+    return () => window.removeEventListener("resize", updateWidth);
+  }, []);
+  const chartFontScale = (presentation ? 1.2 : 1) * Math.max(1, Math.min(1.25, viewportWidth / 1920));
+  // 矮屏下并列图一无法保持可读时自动降级为叠加，两种情景仍然同屏。
+  const compactScreen = !presentation && (viewportHeight < 820 || viewportWidth < 1200);
+  const layout: CompareView = requestedLayout === "side" && compactScreen ? "overlay" : requestedLayout;
+  const [hovered, setHovered] = useState<number | null>(null);
+  const [pinned, setPinned] = useState<number | null>(null);
+  const [question, setQuestion] = useState("lowWealth");
+  const [adjustment, setAdjustment] = useState<string | null>(null);
+  const [lockHint, setLockHint] = useState(false);
+  useEffect(() => {
+    if (!lockHint) return;
+    const timer = setTimeout(() => setLockHint(false), 3200);
+    return () => clearTimeout(timer);
+  }, [lockHint]);
+  const previousSettings = useRef(CLASSROOM_DEFAULTS);
+  const passedPolicy = useRef(new Set<string>());
+  const previousWorlds = useRef<WorldFrames | null>(null);
+  const awaitingTaxUpdate = useRef(false);
+  const [chainHighlights, setChainHighlights] = useState<readonly ConductionNodeId[]>([]);
+  const [pulse, setPulse] = useState<string | null>(null);
+  useEffect(() => {
+    if (!pulse) return;
+    const timer = setTimeout(() => setPulse(null), 1000);
+    return () => clearTimeout(timer);
+  }, [pulse]);
+  // 离线教学曲线只用于开发展示或显式开发回退，不读取税率推算税额。
+  const demoSimulation = useMemo<SimulationDataset>(() => ({
+    frames: demoWorldFrames(classroom),
+    source: "demo",
+    parameterCapabilities: FRONTEND_FALLBACK_PARAMETER_CAPABILITIES,
+  }), [classroom]);
+  const [loadedSimulation, setLoadedSimulation] = useState<SimulationDataset | null>(null);
+  const unavailableSimulation: SimulationDataset = useMemo(() => ({
+    frames: null,
+    source: "unavailable",
+    parameterCapabilities: FRONTEND_FALLBACK_PARAMETER_CAPABILITIES,
+  }), []);
+  const simulation = loadSimulation
+    ? (loadedSimulation ?? unavailableSimulation)
+    : demoSimulation;
+  const worlds = simulation.frames ?? demoWorldFrames(classroom);
+  const parameterCapabilities = simulation.parameterCapabilities;
+  const capabilities = useMemo(() => detectWorldCapabilities(worlds), [worlds]);
+  const questionOptions = useMemo(() => availableClassQuestions(capabilities.totalAssetsVaries), [capabilities.totalAssetsVaries]);
+  const activeQuestion = questionOptions.some(item => item.id === question) ? question : "lowWealth";
+  const frames = worlds.intervention;
+  const frame = frames[year];
+  const intervention = classroom.scenario === "baseline" ? null : classroom.intervention;
+  useEffect(() => {
+    if (!loadSimulation) {
+      setLoadedSimulation(null);
+      return;
+    }
+    const controller = new AbortController();
+    let ignored = false;
+    const input = createSimulationInput(simulationInput.classroom, simulationInput.taxBrackets);
+    void loadSimulation(input, controller.signal)
+      .then(payload => {
+        if (ignored) return;
+        const dataset = adaptBackendTimeline(
+          payload,
+          intervention,
+          () => demoWorldFrames(input.classroom),
+          import.meta.env.DEV,
+        );
+        setLoadedSimulation(dataset);
+      })
+      .catch((error: unknown) => {
+        if (ignored || controller.signal.aborted) return;
+        const message = error instanceof Error ? error.message : String(error);
+        if (import.meta.env.DEV) console.error("后端仿真载荷校验失败：" + message);
+        setLoadedSimulation({
+          frames: null,
+          source: "unavailable",
+          parameterCapabilities: FRONTEND_FALLBACK_PARAMETER_CAPABILITIES,
+        });
+      });
+    return () => {
+      ignored = true;
+      controller.abort();
+    };
+  }, [intervention, loadSimulation, simulationInput]);
+  const activeQuestionText = intervention === null
+    ? "当前选择基准情景，政策始终维持干预前规则。选择 B 或 C 后，可观察政策干预情景与基准情景的差别。"
+    : activeQuestion === "lowWealth"
+      ? "从第 " + intervention + " 年起实施" + (classroom.scenario === "donation" ? "捐赠政策" : "再分配政策") + "，与基准情景相比，低收入组的财富占比有什么不同？"
+      : CLASS_QUESTIONS.find(item => item.id === activeQuestion)!.text;
+  const current = SCENARIOS.find(item => item.id === classroom.scenario)!;
+  const policyStage = classroom.scenario === "donation" && classroom.strength > 0 && classroom.amount > 0 ? STAGES[2] : STAGES[1];
+  const pulseKey = classroom.scenario + "/" + intervention;
+  const modificationCounts = useMemo(
+    () => countModifiedParameters(classroom, taxBrackets, parameterCapabilities),
+    [classroom, parameterCapabilities, taxBrackets],
+  );
+  const effectiveModified = modificationCounts.effective;
+  const unwiredModified = modificationCounts.unwired;
+  const interaction = {
+    active: hovered ?? pinned, pinned,
+    onHover: setHovered,
+    onPin: (group: number) => setPinned(current => current === group ? null : group),
+  };
+  const selectedGroup = interaction.active ?? 0;
+  useEffect(() => {
+    const nextWorlds = simulation.frames;
+    let timer: number | undefined;
+    if (nextWorlds && awaitingTaxUpdate.current && previousWorlds.current && previousWorlds.current !== nextWorlds) {
+      const changed = simulation.source === "backend"
+        ? detectChangedConductionNodes(previousWorlds.current, nextWorlds, year, selectedGroup)
+        : [];
+      setChainHighlights(changed);
+      awaitingTaxUpdate.current = false;
+      if (changed.length > 0) {
+        timer = window.setTimeout(() => setChainHighlights([]), 1000);
+      }
+    }
+    if (nextWorlds) previousWorlds.current = nextWorlds;
+    return () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [selectedGroup, simulation, year]);
+  const showFlow = () => {
+    setAnimateTrendIntro(false);
+    setView("flow");
+  };
+  function updateClassroom(settings: ClassroomSettings) {
+    const previous = previousSettings.current;
+    const notes: string[] = [];
+    if (settings.scenario !== previous.scenario && isParameterWired("scenario", parameterCapabilities)) {
+      const next = SCENARIOS.find(item => item.id === settings.scenario)!;
+      notes.push("干预政策改为 " + next.code + " " + next.label);
+    }
+    if (settings.strength !== previous.strength && isParameterWired("strength", parameterCapabilities)) {
+      notes.push((settings.strength > previous.strength ? "提高了" : "降低了") + "高收入家庭的捐赠力度");
+    }
+    if (settings.amount !== previous.amount && isParameterWired("amount", parameterCapabilities)) {
+      notes.push((settings.amount > previous.amount ? "提高了" : "降低了") + "基准捐赠金额");
+    }
+    if (settings.intervention !== previous.intervention && isParameterWired("intervention", parameterCapabilities)) {
+      notes.push("把政策实施年份改为第 " + settings.intervention + " 年");
+    }
+    if (notes.length > 0) setAdjustment(notes.join("，"));
+    previousSettings.current = settings;
+    setSimulationInput(current => ({ ...current, classroom: settings }));
+  }
+
+  function restoreClassroom() {
+    const hasWiredChange = (Object.keys(CLASSROOM_DEFAULTS) as (keyof ClassroomSettings)[])
+      .some(key => isParameterWired(key, parameterCapabilities) && classroom[key] !== CLASSROOM_DEFAULTS[key]);
+    updateClassroom(CLASSROOM_DEFAULTS);
+    if (hasWiredChange) setAdjustment("恢复了默认设置");
+    setResetCount(count => count + 1);
+  }
+
+  function updateTaxBrackets(next: TaxBracket[]) {
+    const changes: string[] = [];
+    next.forEach((bracket, index) => {
+      if (
+        bracket.rate !== taxBrackets[index].rate
+        && isParameterWired(taxRateCapabilityKey(index), parameterCapabilities)
+      ) {
+        changes.push("第 " + (index + 1) + " 档所得税税率");
+      }
+      if (
+        index < DEFAULT_TAX_BRACKETS.length - 1
+        && bracket.upTo !== taxBrackets[index].upTo
+        && isParameterWired(taxLimitCapabilityKey(index), parameterCapabilities)
+      ) {
+        changes.push("第 " + (index + 1) + " 档累计收入上限");
+      }
+    });
+    if (changes.length > 0) {
+      awaitingTaxUpdate.current = true;
+      setAdjustment("在专业设置中调整了" + changes.join("、"));
+    }
+    setSimulationInput(current => ({ ...current, taxBrackets: next }));
+  }
+
+  function restoreAllInputs() {
+    const hasWiredTaxChange = taxBrackets.some((bracket, index) => {
+      const rateChanged = bracket.rate !== DEFAULT_TAX_BRACKETS[index].rate
+        && isParameterWired(taxRateCapabilityKey(index), parameterCapabilities);
+      const limitChanged = index < DEFAULT_TAX_BRACKETS.length - 1
+        && bracket.upTo !== DEFAULT_TAX_BRACKETS[index].upTo
+        && isParameterWired(taxLimitCapabilityKey(index), parameterCapabilities);
+      return rateChanged || limitChanged;
+    });
+    if (hasWiredTaxChange) awaitingTaxUpdate.current = true;
+    restoreClassroom();
+    setSimulationInput(current => ({ ...current, taxBrackets: cloneTaxBrackets(DEFAULT_TAX_BRACKETS) }));
+    if (hasWiredTaxChange) setAdjustment("恢复了默认设置");
+  }
+
+  function openSettings(group: string) {
+    setPlaying(false);
+    setSettingsGroup(group);
+  }
+
+  const selectYear = useCallback((next: number) => {
+    setPlaying(false);
+    const bounded = clampTimelinePosition(next);
+    const previous = positionRef.current;
+    positionRef.current = bounded;
+    setPosition(bounded);
+    if (intervention !== null && crossesPolicyBoundary(previous, bounded, intervention) && !passedPolicy.current.has(pulseKey)) {
+      passedPolicy.current.add(pulseKey);
+      setPulse(pulseKey);
+    }
+  }, [intervention, pulseKey]);
+
+  const togglePlayback = useCallback(() => {
+    if (positionRef.current === LAST_YEAR) {
+      positionRef.current = 0;
+      setPosition(0);
+      setPlaying(true);
+      return;
+    }
+    setPlaying(current => !current);
+  }, []);
+
+  useEffect(() => {
+    if (!playing) return;
+    let previous = performance.now();
+    let animation: number;
+    const advance = (now: number) => {
+      const current = positionRef.current;
+      // Resume from this point after a background tab or a long rendering pause.
+      const elapsed = Math.max(0, Math.min(now - previous, 80));
+      previous = now;
+      const next = Math.min(current + elapsed * speed / 680, LAST_YEAR);
+      positionRef.current = next;
+      setPosition(next);
+      if (intervention !== null && crossesPolicyBoundary(current, next, intervention) && !passedPolicy.current.has(pulseKey)) {
+        passedPolicy.current.add(pulseKey);
+        setPulse(pulseKey);
+      }
+      if (next < LAST_YEAR) animation = requestAnimationFrame(advance);
+      else setPlaying(false);
+    };
+    animation = requestAnimationFrame(advance);
+    return () => cancelAnimationFrame(animation);
+  }, [intervention, playing, pulseKey, speed]);
+
+  useEffect(() => {
+    function handleKey(event: KeyboardEvent) {
+      if (settingsOpen || event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if ((event.key === "f" || event.key === "F") && !target?.closest("input, select, textarea, [contenteditable]")) {
+        event.preventDefault();
+        setPresentation(current => !current);
+        return;
+      }
+      if (event.key === "Escape" && presentation && !document.fullscreenElement) setPresentation(false);
+      if (target?.closest("input:not(#year), select, textarea, [contenteditable]")) return;
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        const current = positionRef.current;
+        selectYear(event.key === "ArrowLeft" ? Math.ceil(current) - 1 : Math.floor(current) + 1);
+      } else if (event.code === "Space" && !target?.closest("button, a")) {
+        event.preventDefault();
+        togglePlayback();
+      }
+    }
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [presentation, selectYear, settingsOpen, togglePlayback]);
+
+  useEffect(() => {
+    const exitFullScreen = () => { if (!document.fullscreenElement) setPresentation(false); };
+    document.addEventListener("fullscreenchange", exitFullScreen);
+    return () => document.removeEventListener("fullscreenchange", exitFullScreen);
+  }, []);
+
+  if (simulation.source === "unavailable") {
+    return (
+      <div className="instrument" data-theme={theme} data-presentation={presentation || undefined}>
+        <header className="topbar">
+          <div className="brand">
+            <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
+            <span>三次分配实验台</span>
+            <DataSourceBadge source="unavailable" />
+          </div>
+        </header>
+        <main className="workspace">
+          <section className="module" role="alert" style={{ gridColumn: "1 / -1", padding: "32px" }}>
+            <h1>数据不可用</h1>
+            <p>正式课堂模式未取得有效后端模型结果，当前未生成政策效果、实验结论或传导链结论。</p>
+            <p>请检查接口、载荷格式和网络连接；修复后重新提交参数或刷新页面。</p>
+          </section>
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <div className="instrument" data-theme={theme} data-presentation={presentation || undefined} data-motion={reducedMotion ? "reduced" : undefined}>
+      <header className="topbar">
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span><span>三次分配实验台</span>
+          {simulation.source === "demo" && <span className="demo-badge">开发预览 · 演示数据</span>}
+          <DataSourceBadge source={simulation.source} />
+        </div>
+        <div className="top-actions">
+          <span className="console-status" data-playing={playing} title="显示仿真当前是否正在播放"><i aria-hidden="true" />{playing ? "播放中" : "已暂停"}</span>
+          <button id="theme" className="button" type="button" aria-pressed={theme === "projection"} title="切换适合投影的浅色主题"
+            onClick={() => setTheme(current => current === "console" ? "projection" : "console")}><span aria-hidden="true">☼</span> 浅色投影</button>
+          <button id="motion" className="button" type="button" aria-pressed={reducedMotion} title="关闭粒子拖尾与闪烁，只保留静态箭头"
+            onClick={() => setMotionOverride(current => !(current ?? systemReducedMotion))}><span aria-hidden="true">◐</span> 减少动画</button>
+          <button id="presentation" className="button" type="button" aria-pressed={presentation} title="切换专注图表的课堂展示布局" onClick={() => {
+            if (presentation) {
+              setPresentation(false);
+              if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+            } else {
+              setPresentation(true);
+              if (document.fullscreenEnabled) void document.documentElement.requestFullscreen().catch(() => undefined);
+            }
+          }}><span aria-hidden="true">⛶</span> {presentation ? "退出展示" : "展示模式"}</button>
+          <button id="open-settings" className="button" type="button" aria-haspopup="dialog" title="查看模型参数和口径说明" onClick={() => openSettings("")}><span aria-hidden="true">⋯</span> 专业设置</button>
+        </div>
+      </header>
+      <main className="workspace">
+        <section className="classroom-context" aria-label="当前课堂情景">
+          <div className="scenario-strip">
+            <strong className="current-scenario">政策干预情景：{current.code} {current.label}</strong>
+            <button type="button" className="baseline-scenario" aria-pressed={true}
+              title="锁定基准情景：维持干预前规则，政策始终不调整。课堂参数只改变政策干预情景。"
+              onClick={() => setLockHint(true)}>
+              <i aria-hidden="true" />基准情景<small>维持干预前规则</small><span className="lock-mark">已锁定</span>
+            </button>
+            {lockHint && <span className="lock-hint" role="status">基准情景已锁定，不随政策参数变化</span>}
+            <strong className="context-year">第 {year} 年</strong>
+            <CustomParameterBadge classroom={classroom} taxBrackets={taxBrackets} capabilities={parameterCapabilities} />
+            <div className="segmented layout-switch" role="group" aria-label="视图布局">
+              {([["side", "并列"], ["overlay", "叠加"], ["effect", "差值"]] as const).map(([id, label]) => (
+                <button key={id} type="button" data-layout={id} aria-pressed={requestedLayout === id}
+                  title={id === "side" && compactScreen ? "当前屏幕高度较小，并列自动以叠加显示" : undefined}
+                  onClick={() => { setRequestedLayout(id); if (id === "effect") setView("trend"); }}>{label}</button>
+              ))}
+            </div>
+            <div className="segmented view-switch" role="group" aria-label="主图视图">
+              <button type="button" data-view="trend" aria-pressed={view === "trend"} onClick={() => setView("trend")}>财富趋势</button>
+              <button type="button" data-view="flow" aria-pressed={view === "flow"} onClick={showFlow}>资金流</button>
+            </div>
+          </div>
+          <div className="classroom-question">
+            <p><span>课堂问题</span> {activeQuestionText}</p>
+            <select aria-label="切换课堂问题" value={activeQuestion} onChange={event => setQuestion(event.target.value)}>
+              {questionOptions.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+            </select>
+          </div>
+        </section>
+        <div className="dashboard">
+          {!presentation &&
+            <ClassroomControls settings={classroom} resetCount={resetCount} onChange={updateClassroom}
+              onReset={restoreClassroom} onProfessional={openSettings} />}
+          <section className="charts" aria-label="联动图表" data-flowstrip={presentation && view === "trend" || undefined}>
+            {view === "trend" ? <TrendChart worlds={worlds} layout={layout} year={year} position={position} mode={mode} theme={theme}
+              animateIntro={animateTrendIntro}
+              intervention={intervention} policyPath={intervention === null ? null : policyStage.path.join(" → ")}
+              pulse={pulse === pulseKey} reducedMotion={reducedMotion} fontScale={chartFontScale} interaction={interaction} onYear={selectYear} onMode={setMode} />
+              : <Mechanism worlds={worlds} year={year} layout={layout} classroom={classroom} theme={theme}
+                reducedMotion={reducedMotion} interaction={interaction} pulseKey={pulse === pulseKey ? pulseKey : null} />}
+            <div className="detail-grid">
+              <WealthChart worlds={worlds} year={year} progress={reducedMotion ? 0 : snapshotProgress(position, intervention)}
+                layout={layout} theme={theme} interaction={interaction} />
+              <HouseholdChart worlds={worlds} year={year} progress={reducedMotion ? 0 : snapshotProgress(position, intervention)}
+                layout={layout} theme={theme} interaction={interaction} />
+            </div>
+            <div className="result-row">
+              <PolicyComparison frames={worlds} year={year} intervention={intervention}
+                basis={basis} onBasis={setBasis} onYear={selectYear}
+                reducedMotion={reducedMotion} active={interaction.active} adjustment={adjustment}
+                capabilities={capabilities} />
+              <ExperimentObservation frames={worlds} year={year} intervention={intervention} adjustment={adjustment}
+                capabilities={capabilities} />
+            </div>
+            {presentation && view === "trend" &&
+              <section className="module flow-strip" aria-label="精简资金流">
+                <FlowDiagram frame={frame} classroom={classroom} theme={theme} reducedMotion={reducedMotion}
+                  interaction={interaction} compact pulseKey={pulse === pulseKey ? pulseKey : null} />
+              </section>}
+          </section>
+        </div>
+        <section className="timeline" aria-label="仿真时间轴">
+          <div className="timeline-actions">
+            <button id="play" className="play" type="button" onClick={togglePlayback} aria-keyshortcuts="Space"
+              title="空格键播放、暂停或重播">{year === LAST_YEAR ? "↻ 重播" : playing ? "Ⅱ 暂停" : "▶ 播放"}</button>
+            <div id="speed" className="segmented speed" role="group" aria-label="播放速度">
+              {[1, 2, 4].map(rate => <button key={rate} type="button" data-speed={rate} aria-pressed={rate === speed} onClick={() => setSpeed(rate)}>{rate}×</button>)}
+            </div>
+          </div>
+          <div className="time-slider">
+            <div className="time-heading"><label htmlFor="year">仿真时间轴</label><span className="timeline-hint">← / → 单步</span><output id="year-value" htmlFor="year">第 {year} 年</output></div>
+            <div className="time-track" data-policy={intervention !== null} style={{
+              "--progress": position / LAST_YEAR * 100 + "%",
+              "--policy-position": intervention === null ? undefined : intervention / LAST_YEAR * 100 + "%",
+            } as CSSProperties}>
+              <input className="instrument-slider" id="year" type="range" min="0" max={LAST_YEAR} step="0.001" value={position}
+                aria-valuetext={"第 " + year + " 年"}
+                aria-keyshortcuts="ArrowLeft ArrowRight" onChange={event => selectYear(event.target.valueAsNumber)} />
+              {intervention !== null && <button type="button" className="policy-marker" title={policyTimingHint(intervention)}
+                aria-label={"跳到政策实施年份 第 " + intervention + " 年。 " + policyTimingHint(intervention)} onClick={() => selectYear(intervention)}>
+                <span>政策 · 第 {intervention} 年起</span>
+              </button>}
+            </div>
+            <div className="time-ticks" aria-hidden="true">{[0, 10, 20, 30, 40, LAST_YEAR].map(tick => <span key={tick}>{tick} 年</span>)}</div>
+          </div>
+        </section>
+      </main>
+      {settingsGroup !== null && <Settings initialGroup={settingsGroup} classroom={classroom} taxBrackets={taxBrackets}
+        effectiveModified={effectiveModified} unwiredModified={unwiredModified}
+        resetCount={resetCount} onClassroom={updateClassroom} onTaxBrackets={updateTaxBrackets}
+        onRestore={restoreAllInputs} onClose={() => setSettingsGroup(null)}
+        source={simulation.source} capabilities={capabilities} parameterCapabilities={parameterCapabilities}
+        worlds={worlds} year={year} selectedGroup={selectedGroup} changedNodes={chainHighlights}
+        preview={"第 " + year + " 年 · 低收入组资产占比 " + percent.format(frame.groups[0].wealthShare)}
+      />}
+    </div>
+  );
+}
