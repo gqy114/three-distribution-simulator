@@ -106,6 +106,6 @@
   [data-presentation] .pe-table { font-size: .9375rem; line-height: 1.08; }
   [data-presentation] .pe-jump, [data-presentation] .segmented.pe-basis button { font-size: .8125rem; }
   [data-presentation] .obs-summary { font-size: .9375rem; line-height: 1.12; }
-  [data-presentation] .pe-spark > svg { height: 30px; }
+  [data-presentation] .pe-spark > svg { height: 20px; }
   [data-presentation] .pe-spark-caption { display: none; }
 }

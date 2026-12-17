@@ -221,7 +221,16 @@ export function TrendChart({ worlds, layout, year, position, mode, theme, animat
   const plotRefs = useRef(new Map<string, HTMLDivElement>());
   const charts = useRef(new Map<string, ReturnType<typeof init>>());
   const observers = useRef(new Map<string, ResizeObserver>());
-  const bindPlot = useCallback((key: string) => (element: HTMLDivElement | null) => {
+  const plotBindings = useRef(new Map<string, (element: HTMLDivElement | null) => void>());
+  const plotOptions = useRef(new Map<string, Options>());
+  plotOptions.current.set("policy", sideOptions(frames, "policy", false));
+  plotOptions.current.set("free", sideOptions(freeFrames, "free", true));
+  plotOptions.current.set("single", layout === "effect" ? effectOptions : overlayOptions);
+  const bindPlot = useCallback((key: string) => {
+    const existing = plotBindings.current.get(key);
+    if (existing) return existing;
+    // 固定每个画布的 ref，避免普通重渲染销毁已有曲线。
+    const binding = (element: HTMLDivElement | null) => {
     const previous = plotRefs.current.get(key);
     if (previous && previous !== element) {
       charts.current.get(key)?.dispose();
@@ -234,6 +243,8 @@ export function TrendChart({ worlds, layout, year, position, mode, theme, animat
       plotRefs.current.set(key, element);
       const instance = init(element, undefined, { renderer: "canvas" });
       charts.current.set(key, instance);
+      const options = plotOptions.current.get(key);
+      if (options) instance.setOption(options);
       // 容器尺寸变化（窗口缩放、视图切换）时同步重设画布，保证曲线铺满横轴。
       const observer = new ResizeObserver(() => {
         const { clientWidth, clientHeight } = element;
@@ -244,6 +255,9 @@ export function TrendChart({ worlds, layout, year, position, mode, theme, animat
       observer.observe(element);
       observers.current.set(key, observer);
     }
+    };
+    plotBindings.current.set(key, binding);
+    return binding;
   }, []);
 
   useEffect(() => () => {
