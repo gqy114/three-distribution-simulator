@@ -1,0 +1,17 @@
+# 仅用于声明项目元数据与测试入口；领域层与参考内核只依赖 Python 标准库。
+# 运行测试：python -B -m unittest discover -s tests -v
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "three-distribution-simulator"
+version = "0.1.0"
+description = "面向思政课堂的三次分配教学仿真平台：领域层与参考内核"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.setuptools.packages.find]
+include = ["backend*", "reference*"]
+namespaces = true
