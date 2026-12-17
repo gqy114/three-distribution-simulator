@@ -70,3 +70,54 @@ eligibility 和 stock_update 已移除，动态重分组与资产再配置未接
 ## 协作
 
 Codex 维护公共入口、集成及测试；DSH 按根目录 AGENTS.md 和 DSH_WORKFLOW.md 独立审查。新增规则须列明确认依据或候选状态、单位、适用主体和年份，覆盖缺项拒绝、正常结算与边界。修改账户逻辑时从逐户期末财富与账户余额独立复算加权守恒。前端联调前先约定快照、分组和错误返回格式。
+
+## 第二阶段统计与前端数据接口
+
+第二阶段是独立于仿真引擎的分析层，不会改写 `HouseholdAgent.group`、税收资格、社保资格、捐赠资格或初始负债。接口入口：
+
+- `backend.statistics.aggregate_snapshot()` 汇总年0初始样本或年末结果；年0年度收入、税、捐赠、消费和转移返回不可用状态，不伪造为零。
+- `backend.grouping.GroupingConfig` 显式配置 `fixed_initial`、`fixed_threshold` 或 `weighted_quantile`。门槛、目标比例、分位权重口径、同收入边界及更新时间按模式要求提供；未配置时抛出 `ValueError`。分位分组不拆户，并返回实际比例、目标比例及偏差。
+- `backend.grouping.build_group_history()` 同时保留 `initial_group` 与统计用 `current_group`；`mobility_between()` 按稳定家庭 ID 返回 5×5 加权户数及人口迁移矩阵。
+- `backend.policy_analysis.analyze_policy()` 计算按初始阶层追踪和按各路径当前阶层比较的政策效果，并生成资金账户对账及可验证诊断。
+- `backend.serialization.build_comparison_payload()` / `serialize_comparison()` 生成聚合 JSON；不含逐户明细，不提供 HTTP 服务。合同细节见 [`docs/BACKEND_DATA_CONTRACT.md`](BACKEND_DATA_CONTRACT.md)。
+- `backend.importers.load_households_csv()` / `load_households_json()` 读取外部明确提供的初始样本。JSON 为顶层对象数组；输入必须包含完整字段，不生成或推定正式样本。
+
+示意调用（`households`、情景及账户余额须由调用方提供，不能使用未确认参数的隐式默认值）：
+
+```python
+from backend.grouping import GroupingConfig
+from backend.serialization import serialize_comparison
+
+grouping = GroupingConfig(
+    mode="fixed_initial",
+    income_measure="annual_income",
+    update_timing="each_snapshot",
+)
+payload_json = serialize_comparison(
+    households,
+    opening_accounts,
+    baseline_scenario,
+    policy_scenario,
+    intervention_year=15,
+    grouping=grouping,
+)
+```
+
+完整输入字段、单位、不可用值、年份语义和各统计指标见 [后端数据契约](../docs/BACKEND_DATA_CONTRACT.md)。本阶段新增测试使用虚拟测试夹具，不代表现实家庭分布或经老师确认的分组规则。
+
+## 第三阶段 P0 口径（2026-12-16）
+
+- **收入口径**：分组只实现 `annual_income`（家庭年度初次分配收入）。`GroupingConfig.check()`
+  对其他取值直接拒绝，并在错误信息中列出待实现口径；不会静默改用其他字段。
+- **年份语义**：年度计算索引 `t = 0..years-1`，年末快照 `year = t + 1`；第 1 个快照只含
+  0 次复利，政策干预情景首个可能影响的快照为 `intervention_year + 1`。
+  `simulation.first_affected_snapshot(n)` 返回 `n + 1`，与前端 `timeline.ts` 的
+  `firstAffectedYear` 一致，联调时只换算一次。
+- **财富口径**：`wealthBasis: "net_wealth"` 与 `totalAssetsBasis: "gross_assets"` 显式声明；
+  每组同时提供 `grossAssetsWan`（总资产，万元）与 `netWealthWan`（净财富，万元），
+  `wealthShare` 始终是净财富占比。同一图表的金额、占比与政策差值必须取同一口径。
+- **人口字段**：`population`、`populationShare` 与 `populationAvailable`、
+  `populationShareAvailable`、`populationReason` 一同输出；不可用时为 `null` 并给原因，
+  前端不得把户数当人口数，也不得把不可用填成 0。
+- **构建产物**：`demo/index.html` 与 `frontend/dist/` 是生成物，已移出版本库跟踪，
+  本地文件与构建脚本保留。
