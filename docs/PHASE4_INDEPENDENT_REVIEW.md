@@ -82,7 +82,10 @@
 ## 5. 性能基线摘要（独立实测，详见 `PERFORMANCE_BASELINE.md`）
 
 - 方法：虚拟 fixture seed=42（与 Codex benchmark 同口径）、50 年、六类负载；计时与内存分进程；首次运行与 3 次重复中位数分开；不启用 tracemalloc 计时；不改变样本/经济参数；硬件与 Python 版本记录在原始 JSON。
-- 结果：见 `docs/PERFORMANCE_BASELINE.md` 与 `docs/phase4-audit-baseline.csv`；同脚本同 fixture 对照 PR #9 数据。**优化版相对 main 明显加速，但 3000 户 50 年仍未达到 PR #9 目标（1/2/10 秒）**；本机测得具体中位数与内存/热点见性能报告。未修改生产引擎，优化建议基于 cProfile/耗时结构（详见报告）。
+- 3000 户 50 年独立中位数（3 次重复；首次记录见报告；虚拟 fixture）：main single 14.29s / compare 29.46s / interaction 76.70s / batch 35.27s / stats 2.27s / json 40.45s；PR #9 **3.32s / 4.12s / 22.89s / 10.33s / 2.85s / 15.90s**（同脚本同 fixture；PR #9 相对 main 在主要负载约 2.5–7.1× 加速，3000 stats 0.8× 不作为回退/加速结论）。
+- 峰值内存：3000 interaction main 318.6 → PR #9 240.3 MiB；compare 162.5→142.3 MiB；batch 163.0→142.5 MiB；single 94.1→94.2 MiB。
+- **优化版未达到 PR #9 自报 3000 户 50 年目标（single 1s / compare 2s / interaction 10s）**；本机绝对数高于 Codex 报告（受环境/负载/测量方式影响），但两者均确认未达标。PR9-PERF-01（P1）成立；详细方法、4 规模×6 负载、原始 CSV/JSON、cProfile 热点与优化建议见 `docs/PERFORMANCE_BASELINE.md`。
+- 缓存（PR #9 专项独立运行 `scripts.phase4_cache`，3000 户 50 年基准查找含键构造）：off 2.406s / 首次 miss 2.399s / 命中 3 次中位 0.0292s；命中仍需计算政策分支与展示指标；main 无跨请求缓存（基线无此项）。
 - 说明：性能测量受本机负载/后台进程影响；本报告给出完整原始样本、环境与重复次数，不宣称跨机器绝对速度；任何“通过改样本/参数获得提升”的做法均未采用。
 
 ## 6. Codex PR #9 独立复审要点（head `b904823`，未合并）

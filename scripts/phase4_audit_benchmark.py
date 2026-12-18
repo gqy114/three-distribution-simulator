@@ -198,7 +198,9 @@ def worker(args):
         del result
         rows = []
         for entry in profiler.getstats():
-            func, ncalls, ccalls, tottime, cumtime = entry[0], entry[1], entry[2], entry[3], entry[4]
+            func, ncalls, ccalls = entry[0], entry[1], entry[2]
+            # CPython 3.14 Profile.getstats(): (func, ncalls, ccalls, cumtime, tottime, callers)
+            cumtime, tottime = entry[3], entry[4]
             rows.append({
                 "function": str(func), "call_count": ncalls, "primitive_calls": ccalls,
                 "tottime": round(tottime, 6), "cumtime": round(cumtime, 6),

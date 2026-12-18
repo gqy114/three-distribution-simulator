@@ -4,7 +4,7 @@
 **GitHub**：https://github.com/gqy114/three-distribution-simulator
 **最后核查**：2026-12-18（Asia/Shanghai）
 **当前 main**：`ae6dfea40ec954308049013aa1a018ff19f339fe`（`feature/phase4-audit-and-handoff` 基于此提交审查）
-**当前阶段**：PR #5–#8 已合并 main；PR #9（第四阶段后端本地 HTTP/性能/参数元数据/追踪/教学解读）待审查未合并；本独立审查分支（`feature/phase4-audit-and-handoff`）的文档/测试/报告待审查未合并；PR #4 待负责人处理。
+**当前阶段**：PR #5–#8 已合并 main；PR #9（第四阶段后端本地 HTTP/性能/参数元数据/追踪/教学解读）待审查未合并；本独立审查 PR **#10**（`feature/phase4-audit-and-handoff` → main，https://github.com/gqy114/three-distribution-simulator/pull/10）的文档/测试/报告待审查未合并；PR #4 待负责人处理。
 
 ## 仓库与 Dropbox 的关系
 
@@ -58,6 +58,7 @@
 
 ## 最新审查报告入口
 
+- 审查 PR：https://github.com/gqy114/three-distribution-simulator/pull/10（`feature/phase4-audit-and-handoff` → main，待审查）
 - 总报告：`docs/PHASE4_INDEPENDENT_REVIEW.md`（独立审查结果，不替代正式技术决策）
 - 模型：`docs/ECONOMIC_MODEL_AUDIT.md`
 - 性能：`docs/PERFORMANCE_BASELINE.md`（环境、4 规模 × 6 负载、首次/中位数、独立内存、热点、优化建议）
@@ -71,4 +72,4 @@
 - main：`python -B -m unittest discover -s tests` 126 项通过；前端 48 项通过 + 1 跳过（tsc/ESLint/build 通过）。
 - 审查分支：141 项通过（expected failures=4，对应 AUD-01/02 复现）；compileall 通过。
 - PR #9：Codex 自有 137 项通过；独立审计测试 15 项（4 expectedFailure 同上）；main vs PR #9 同 fixture 50 户×12 年 52,183 个数值最大绝对差 0.0；真实 loopback HTTP 50 年 51 快照/前置一致/第 16 年首次差异；真实 HTTP 载荷经前端适配器 5 项通过。
-- 性能基线：见 `docs/PERFORMANCE_BASELINE.md`（本轮实际运行，虚拟教学数据，非现实分布）。
+- 性能基线：见 `docs/PERFORMANCE_BASELINE.md`（main 与 PR #9 的 4 规模 × 6 负载、首次/中位、独立内存、热点；3000 户 50 年 PR #9 仍高于 1/2/10 秒目标；虚拟教学数据，非现实分布）。
