@@ -113,7 +113,7 @@ def _grouping_payload(snapshot) -> dict[str, Any]:
 
 
 def _tax_thresholds_payload(scenario, year: int) -> list[float] | None:
-    if year < 1 or year > scenario.years:
+    if year < 1 or year > scenario.years or scenario.rules.tax_schedule == "no_redistribution":
         return None
     return [float(value) for value in tax_thresholds_for(scenario, year)]
 

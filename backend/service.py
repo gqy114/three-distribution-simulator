@@ -3,6 +3,7 @@ import json
 from collections import OrderedDict
 from dataclasses import asdict
 from hashlib import sha256
+from .teaching import observe, interpret, differences
 from .parameters import template_changes
 from .experiments import ALLOWED_CHANGES, ExperimentSpec, run_experiments
 from .grouping import build_group_history
@@ -79,7 +80,14 @@ def calculate(req, cache):
         report = analyze_interaction(sample, opening, base, intervention_year=year,
                                      secondary_changes=req.secondary.domain(),
                                      third_changes=req.third.domain())
-        return asdict(report)
+        result = asdict(report)
+        result["interpretation"] = [
+            dict(year=y.year,metric=t.key,difference=t.interaction.value,unit=t.difference_unit,
+                 text=f"第{y.year}年模拟中，税收与捐赠政策对{label}的交互效应为{t.interaction.value:+.4g}元。")
+            for y in report.years for t in y.terms
+            for key,label in (("total:government_tax","所得税"),("total:donation","捐赠额"))
+            if t.key==key and t.interaction.available]
+        return result
 
     if isinstance(req, Comparison):
         changes = req.policy.domain()
@@ -99,6 +107,14 @@ def calculate(req, cache):
                                        year, grouping, initial)
     else:
         result = single_payload(sample, opening, base, path, grouping, initial)
+    first = "baseline" if isinstance(req,Comparison) else "single"
+    tracks = {first:observe(req,sample,base,base,base.years,path,result[first])}
+    if isinstance(req, Comparison):
+        tracks["intervention"]=observe(req,sample,base,policy,year,changed,result["intervention"])
+        tracks["difference"]=differences(tracks[first],tracks["intervention"])
+        result["interpretation"]=interpret(result[first],result["intervention"],grouping.mode!="fixed_initial")
+    if req.track:
+        result["tracking"] = tracks
     result["cache"] = status
     return result
 
