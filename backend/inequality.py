@@ -150,13 +150,15 @@ def compute_inequality(
     group_households = {group: 0.0 for group in GROUPS}
     group_population = {group: 0.0 for group in GROUPS}
     tax_basis_available = rates is not None and thresholds is not None
+    if tax_basis_available:
+        reference_tax(0, rates, thresholds)
     for row, weight in zip(rows, weights):
         group = group_of[row.household.id]
         group_income[group] += weight * row.income
         group_wealth[group] += weight * row.wealth
         group_tax[group] += weight * row.tax
         group_donation[group] += weight * row.donation
-        if tax_basis_available:
+        if tax_basis_available and row.donation:
             saving = tax_saving(row.income, row.donation, rates, thresholds)
             group_cost[group] += weight * (row.donation - saving)
         group_households[group] += weight

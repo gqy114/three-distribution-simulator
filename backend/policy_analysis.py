@@ -410,11 +410,11 @@ def analyze_policy(
     policy_initial_stats = _path_statistics(
         initial_households, intervention_results, policy.rules.debt_half_width, policy_by_year
     )
-    base_current_stats = _path_statistics(
+    base_current_stats = base_initial_stats if grouping.mode == "fixed_initial" else _path_statistics(
         initial_households, baseline_results, baseline.rules.debt_half_width,
         {snapshot.year: snapshot.current_by_id for snapshot in baseline_history},
     )
-    policy_current_stats = _path_statistics(
+    policy_current_stats = policy_initial_stats if grouping.mode == "fixed_initial" else _path_statistics(
         initial_households, intervention_results, policy.rules.debt_half_width,
         {snapshot.year: snapshot.current_by_id for snapshot in intervention_history},
     )

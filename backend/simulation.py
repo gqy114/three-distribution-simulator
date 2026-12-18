@@ -6,6 +6,7 @@
 """
 from dataclasses import dataclass, replace
 from collections.abc import Callable, Mapping
+from bisect import bisect_left
 from math import fsum, isclose, isfinite
 
 from reference import model as reference
@@ -200,12 +201,26 @@ def _audit_flows(rows, opening, closing, scenario, thresholds=None):
     """
     rules = scenario.rules
     effective_thresholds = rules.thresholds if thresholds is None else thresholds
+    active = rules.tax_schedule == "five_bracket"
+    if active:
+        # Independent marginal slices. Check the reference at all knots before use.
+        a, b, c, d = reference.validate_thresholds(effective_thresholds)
+        r, u, v, w, z = reference.validate_rates(scenario.rates)
+
+        def audit_tax(x):
+            return (r*min(x,a) + u*max(0,min(x,b)-a) + v*max(0,min(x,c)-b)
+                    + w*max(0,min(x,d)-c) + z*max(0,x-d))
+
+        for knot in (a,b,c,d,d+1):
+            if audit_tax(knot) != reference.tax(knot, scenario.rates, effective_thresholds):
+                raise ArithmeticError("tax table mismatch")
     for row in rows:
         expected = 0.0
-        if rules.tax_schedule == "five_bracket":
-            args = (scenario.rates, effective_thresholds)
-            expected = (reference.tax(row.income, *args)
-                        - reference.tax_saving(row.income, row.donation, *args))
+        if active:
+            expected = audit_tax(row.income)
+            if row.donation:
+                saving = expected - audit_tax(max(0, row.income - row.donation))
+                expected -= saving
         if not isclose(row.tax, expected, rel_tol=1e-12, abs_tol=1e-8):
             raise ArithmeticError("household tax mismatch")
 
@@ -221,7 +236,21 @@ def _audit_flows(rows, opening, closing, scenario, thresholds=None):
         raise ArithmeticError("weighted donation mismatch")
 
 
-def _policy_path(current, accounts, baseline, policy, intervention_year):
+def _annual_tax(thresholds, rates):
+    bounds = reference.validate_thresholds(thresholds)
+    rates = reference.validate_rates(rates)
+    offsets = (0.,) + tuple(five_bracket_tax(x, bounds, rates) for x in bounds)
+    lower = (0.,) + bounds
+
+    def tax(x):
+        if not isfinite(x) or x < 0:
+            raise ValueError("invalid income")
+        i = bisect_left(bounds, x)
+        return offsets[i] + rates[i] * (x - lower[i])
+    return tax
+
+
+def _policy_path(current, accounts, baseline, policy, intervention_year, prefix=(), stop=None):
     _validate(baseline)
     _validate(policy)
     rules = baseline.rules
@@ -231,8 +260,11 @@ def _policy_path(current, accounts, baseline, policy, intervention_year):
                                 half_width=rules.debt_half_width) for h in current}
     baseline_schedule = _resolve_tax_schedule(baseline)
     policy_schedule = _resolve_tax_schedule(policy)
-    results = []
-    for t in range(baseline.years):
+    results = list(prefix)
+    if prefix:
+        accounts = prefix[-1].accounts
+        current = tuple(row.household for row in prefix[-1].households)
+    for t in range(len(prefix), baseline.years if stop is None else stop):
         year = t + 1
         uses_policy = t >= intervention_year
         scenario = policy if uses_policy else baseline
@@ -240,22 +272,26 @@ def _policy_path(current, accounts, baseline, policy, intervention_year):
         schedule = policy_schedule if uses_policy else baseline_schedule
         thresholds = rules.thresholds if schedule is None else schedule[year]
         active = rules.tax_schedule == "five_bracket"
+        if active:
+            tax_due = _annual_tax(thresholds, scenario.rates)
+        fractions = {g: consumption_fraction(rules, g) for g in reference.GROUPS}
+        growth = 1.05 ** t
         flows = []
         for h in current:
             assets = h.savings + h.fixed_assets
             basis = assets if rules.wealth_basis == "assets" else assets - debts[h.id]
-            income = h.labor0 * 1.05 ** t + 0.02 * basis
+            income = h.labor0 * growth + 0.02 * basis
             if not active:
                 flows.append((h, income, 0.0, 0.0))
                 continue
             gift = 0.0
             if h.group == "high":
-                before = five_bracket_tax(income, thresholds, scenario.rates)
+                before = tax_due(income)
                 amount = scenario.donation_amount(h, t)
                 if not isfinite(amount) or amount < 0:
                     raise ValueError("invalid base donation")
                 gift = min(scenario.intensity * amount, h.savings + income - before)
-            paid = five_bracket_tax(max(0, income - gift), thresholds, scenario.rates)
+            paid = tax_due(max(0, income - gift))
             flows.append((h, income, paid, gift))
         revenue = fsum(h.weight * tax for h, _, tax, _ in flows)
         pool = accounts.charity + fsum(h.weight * d for h, _, _, d in flows)
@@ -276,11 +312,12 @@ def _policy_path(current, accounts, baseline, policy, intervention_year):
             medical = medical_total / recipients if h.group == "low" else 0
             charity = charity_total / recipients if h.group == "low" else 0
             resources = income - paid - gift + medical + charity
-            consumption = consumption_fraction(rules, h.group) * max(0, resources)
+            consumption = fractions[h.group] * max(0, resources)
             liquid = fsum((h.savings, resources, -consumption))
             if -1e-9 < liquid < 0:
                 liquid = 0.0
-            end = replace(h, savings=liquid)
+            end = HouseholdAgent(h.id, h.group, h.people, h.weight, h.labor0, liquid,
+                                 h.fixed_assets, h.epsilon)
             wealth = end.savings + end.fixed_assets - debts[h.id]
             rows.append(HouseholdYear(end, wealth, income, paid, gift, medical, charity, consumption))
         _audit_flows(rows, accounts, closing, scenario, thresholds)
@@ -327,6 +364,6 @@ def compare(households, accounts, baseline, policy, *, intervention_year):
     sample = _check_shared_inputs(
         households, accounts, baseline, policy, intervention_year)
     base = simulate(sample, accounts, baseline)
-    # 从相同初值重放，按年度切换政策，始终保留绝对年份。
-    alternative = _policy_path(sample, accounts, baseline, policy, intervention_year)
+    alternative = _policy_path(sample, accounts, baseline, policy, intervention_year,
+                               base[:intervention_year])
     return base, alternative

@@ -29,7 +29,7 @@ from reference.model import GROUPS
 from .inequality import compute_inequality
 from .simulation import (
     AnnualResult,
-    policy_path,
+    _policy_path,
     simulate,
     tax_thresholds_for,
     validate_scenario,
@@ -132,15 +132,13 @@ def interaction_paths(households, accounts, baseline, *, intervention_year,
         raise ValueError("intervention_year must be an integer within 0..years")
     scenarios = build_interaction_scenarios(
         baseline, secondary_changes=secondary_changes, third_changes=third_changes)
-    return {
-        "S0": simulate(households, accounts, scenarios["S0"]),
-        "S2": policy_path(households, accounts, scenarios["S0"], scenarios["S2"],
-                          intervention_year=intervention_year),
-        "S3": policy_path(households, accounts, scenarios["S0"], scenarios["S3"],
-                          intervention_year=intervention_year),
-        "S23": policy_path(households, accounts, scenarios["S0"], scenarios["S23"],
-                           intervention_year=intervention_year),
-    }
+    sample = tuple(households)
+    base = simulate(sample, accounts, baseline)
+    paths = {"S0": base}
+    for name in ("S2", "S3", "S23"):
+        paths[name] = _policy_path(sample, accounts, baseline, scenarios[name],
+                                   intervention_year, base[:intervention_year])
+    return paths
 
 
 def _household_signature(result: AnnualResult):
@@ -178,10 +176,13 @@ def _validate_paths(paths, intervention_year):
         if [result.year for result in normalized[name]] != years:
             raise ValueError("四组情景的年份必须一致")
     reference = normalized["S0"]
-    signatures = [_household_signature(result) for result in reference]
-    for name in ("S2", "S3", "S23"):
-        for index, result in enumerate(normalized[name]):
-            if _household_signature(result) != signatures[index]:
+    for index, original in enumerate(reference):
+        signature = _household_signature(original)
+        for name in ("S2", "S3", "S23"):
+            result = normalized[name][index]
+            if result is original:
+                continue
+            if _household_signature(result) != signature:
                 raise ValueError(
                     "四组情景必须使用相同初始家庭样本（样本户、分组、权重、人数、基期收入、"
                     "固定资产与扰动一致）")
@@ -295,6 +296,9 @@ def interaction_from_paths(paths, *, baseline, policies, intervention_year,
     for name in _SCENARIO_NAMES:
         per_year = []
         for result in normalized[name]:
+            if name != "S0" and result is normalized["S0"][result.year-1]:
+                per_year.append(metrics_by_scenario["S0"][result.year-1])
+                continue
             if name == "S0" or result.year <= intervention_year:
                 effective = baseline
             else:
@@ -338,15 +342,8 @@ def analyze_interaction(households, accounts, baseline, *, intervention_year,
     """一次性构造四组情景并计算交互效应。"""
     scenarios = build_interaction_scenarios(
         baseline, secondary_changes=secondary_changes, third_changes=third_changes)
-    paths = {
-        "S0": simulate(households, accounts, scenarios["S0"]),
-        "S2": policy_path(households, accounts, scenarios["S0"], scenarios["S2"],
-                          intervention_year=intervention_year),
-        "S3": policy_path(households, accounts, scenarios["S0"], scenarios["S3"],
-                          intervention_year=intervention_year),
-        "S23": policy_path(households, accounts, scenarios["S0"], scenarios["S23"],
-                           intervention_year=intervention_year),
-    }
+    paths = interaction_paths(households, accounts, baseline, intervention_year=intervention_year,
+                              secondary_changes=secondary_changes, third_changes=third_changes)
     report = interaction_from_paths(
         paths, baseline=scenarios["S0"], policies=scenarios,
         intervention_year=intervention_year, group_of=group_of)
