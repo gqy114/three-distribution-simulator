@@ -203,15 +203,21 @@ def government_and_charity_details(
     )
 
 
-def _changed_parameters(baseline: Scenario, policy: Scenario) -> tuple[str, ...]:
-    changed = []
+def _changed_parameters(baseline, policy, year, households):
+    """比较同一年度同一期初家庭上的规则，回调须为纯函数。"""
+    changed = [k for k in vars(baseline.rules) if k != "thresholds"
+               and getattr(baseline.rules,k) != getattr(policy.rules,k)]
     if tuple(baseline.rates) != tuple(policy.rates):
         changed.append("rates")
     if baseline.intensity != policy.intensity:
         changed.append("intensity")
-    for name in vars(baseline.rules):
-        if getattr(baseline.rules, name) != getattr(policy.rules, name):
-            changed.append(name)
+    if tax_thresholds_for(baseline,year) != tax_thresholds_for(policy,year):
+        changed.append("tax_threshold_schedule" if any(
+            x.tax_threshold_schedule is not None for x in (baseline,policy)) else "thresholds")
+    if baseline.donation_amount is not policy.donation_amount and any(
+            h.group=="high" and baseline.donation_amount(h,year-1)!=policy.donation_amount(h,year-1)
+            for h in households):
+        changed.append("donation_amount")
     return tuple(changed)
 
 
@@ -269,8 +275,10 @@ def _diagnose(
     intervention_year: int,
 ) -> tuple[Diagnostic, ...]:
     diagnostics: list[Diagnostic] = []
-    changed = _changed_parameters(baseline, policy)
-    if not changed:
+    per_year = {y:_changed_parameters(baseline, policy, y,
+        initial_households if y==1 else (r.household for r in intervention_results[y-2].households))
+        for y in range(1,baseline.years+1)}
+    if not any(per_year.values()):
         return ()
     donors = sum(household.group == "high" for household in initial_households)
     recipients = sum(household.group == "low" for household in initial_households)
@@ -283,6 +291,11 @@ def _diagnose(
                 {"year": year, "intervention_year": intervention_year},
             ))
             continue
+        changed = per_year[year]
+        if not changed:
+            continue
+        diagnostics.append(Diagnostic("parameter_changed","info",year,
+            "当年适用参数有变化，效果须对照同年结果。",{"parameters":list(changed),"resultChanged": before != after}))
         if recipients == 0:
             diagnostics.append(Diagnostic(
                 "no_eligible_recipients", "warning", year, "样本中没有低收入家庭，无法发生社保医保或公益到账。",
@@ -326,6 +339,8 @@ def _diagnose(
             ))
 
         channel_by_parameter = {
+            "tax_threshold_schedule": ("tax",),
+            "donation_amount": ("donation",),
             "rates": ("tax",),
             "thresholds": ("tax",),
             "tax_base": ("tax",),

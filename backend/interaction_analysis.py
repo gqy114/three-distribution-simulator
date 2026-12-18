@@ -176,6 +176,18 @@ def _validate_paths(paths, intervention_year):
         if [result.year for result in normalized[name]] != years:
             raise ValueError("四组情景的年份必须一致")
     reference = normalized["S0"]
+    initial = reference[0]
+    if not initial.opening_sample or initial.opening_accounts is None:
+        raise ValueError("交互分析缺少可核对的初始家庭样本或期初账户")
+    openings = {h.id: h for h in initial.opening_sample}
+    for name, path in normalized.items():
+        first = path[0]
+        if first.opening_accounts != initial.opening_accounts:
+            raise ValueError(f"{name} 政府、专项或公益期初账户不一致")
+        if len(first.opening_sample) != len(openings) or {h.id:h for h in first.opening_sample} != openings:
+            raise ValueError(f"{name} 必须使用相同初始家庭样本，含逐户储蓄、固定资产及负债扰动")
+        if len(first.households) != len(openings) or {r.household.id for r in first.households} != openings.keys():
+            raise ValueError("初始家庭编号不匹配")
     for index, original in enumerate(reference):
         signature = _household_signature(original)
         for name in ("S2", "S3", "S23"):
@@ -286,7 +298,16 @@ def interaction_from_paths(paths, *, baseline, policies, intervention_year,
     if set(policies) != set(_SCENARIO_NAMES):
         raise ValueError("policies must provide exactly S0, S2, S3 and S23")
     policy_map = {name: policies[name] for name in _SCENARIO_NAMES}
-    policy_map["S0"] = baseline
+    if policies["S0"] != baseline or len(normalized["S0"]) != baseline.years:
+        raise ValueError("基准规则或期限不一致")
+    def factors(name, keys):
+        cfg = policies[name]
+        return {k: getattr(cfg.rules if k in _RULES_FIELDS else cfg, k) for k in keys}
+    expected = build_interaction_scenarios(
+        baseline, secondary_changes=factors("S2", SECONDARY_PARAMETERS),
+        third_changes=factors("S3", THIRD_PARAMETERS))
+    if expected != policy_map:
+        raise ValueError("四情景仅允许指定二次、第三次因素独立变化，联合方案须与两单项一致")
     first_rows = normalized["S0"][0].households
     if group_of is None:
         group_of = {row.household.id: row.household.group for row in first_rows}

@@ -4,7 +4,7 @@
 （policy）自 ``intervention_year`` 起改用另一套规则。``"no_redistribution"``
 只是敏感性情景（关掉二次与三次分配），不是基准情景。金额单位元，权重为代表户数。
 """
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, replace, field
 from collections.abc import Callable, Mapping
 from bisect import bisect_left
 from math import fsum, isclose, isfinite
@@ -142,6 +142,8 @@ class AnnualResult:
     households: tuple[HouseholdYear, ...]
     accounts: Accounts
     balance_error: float
+    opening_sample: tuple = field(default=(), compare=False, repr=False)
+    opening_accounts: Accounts | None = field(default=None, compare=False, repr=False)
 
     @property
     def weighted_population(self):
@@ -326,7 +328,8 @@ def _policy_path(current, accounts, baseline, policy, intervention_year, prefix=
         expected = fsum(row.household.weight * (row.income - row.consumption) for row in rows)
         if not isclose(change, expected, rel_tol=1e-12, abs_tol=1e-6):
             raise ArithmeticError("annual cash ledger does not balance")
-        results.append(AnnualResult(t + 1, tuple(rows), closing, change - expected))
+        results.append(AnnualResult(t + 1, tuple(rows), closing, change - expected,
+                                    tuple(current) if not t else (), accounts if not t else None))
         accounts, current = closing, tuple(row.household for row in rows)
     return tuple(results)
 
