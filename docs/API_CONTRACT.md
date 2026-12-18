@@ -1,0 +1,33 @@
+# 本地教学服务契约 · phase4.1
+
+启动后 GET /openapi.json 输出可生成客户端的请求 Schema，/docs 提供交互表单。响应在[原聚合契约](BACKEND_DATA_CONTRACT.md)上增补。参见[虚拟输入](../examples/phase4-test.json)与[引擎实际响应](../examples/phase4-response.json)。均为教学测试，非统计数据。
+
+| 路径 | 方法与请求 | 返回内容 |
+|---|---|---|
+| /api/health | GET | 状态、版本、能力和规模限制 |
+| /api/parameters | GET | 参数元数据、五个实验模板、恢复指令和测试文件来源 |
+| /api/simulate | POST Run | single 数组、专项及公益流水、可选追踪 |
+| /api/compare | POST Comparison | baseline、intervention、policyEffects、diagnostics、funding、interpretation |
+| /api/export | POST Comparison | 同一比较结构的 UTF-8 JSON 附件 |
+| /api/experiments | POST Batch | experiments 中各项终期和累计指标 |
+| /api/interaction | POST Interaction | years 中逐年四情景交互项和确定性说明 |
+
+## 请求
+
+用 application/json，提供 Content-Length，最大 4 MiB。拒绝未知字段、布尔冒充数值和非有限数值。金额输入为元，率为小数。仅使用匿名虚拟编号。
+
+- Run 必填 years（0～50）、households（1～5000户）、accounts、baseline、grouping。可选 seed 仅用于标记外部固定样本，mode 为 ordinary 或 professional，cache 默认关闭，track 是最多10个家庭编号。户字段和账户见样例。不会生成或上传样本。
+- baseline 显式指定税表、财富基数、消费、负债扰动带、捐赠及给付选项。donation_yuan 为统一元值或高收入户 ID 映射至长度为 years 的年度金额数组。spending_fraction 支持比例或按五组英文标识给出的对象。tax_threshold_schedule 按第1至N年列出四个门槛。独立敏感性实验仅走 simulate，指定 no_redistribution、零税率与零强度，省略税档和转移项。
+- grouping 仅支持 annual_income。fixed_initial 沿用初始组。fixed_threshold 或 weighted_quantile 必须另给 initial_incomes 对象，覆盖全部 ID。动态分组阈值数组从第0年开始。分组仅用于统计，不改变税、捐赠及给付资格。
+- Comparison 另传 intervention_year 和 policy（只写要调整的字段）。基准须为 five_bracket 和 1500。可选 template 为 reset、tax、gift、joint、timing。reset 传空 policy，其他模板显式传数值，timing 复用相同非空政策，只改变切换年份。两个模式使用同一计算服务。
+- Batch 在 Run 上加入 intervention_year 和 experiments，如 [{"id":"A","changes":{"intensity":2}}]，各项可另给 intervention_year，最多8项。Interaction 加入 intervention_year、secondary 和 third，例如 {"medical_standard":2000} 与 {"intensity":2}。四情景交互至少1年。两类分析使用固定初始组，不开启缓存和追踪。数值仅为测试示例。
+
+## 响应
+
+第0年为初始快照，年度流量不可用。第1年劳动收入使用基期值。切换 N 表示第 N 年末仍相同，首个可能变化为 N+1。年份切换直接索引返回数组。
+
+- groups[].assets 和 netWealthWan 分别为总资产与净财富，单位万元。wealthShare 使用净财富分母。householdShare 以户为分母，populationShare 以人数为分母。未定义比率不可用于绘图。GDP 明确不可用。
+- incomeTotal、taxTotal、donationTotal、medicalTransferTotal、charityTransferTotal、disposableIncome、debt、netWealth 等指标以各自 unit 为准。可支配资源已扣捐赠，含实际现金转移。专项和公益余额见 funding，年末 y 取下标 y−1。专项未按统计组分摊。第0年不提供年度不平等分析，之后 inequality 含税前、税后资源和净财富基尼。无效指标用 available=false、value=null 和 reason 表示。
+- interpretation 比较同年同统计组，绝对变化为政策减基准，占比和税率用百分点。不计算相对增长，不评价优劣。tracking 按情景及 ID 索引，存量元，flows 元/户/年，第0年 flows 为 null。difference 为同户数值差，组别见各自轨迹。
+- 每个进程只接受一个计算任务，最多100万户年路径量。90秒后停止等待，后台线程仍持有计算名额直至退出。可继续查询健康状态。无持久队列。错误结构为 {"error":{"code":"BUSY","message":"正在计算其他实验，请稍后重试"}}。413 SIZE_LIMIT 或 WORK_LIMIT，415 JSON_REQUIRED，422 INVALID_INPUT 或 INVALID_MODEL，429 BUSY，504 TIMEOUT，500 INTERNAL。
+
