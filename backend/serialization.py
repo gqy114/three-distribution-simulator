@@ -6,6 +6,7 @@ from typing import Any, Mapping
 
 from reference.model import GROUPS
 
+from .units import changes, POINTS
 from .grouping import GroupingConfig, build_group_history
 from .policy_analysis import (
     FundingDetails,
@@ -200,6 +201,7 @@ def _effect_payload(effect: MetricEffect) -> dict[str, Any]:
         "baseline": _metric(effect.baseline),
         "intervention": _metric(effect.intervention),
         "effect": _metric(effect.effect),
+        **changes(effect.baseline,effect.intervention,effect.effect.unit==POINTS),
     }
 
 

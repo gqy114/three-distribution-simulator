@@ -15,7 +15,7 @@ import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from math import isfinite
+from math import isfinite, fsum
 from pathlib import Path
 
 from reference.model import GROUPS
@@ -400,6 +400,7 @@ def capture_experiment(
             dict(output_summary or {}), ensure_ascii=False, allow_nan=False))
     except (TypeError, ValueError) as error:
         raise ValueError("output_summary must be JSON-serializable without NaN/Infinity") from error
+    summary["sampleMetadata"] = sample_metadata(households)
     rules_payload = _serialize_rules(baseline.rules)
     rules_payload["intensity"] = float(baseline.intensity)
     schedule = baseline.tax_threshold_schedule
@@ -621,3 +622,10 @@ def load_experiment(path) -> ExperimentRecord:
     except json.JSONDecodeError as error:
         raise ValueError("invalid experiment JSON: " + str(error)) from error
     return experiment_record_from_dict(data)
+
+def sample_metadata(households):
+    return {"weightedHouseholds":fsum(h.weight for h in households),
+            "weightedPopulation":fsum(h.weight*h.people for h in households),
+            "weightRule":"户权重为代表户数，人口按户权重乘人数加总",
+            "source":"调用方提供，复现需另提供摘要匹配的样本",
+            "confirmationStatus":"实验输入，未作现实校准","currency":"CNY"}

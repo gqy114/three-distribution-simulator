@@ -22,7 +22,8 @@ from pathlib import Path
 
 from reference.model import GROUPS
 
-from .experiment_store import ExperimentRecord
+from .experiment_store import ExperimentRecord, sample_metadata, DonationPolicy, _serialize_rules
+from .units import changes, POINTS, PERCENT_SCALE
 from .experiments import run_experiments
 from .interaction_analysis import analyze_interaction, snapshot_metrics
 from .simulation import Accounts, Scenario, policy_path, simulate
@@ -40,6 +41,7 @@ GROUP_FIELDS = (
 EFFECT_FIELDS = (
     "experimentId", "description", "year", "metric", "unit",
     "baseline", "baselineAvailable", "intervention", "interventionAvailable",
+    "metricName","absoluteChange","relativeChange","relativeReason","percentagePointChange",
     "effect", "effectUnit", "effectAvailable", "effectReason",
 )
 INTERACTION_FIELDS = (
@@ -139,14 +141,14 @@ def write_group_statistics_csv(path, results) -> Path:
 
 
 def _difference(first: Metric, second: Metric, *, share: bool) -> Metric:
-    unit = "percentage_point" if share else first.unit
+    unit = POINTS if share else first.unit
     if not first.available or not second.available:
         reasons = []
         for metric in (first, second):
             if not metric.available and metric.reason and metric.reason not in reasons:
                 reasons.append(metric.reason)
         return Metric.unavailable(unit, "；".join(reasons) or "指标不可用")
-    scale = 100.0 if share else 1.0
+    scale = PERCENT_SCALE if share else 1.0
     return Metric((first.value - second.value) * scale, unit)
 
 
@@ -163,33 +165,31 @@ def _policy_effect_rows(experiment_id: str, description: str, baseline, policy,
             m0 = z0.get(key)
             m1 = z1.get(key)
             if m0 is None or m1 is None:
-                rows.append({
-                    "experimentId": experiment_id, "description": description,
-                    "year": year, "metric": key, "unit": "",
-                    "baseline": "", "baselineAvailable": "false",
-                    "intervention": "", "interventionAvailable": "false",
-                    "effect": "", "effectUnit": "", "effectAvailable": "false",
-                    "effectReason": "missing",
-                })
-                continue
+                raise ValueError("比较情景指标集合不同")
             share = key.endswith("_share")
             effect = _difference(m1, m0, share=share)
-            rows.append({
-                "experimentId": experiment_id,
-                "description": description,
-                "year": year,
-                "metric": key,
-                "unit": m0.unit,
-                "baseline": _cell_number(m0),
-                "baselineAvailable": "true" if m0.available else "false",
-                "intervention": _cell_number(m1),
-                "interventionAvailable": "true" if m1.available else "false",
-                "effect": _cell_number(effect),
-                "effectUnit": effect.unit,
-                "effectAvailable": "true" if effect.available else "false",
-                "effectReason": "" if effect.available else (effect.reason or "unavailable"),
-            })
+            rows.append(dict(experimentId=experiment_id,description=description,
+                year=year,metric=key,metricName=metric_name(key),unit=m0.unit,
+                baseline=m0.value,baselineAvailable=m0.available,
+                intervention=m1.value,interventionAvailable=m1.available,
+                effect=effect.value,effectUnit=effect.unit,effectAvailable=effect.available,
+                effectReason=effect.reason,**changes(m0,m1,share)))
     return rows
+
+
+def metric_name(key):
+    prefix,name=key.split(":")
+    labels=dict(zip(("total",*GROUPS),("全部","低收入","中低收入","中等收入","中高收入","高收入")))
+    names=dict(net_wealth="净财富",government_tax="实收所得税",donation="捐赠",medical_transfer="社保医保到账",
+               charity_transfer="公益到账",mean_income="户均初次收入",net_wealth_share="净财富占比",
+               income_gini_pretax="税前收入基尼",income_gini_posttax="可支配收入基尼",wealth_gini="财富基尼",
+               middle_household_share="中等收入户数占比",middle_population_share="中等收入人口占比",
+               high_low_mean_income_ratio="高低收入组户均收入比")
+    return labels[prefix]+"·"+names[name]
+
+
+def _effect_csv(path,rows):
+    return _write_csv(path,EFFECT_FIELDS,({k:str(v).lower() if isinstance(v,bool) else v for k,v in r.items()} for r in rows))
 
 
 def write_policy_effects_csv(path, baseline_path_results, policy_path_results, *,
@@ -201,7 +201,7 @@ def write_policy_effects_csv(path, baseline_path_results, policy_path_results, *
     rows = _policy_effect_rows(
         experiment_id, description, baseline, policy,
         baseline_path_results, policy_path_results, intervention_year, group_of)
-    return _write_csv(Path(path), EFFECT_FIELDS, rows)
+    return _effect_csv(Path(path),rows)
 
 
 def write_interaction_effects_csv(path, report, *, experiment_id="interaction",
@@ -279,6 +279,7 @@ def export_experiment_bundle(directory, *, record: ExperimentRecord, households,
         resolved_group_of = dict(group_of)
         if set(resolved_group_of) != {household.id for household in households}:
             raise ValueError("group_of must provide exactly one group per household id")
+    record.verify_sample(households,accounts)
     target = Path(directory)
     target.mkdir(parents=True, exist_ok=True)
     results = run_experiments(
@@ -297,10 +298,9 @@ def export_experiment_bundle(directory, *, record: ExperimentRecord, households,
         target / "annual_statistics.csv", results)
     paths["group_statistics.csv"] = write_group_statistics_csv(
         target / "group_statistics.csv", results)
-    paths["policy_effects.csv"] = write_policy_effects_csv(
-        target / "policy_effects.csv", baseline_path, comparison_path,
-        baseline=baseline, policy=policy, intervention_year=intervention_year,
-        group_of=resolved_group_of)
+    rows=_policy_effect_rows("policy","政策干预情景 − 基准情景",baseline,policy,
+        baseline_path,comparison_path,intervention_year,resolved_group_of)
+    paths["policy_effects.csv"]=_effect_csv(target/"policy_effects.csv",rows)
     paths["interaction_effects.csv"] = write_interaction_effects_csv(
         target / "interaction_effects.csv", report)
     paths["experiment_config.json"] = write_experiment_config_json(
@@ -364,22 +364,20 @@ def export_experiment_bundle(directory, *, record: ExperimentRecord, households,
             "flows": "CNY/year",
             "wealthBasis": "net_wealth",
         },
-        "initialSample": {
-            "id": record.initial_sample_id,
-            "checksum": record.initial_sample_checksum,
-            "householdCount": record.household_count,
-        },
+        "initialSample": {**record.to_dict()["initialSample"],**sample_metadata(households)},
+        "metadata":{k:v for k,v in record.to_dict().items() if k not in ("outputSummary","initialSample","interventionYear")},
+        "effectGrouping":"initial" if group_of is None else "external_fixed",
+        "policyConfiguration":{"rules":_serialize_rules(policy.rules),"intensity":policy.intensity,
+           "rates":policy.rates,"taxThresholdSchedule":policy.tax_threshold_schedule,
+           "donationPolicy":policy.donation_amount.to_dict() if isinstance(policy.donation_amount,DonationPolicy)
+                else {"requiresExternalCallback":True}},
         "policyEffects": {
-            "experimentId": "policy",
+            "version":"1.1","experimentId": "policy",
             "description": "政策干预情景 − 基准情景",
             "byYear": [
-                {"year": result.year, "metrics": {
-                    key: _metric_json(metric)
-                    for key, metric in sorted(snapshot_metrics(
-                        result, baseline if result.year <= intervention_year else policy,
-                        resolved_group_of).items())
-                }}
-                for result in comparison_path
+                {"year": y, "metrics": {r["metric"]:dict(r,value=r["intervention"],available=r["interventionAvailable"],
+                    reason=None if r["interventionAvailable"] else r["effectReason"]) for r in rows if r["year"]==y}}
+                for y in range(1,baseline.years+1)
             ],
         },
         "interaction": interaction_payload,

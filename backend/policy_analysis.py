@@ -6,6 +6,7 @@ from typing import Mapping
 
 from reference.model import GROUPS
 
+from .units import POINTS, PERCENT_SCALE
 from .grouping import GroupingConfig, build_group_history
 from .simulation import (
     Accounts,
@@ -111,9 +112,9 @@ def _group_effects(
             _effect(before[group].mean_net_wealth, after[group].mean_net_wealth,
                     unit="CNY/household"),
             _effect(before[group].net_wealth_share, after[group].net_wealth_share,
-                    unit="pp", multiplier=100),
+                    unit=POINTS, multiplier=PERCENT_SCALE),
             _effect(before[group].population_share, after[group].population_share,
-                    unit="pp", multiplier=100),
+                    unit=POINTS, multiplier=PERCENT_SCALE),
             _effect(before[group].tax_total, after[group].tax_total, unit="CNY/year"),
             _effect(before[group].donation_total, after[group].donation_total, unit="CNY/year"),
             _effect(before[group].medical_transfer_total, after[group].medical_transfer_total,
