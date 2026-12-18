@@ -11,7 +11,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
-from .parameters import PARAMETERS, TEMPLATES
+from .parameters import PARAMETERS, TEMPLATES, capabilities
+from .errors import Invalid, classify, validate_request
 from .requests import Batch, Comparison, Interaction, Run
 from .service import VERSION, Baselines, calculate
 
@@ -27,9 +28,9 @@ slot = BoundedSemaphore(1)
 cache = Baselines()
 
 
-def error(status, code, message):
+def error(status, code, message,field=None):
     return JSONResponse(
-        {"error": {"code": code, "message": message}}, status_code=status
+        {"error": {"code": code, "message": message,"field":field,"details":{}}}, status_code=status
     )
 
 
@@ -55,13 +56,13 @@ async def limit(request: Request, call_next):
 
 @app.exception_handler(RequestValidationError)
 async def invalid(request, exc):
-    field = ".".join(map(str, exc.errors()[0]["loc"][:4]))[:100]
-    return error(
-        422, "INVALID_INPUT", f"请检查字段 {field} 是否完整、类型和范围是否正确"
-    )
+    first=exc.errors()[0]
+    issue=classify(first["loc"],first["type"])
+    return error(422,issue.code,issue.message,issue.field)
 
 
 def encode(req):
+    validate_request(req)
     result = calculate(req, cache)
     return json.dumps(
         result, ensure_ascii=False, allow_nan=False, separators=(",", ":")
@@ -88,8 +89,14 @@ async def execute(req, download=False):
         raw = await asyncio.wait_for(asyncio.wrap_future(job), timeout=90)
     except TimeoutError:
         return error(504, "TIMEOUT", "计算超时，请缩小实验规模")
-    except (ValueError, TypeError, KeyError, ArithmeticError):
-        return error(422, "INVALID_MODEL", "请检查家庭、税档、政策年份、分组或账户配置")
+    except Invalid as exc:
+        return error(422,exc.code,exc.message,exc.field)
+    except ArithmeticError:
+        logging.getLogger(__name__).exception("calculation failed")
+        return error(422,"UNAVAILABLE_RESULT","结果无法计算，请检查数值范围。")
+    except (ValueError,TypeError,KeyError):
+        logging.getLogger(__name__).info("invalid experiment",exc_info=True)
+        return error(422,"INVALID_EXPERIMENT","实验配置不兼容，请核对样本编号、模板和政策组合。","request")
     except Exception:
         logging.getLogger(__name__).exception("simulation failed")
         return error(500, "INTERNAL", "计算失败，请联系维护人员")
@@ -104,6 +111,7 @@ def health():
     return {
         "status": "ok",
         "version": VERSION,
+        "parameterCapabilities":capabilities(),
         "maxYears": 50,
         "maxHouseholds": 5000,
         "capabilities": [
@@ -145,6 +153,7 @@ async def export(req: Comparison):
 @app.get("/api/parameters")
 def parameters():
     return {
+        "capabilities":capabilities(),
         "parameters": PARAMETERS,
         "templates": TEMPLATES,
         "reset": {"policy": {}, "template": "reset"},

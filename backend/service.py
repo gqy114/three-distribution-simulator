@@ -8,7 +8,7 @@ from hashlib import sha256
 from .experiments import ALLOWED_CHANGES, ExperimentSpec, run_experiments
 from .grouping import build_group_history
 from .interaction_analysis import analyze_interaction, build_policy_scenario
-from .parameters import template_changes
+from .parameters import template_changes, capabilities
 from .policy_analysis import government_and_charity_details
 from .requests import Batch, Comparison, Interaction, Run
 from .serialization import (
@@ -168,8 +168,6 @@ def calculate(req, cache):
         )
     if req.track:
         result["tracking"] = tracks
-    result["capabilities"] = {
-        "supportedParameters": ["scenario", "strength", "intervention"]
-    }
+    result["capabilities"]=capabilities()
     result["cache"] = status
     return result
