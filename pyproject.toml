@@ -15,3 +15,7 @@ dependencies = []
 [tool.setuptools.packages.find]
 include = ["backend*", "reference*"]
 namespaces = true
+
+[project.optional-dependencies]
+api = ["fastapi>=0.115,<1", "pydantic>=2.10,<3", "uvicorn>=0.34,<1"]
+test = ["httpx>=0.28,<1"]

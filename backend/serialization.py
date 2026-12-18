@@ -291,6 +291,14 @@ def build_comparison_payload(
         initial_households, initial_accounts, baseline, policy,
         intervention_year=intervention_year,
     )
+    return comparison_from_paths(initial_households, initial_accounts, baseline, policy,
+                                 baseline_results, intervention_results, intervention_year,
+                                 grouping, initial_incomes)
+
+
+def comparison_from_paths(initial_households, initial_accounts, baseline, policy,
+                          baseline_results, intervention_results, intervention_year,
+                          grouping, initial_incomes):
     analysis = analyze_policy(
         initial_households, initial_accounts, baseline_results, intervention_results,
         baseline, policy, intervention_year=intervention_year, grouping=grouping,
