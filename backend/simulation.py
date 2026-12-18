@@ -28,7 +28,7 @@ def first_affected_snapshot(intervention_year: int) -> int:
     return intervention_year + 1
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class HouseholdAgent:
     id: str
     group: str
@@ -124,7 +124,7 @@ class Scenario:
     tax_threshold_schedule: Mapping | tuple | None = None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class HouseholdYear:
     household: HouseholdAgent  # 年末家庭快照，household.savings 为年末储蓄
     wealth: float
@@ -210,8 +210,15 @@ def _audit_flows(rows, opening, closing, scenario, thresholds=None):
         r, u, v, w, z = reference.validate_rates(scenario.rates)
 
         def audit_tax(x):
-            return (r*min(x,a) + u*max(0,min(x,b)-a) + v*max(0,min(x,c)-b)
-                    + w*max(0,min(x,d)-c) + z*max(0,x-d))
+            # 分段独立复核，避免每户反复计算五个 min/max。
+            total=r*(x if x<=a else a)
+            if x<=a:return total
+            total+=u*((x if x<=b else b)-a)
+            if x<=b:return total
+            total+=v*((x if x<=c else c)-b)
+            if x<=c:return total
+            total+=w*((x if x<=d else d)-c)
+            return total if x<=d else total+z*(x-d)
 
         for knot in (a,b,c,d,d+1):
             if audit_tax(knot) != reference.tax(knot, scenario.rates, effective_thresholds):

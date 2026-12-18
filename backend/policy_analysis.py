@@ -131,8 +131,9 @@ def _path_statistics(
     results: tuple[AnnualResult, ...],
     debt_half_width: float,
     current_by_year: Mapping[int, Mapping[str, str]],
+    prefix=(),
 ) -> tuple[AnnualStatistics, ...]:
-    initial = aggregate_snapshot(
+    initial = prefix[0] if prefix else aggregate_snapshot(
         0, initial_households, debt_half_width=debt_half_width,
         group_assignments=current_by_year[0],
     )
@@ -141,9 +142,9 @@ def _path_statistics(
             result.year, result.households, debt_half_width=debt_half_width,
             group_assignments=current_by_year[result.year],
         )
-        for result in results
+        for result in results[max(0,len(prefix)-1):]
     )
-    return (initial, *annual)
+    return (initial, *prefix[1:], *annual)
 
 
 def government_and_charity_details(
@@ -392,6 +393,7 @@ def analyze_policy(
     intervention_year: int,
     grouping: GroupingConfig,
     initial_incomes: Mapping[str, float] | None = None,
+    histories=None,
 ) -> PolicyAnalysis:
     baseline.rules.check()
     policy.rules.check()
@@ -407,12 +409,13 @@ def analyze_policy(
         if year <= intervention_year and before != after:
             raise ValueError("baseline and intervention paths must match before intervention")
 
-    baseline_history = build_group_history(
-        initial_households, baseline_results, grouping, initial_incomes=initial_incomes
-    )
-    intervention_history = build_group_history(
-        initial_households, intervention_results, grouping, initial_incomes=initial_incomes
-    )
+    if histories is None:
+        histories=tuple(build_group_history(initial_households,path,grouping,initial_incomes=initial_incomes)
+                        for path in (baseline_results,intervention_results))
+    baseline_history,intervention_history=histories
+    common=intervention_year+1
+    if baseline.rules.debt_half_width!=policy.rules.debt_half_width:
+        raise ValueError("两情景须共用初始化负债规则")
     initial_groups = {household.id: household.group for household in initial_households}
     base_by_year = {0: initial_groups}
     policy_by_year = {0: initial_groups}
@@ -424,7 +427,7 @@ def analyze_policy(
         initial_households, baseline_results, baseline.rules.debt_half_width, base_by_year
     )
     policy_initial_stats = _path_statistics(
-        initial_households, intervention_results, policy.rules.debt_half_width, policy_by_year
+        initial_households, intervention_results, policy.rules.debt_half_width, policy_by_year, base_initial_stats[:common]
     )
     base_current_stats = base_initial_stats if grouping.mode == "fixed_initial" else _path_statistics(
         initial_households, baseline_results, baseline.rules.debt_half_width,
@@ -432,7 +435,7 @@ def analyze_policy(
     )
     policy_current_stats = policy_initial_stats if grouping.mode == "fixed_initial" else _path_statistics(
         initial_households, intervention_results, policy.rules.debt_half_width,
-        {snapshot.year: snapshot.current_by_id for snapshot in intervention_history},
+        {snapshot.year: snapshot.current_by_id for snapshot in intervention_history}, base_current_stats[:common],
     )
 
     effects = []

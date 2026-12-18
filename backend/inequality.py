@@ -52,7 +52,7 @@ def weighted_gini(values, weights, *, unit: str = "ratio") -> Metric:
     total_value = fsum(weight * value for weight, value in zip(weights, values))
     if total_value <= 0:
         return Metric.unavailable(unit, "加权总量非正，基尼系数不可用")
-    order = sorted(range(len(values)), key=lambda index: (values[index], index))
+    order = sorted(range(len(values)), key=values.__getitem__)
     weighted_sum = 0.0
     cumulative = 0.0
     for index in order:
@@ -152,6 +152,8 @@ def compute_inequality(
     tax_basis_available = rates is not None and thresholds is not None
     if tax_basis_available:
         reference_tax(0, rates, thresholds)
+        from .simulation import _annual_tax
+        tax_due = _annual_tax(thresholds, rates)
     for row, weight in zip(rows, weights):
         group = group_of[row.household.id]
         group_income[group] += weight * row.income
@@ -159,7 +161,7 @@ def compute_inequality(
         group_tax[group] += weight * row.tax
         group_donation[group] += weight * row.donation
         if tax_basis_available and row.donation:
-            saving = tax_saving(row.income, row.donation, rates, thresholds)
+            saving = tax_due(row.income) - tax_due(max(0, row.income-row.donation))
             group_cost[group] += weight * (row.donation - saving)
         group_households[group] += weight
         group_population[group] += weight * row.household.people

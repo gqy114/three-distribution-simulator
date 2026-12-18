@@ -1,5 +1,6 @@
 """Weighted snapshot statistics without changing simulation state or rules."""
 
+from typing import NamedTuple
 from dataclasses import dataclass, replace
 from math import fsum, isclose, isfinite
 from typing import Mapping
@@ -85,8 +86,7 @@ class AnnualStatistics:
     groups: tuple[GroupStatistics, ...]
 
 
-@dataclass(frozen=True)
-class _Observation:
+class _Observation(NamedTuple):
     household: HouseholdAgent
     group: str
     savings: float
@@ -182,13 +182,14 @@ def aggregate_snapshot(
     """Aggregate one initial or year-end snapshot; year-zero flows stay unavailable."""
     if not isfinite(debt_half_width) or not 0 <= debt_half_width < 0.30:
         raise ValueError("debt_half_width must be explicitly configured in [0, 0.30)")
+    if any(isinstance(row,HouseholdYear) != (year>0) for row in rows):
+        raise ValueError("快照类型与年份不符")
     observations = _observations(year, tuple(rows), debt_half_width, group_assignments)
     count = len(observations)
 
     def weighted_sum(items: tuple[_Observation, ...], field: str, unit: str) -> Metric:
         return _sum_metric(
-            [getattr(item, field) * item.household.weight for item in items
-             if getattr(item, field) is not None],
+            [getattr(item, field) * item.household.weight for item in items],
             unit,
         )
 
@@ -216,8 +217,11 @@ def aggregate_snapshot(
     charity = flow_metric(observations, "charity", "CNY/year")
 
     groups = []
+    buckets = {group:[] for group in GROUPS}
+    for item in observations:
+        buckets[item.group].append(item)
     for group in GROUPS:
-        items = tuple(item for item in observations if item.group == group)
+        items = buckets[group]
         group_households = _sum_metric(
             [item.household.weight for item in items], "household"
         )
@@ -306,7 +310,7 @@ def aggregate_snapshot(
         ]
     visualizable = wealth.value > 0 and nonnegative_wealth
     reason = None if visualizable else (
-        "总净财富非正" if wealth.value <= 0 else "存在负净财富组，不能绘制为正值构成图"
+        "总净财富非正（为零）" if wealth.value == 0 else "总净财富非正（为负）" if wealth.value < 0 else "存在负净财富组，不能绘制为正值构成图"
     )
     if not visualizable:
         groups = [

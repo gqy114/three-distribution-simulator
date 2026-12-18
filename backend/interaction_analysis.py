@@ -227,9 +227,11 @@ def snapshot_metrics(result: AnnualResult, effective, group_of) -> dict[str, Met
         fsum(weight * row.medical for weight, row in zip(weights, rows)), "CNY/year")
     metrics["total:charity_transfer"] = Metric(
         fsum(weight * row.charity for weight, row in zip(weights, rows)), "CNY/year")
+    buckets = {g:[] for g in GROUPS}
+    for row,weight in zip(rows,weights):
+        buckets[group_of[row.household.id]].append((row,weight))
     for group in GROUPS:
-        pairs = [(row, weight) for row, weight in zip(rows, weights)
-                 if group_of[row.household.id] == group]
+        pairs = buckets[group]
         weight_sum = fsum(weight for _, weight in pairs)
         group_wealth = fsum(weight * row.wealth for row, weight in pairs)
         group_income = fsum(weight * row.income for row, weight in pairs)

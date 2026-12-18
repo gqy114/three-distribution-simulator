@@ -300,17 +300,19 @@ def build_comparison_payload(
 
 def comparison_from_paths(initial_households, initial_accounts, baseline, policy,
                           baseline_results, intervention_results, intervention_year,
-                          grouping, initial_incomes):
-    analysis = analyze_policy(
-        initial_households, initial_accounts, baseline_results, intervention_results,
-        baseline, policy, intervention_year=intervention_year, grouping=grouping,
-        initial_incomes=initial_incomes,
-    )
+                          grouping, initial_incomes, history_out=None):
     baseline_groups = build_group_history(
         initial_households, baseline_results, grouping, initial_incomes=initial_incomes
     )
     intervention_groups = build_group_history(
         initial_households, intervention_results, grouping, initial_incomes=initial_incomes
+    )
+    if history_out is not None:
+        history_out.extend((baseline_groups,intervention_groups))
+    analysis = analyze_policy(
+        initial_households, initial_accounts, baseline_results, intervention_results,
+        baseline, policy, intervention_year=intervention_year, grouping=grouping,
+        initial_incomes=initial_incomes, histories=(baseline_groups,intervention_groups),
     )
     baseline_timeline = [
         _snapshot_payload(
