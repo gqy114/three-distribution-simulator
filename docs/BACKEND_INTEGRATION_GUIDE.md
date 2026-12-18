@@ -30,4 +30,3 @@ $result.intervention[16].groups[0]
 在安装服务依赖的环境中运行 `python -B -m scripts.phase4_http --example` 可通过真实回环端口刷新一年示例。加 `--fixture 临时文件名` 输出三户50年 JSON。CI 在一次性检出中交给前端契约测试。现有页面尚未绑定服务，网络请求、取消和课堂设备显示需由前端协作者验收。
 
 [接口字段与限制](API_CONTRACT.md) · [阶段报告](PHASE4_BACKEND_REPORT.md)
-

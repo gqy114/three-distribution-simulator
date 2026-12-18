@@ -30,4 +30,3 @@
 - incomeTotal、taxTotal、donationTotal、medicalTransferTotal、charityTransferTotal、disposableIncome、debt、netWealth 等指标以各自 unit 为准。可支配资源已扣捐赠，含实际现金转移。专项和公益余额见 funding，年末 y 取下标 y−1。专项未按统计组分摊。第0年不提供年度不平等分析，之后 inequality 含税前、税后资源和净财富基尼。无效指标用 available=false、value=null 和 reason 表示。
 - interpretation 比较同年同统计组，绝对变化为政策减基准，占比和税率用百分点。不计算相对增长，不评价优劣。tracking 按情景及 ID 索引，存量元，flows 元/户/年，第0年 flows 为 null。difference 为同户数值差，组别见各自轨迹。
 - 每个进程只接受一个计算任务，最多100万户年路径量。90秒后停止等待，后台线程仍持有计算名额直至退出。可继续查询健康状态。无持久队列。错误结构为 {"error":{"code":"BUSY","message":"正在计算其他实验，请稍后重试"}}。413 SIZE_LIMIT 或 WORK_LIMIT，415 JSON_REQUIRED，422 INVALID_INPUT 或 INVALID_MODEL，429 BUSY，504 TIMEOUT，500 INTERNAL。
-
