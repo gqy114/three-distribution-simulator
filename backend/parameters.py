@@ -1,11 +1,17 @@
 """Two presentation levels over the same validated domain configuration."""
 
 from reference.model import DEFAULT_RATES
-from .requests import Changes,Secondary,Third
+from .requests import Changes, Secondary, Third
 
-POLICY_FIELDS=tuple(Changes.model_fields)
-ALIASES={"scenario":"template","strength":"intensity","amount":"donation_yuan",
-         "intervention":"intervention_year","tax_rates":"rates","tax_thresholds":"thresholds"}
+POLICY_FIELDS = tuple(Changes.model_fields)
+ALIASES = {
+    "scenario": "template",
+    "strength": "intensity",
+    "amount": "donation_yuan",
+    "intervention": "intervention_year",
+    "tax_rates": "rates",
+    "tax_thresholds": "thresholds",
+}
 
 SOURCE = "docs/PARAMETERS.md"
 
@@ -25,22 +31,50 @@ def item(
     source=SOURCE,
     step=None,
 ):
-    field=key.split(".")[1] if key.startswith("baseline.") else key
-    if field in ("tax_base","deduction","medical_scope","donation_funding","grouping.income_measure"):
-        editable=False
-    policy=field in POLICY_FIELDS or field=="intervention_year"
-    category=("READ_ONLY" if not editable else "POLICY" if policy else
-              "INITIALIZATION" if field in ("households","accounts","seed","initial_incomes","debt_half_width","years") else "MODEL")
+    field = key.split(".")[1] if key.startswith("baseline.") else key
+    if field in (
+        "tax_base",
+        "deduction",
+        "medical_scope",
+        "donation_funding",
+        "grouping.income_measure",
+    ):
+        editable = False
+    policy = field in POLICY_FIELDS or field == "intervention_year"
+    category = (
+        "READ_ONLY"
+        if not editable
+        else "POLICY"
+        if policy
+        else "INITIALIZATION"
+        if field
+        in (
+            "households",
+            "accounts",
+            "seed",
+            "initial_incomes",
+            "debt_half_width",
+            "years",
+        )
+        else "MODEL"
+    )
     return {
-        "supportsIntervention":policy,
-        "requiresReinitialization":category in ("MODEL","INITIALIZATION"),
+        "supportsIntervention": policy,
+        "requiresReinitialization": category in ("MODEL", "INITIALIZATION"),
         "implemented": True,
-        "policyPath": ("policy."+field if field in POLICY_FIELDS else field) if policy else None,
-        "range":desc,
+        "policyPath": ("policy." + field if field in POLICY_FIELDS else field)
+        if policy
+        else None,
+        "range": desc,
         "key": key,
         "label": label,
         "description": desc,
-        "unit": {"元":"CNY","元/年":"CNY/household/year","元/户/年":"CNY/household/year","户":"household"}.get(unit,unit),
+        "unit": {
+            "元": "CNY",
+            "元/年": "CNY/household/year",
+            "元/户/年": "CNY/household/year",
+            "户": "household",
+        }.get(unit, unit),
         "category": category,
         "visibility": "ordinary" if core else "professional",
         "defaultValue": default,
@@ -224,8 +258,8 @@ TEMPLATES = [
         "name": name,
         "purpose": purpose,
         "changes": changes,
-        "topLevel":["intervention_year"] if key=="timing" else [],
-        "requiresPolicy":key=="timing",
+        "topLevel": ["intervention_year"] if key == "timing" else [],
+        "requiresPolicy": key == "timing",
         "keep": "保持家庭、账户及未列参数一致",
         "observe": observe,
         "question": question,
@@ -286,10 +320,20 @@ def template_changes(name, values, baseline):
         raise ValueError("仅提高第五档")
     return values
 
+
 def capabilities():
-    fields={p["key"] for p in PARAMETERS if p["editable"]}
-    return {"supportedParameters":sorted(fields|set(ALIASES)|set(ALIASES.values())|set(POLICY_FIELDS)|
-              {"medical_standard","spending_fraction","wealth_basis"}),
-            "aliases":ALIASES,"policyFields":list(POLICY_FIELDS),
-            "secondary":list(Secondary.model_fields),"third":list(Third.model_fields),
-            "outputLevels":["summary","full"]}
+    fields = {p["key"] for p in PARAMETERS if p["editable"]}
+    return {
+        "supportedParameters": sorted(
+            fields
+            | set(ALIASES)
+            | set(ALIASES.values())
+            | set(POLICY_FIELDS)
+            | {"medical_standard", "spending_fraction", "wealth_basis"}
+        ),
+        "aliases": ALIASES,
+        "policyFields": list(POLICY_FIELDS),
+        "secondary": list(Secondary.model_fields),
+        "third": list(Third.model_fields),
+        "outputLevels": ["summary", "full"],
+    }

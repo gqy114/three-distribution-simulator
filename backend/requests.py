@@ -63,6 +63,7 @@ class Changes(Input):
     charity: Literal["reserve", "cash_equal_low"] | None = None
     thresholds: Four | None = None
     tax_threshold_schedule: list[Four] | None = None
+
     def domain(self):
         data = self.model_dump(exclude_unset=True)
         if None in data.values():
@@ -136,7 +137,7 @@ class Run(Input):
     seed: int | None = None
     mode: Literal["ordinary", "professional"] = "ordinary"
     cache: bool = False
-    output_level: Literal["summary","full"]="full"
+    output_level: Literal["summary", "full"] = "full"
     track: Annotated[list[Name], Field(max_length=10)] = Field(default_factory=list)
 
     def inputs(self):
@@ -154,6 +155,7 @@ class Run(Input):
 class Comparison(Run):
     intervention_year: Year
     policy: Changes
+    include_replay: bool = False
     template: Literal["tax", "gift", "reset", "joint", "timing"] | None = None
 
 
@@ -173,7 +175,7 @@ class Secondary(Input):
     thresholds: Four | None = None
     tax_threshold_schedule: list[Four] | None = None
     medical_standard: Money | None = None
-    medical_surplus: Literal["carry","redistribute_low"] | None = None
+    medical_surplus: Literal["carry", "redistribute_low"] | None = None
 
     def domain(self):
         return Changes(**self.model_dump(exclude_unset=True)).domain()
@@ -181,7 +183,7 @@ class Secondary(Input):
 
 class Third(Input):
     intensity: Money | None = None
-    charity: Literal["reserve","cash_equal_low"] | None = None
+    charity: Literal["reserve", "cash_equal_low"] | None = None
 
     def domain(self):
         return Changes(**self.model_dump(exclude_unset=True)).domain()

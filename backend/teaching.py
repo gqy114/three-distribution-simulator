@@ -4,16 +4,14 @@ from dataclasses import asdict
 from math import fsum
 
 from .formulas import initial_debt
-from .grouping import build_group_history
+from collections import Counter
+from .units import PERCENT_SCALE
 from .inequality import compute_inequality
 from .simulation import tax_thresholds_for
 from .statistics import Metric
 
 
-def observe(req, sample, base, policy, switch, path, frames):
-    history = build_group_history(
-        sample, path, req.grouping.domain(), initial_incomes=req.initial_incomes
-    )
+def observe(req, sample, base, policy, switch, path, frames, history, shared=None):
     tracks = {key: [] for key in req.track}
     previous = {h.id: h for h in sample}
     for key, timeline in tracks.items():
@@ -39,8 +37,19 @@ def observe(req, sample, base, policy, switch, path, frames):
     frames[0]["inequality"] = asdict(
         Metric.unavailable("ratio", "初始快照没有年度收入")
     )
+    for frame in frames:
+        frame["grouping"]["emptyGroups"] = [
+            g["id"] for g in frame["groups"] if not g["sampleHouseholds"]
+        ]
+        for g in frame["groups"]:
+            g["empty"] = not g["sampleHouseholds"]
+    if req.initial_incomes is not None:
+        tie_info(frames[0], req.initial_incomes.values())
     for result in path:
         y = result.year
+        if shared is not None and y <= switch and not tracks:
+            frames[y] = dict(shared[y])
+            continue
         scenario = base if y <= switch else policy
         active = scenario.rules.tax_schedule == "five_bracket"
         mapping = history[y].current_by_id
@@ -51,6 +60,11 @@ def observe(req, sample, base, policy, switch, path, frames):
             thresholds=tax_thresholds_for(scenario, y) if active else None,
         )
         frame = frames[y]
+        if frame["grouping"]["mode"] != "fixed_initial":
+            if frame["grouping"]["updateTiming"] == "initial_only":
+                frame["grouping"]["ties"] = frames[0]["grouping"]["ties"]
+            else:
+                tie_info(frame, (row.income for row in result.households))
         frame["inequality"] = asdict(inequality)
         groups = {g["id"]: [] for g in frame["groups"]}
         for row in result.households:
@@ -197,7 +211,7 @@ def interpret(before, after, dynamic):
                 val = frame["groups"][i][key]
                 return val["value"] if isinstance(val, dict) else val
 
-            add(key, label, read(a), read(b), "个百分点", 100)
+            add(key, label, read(a), read(b), "个百分点", PERCENT_SCALE)
         add(
             "posttax_gini",
             "税后资源基尼系数",
@@ -220,4 +234,14 @@ def interpret(before, after, dynamic):
             else "按初始组追踪。"
         ),
         "items": messages,
+    }
+
+
+def tie_info(frame, incomes):
+    counts = Counter(incomes)
+    group = frame["grouping"]
+    group["ties"] = {
+        "maxBlock": max(counts.values(), default=0),
+        "atThresholds": [counts[x] for x in group["thresholds"] or []],
+        "targetSharesOnly": group["mode"] == "weighted_quantile",
     }

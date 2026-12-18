@@ -28,9 +28,10 @@ slot = BoundedSemaphore(1)
 cache = Baselines()
 
 
-def error(status, code, message,field=None):
+def error(status, code, message, field=None):
     return JSONResponse(
-        {"error": {"code": code, "message": message,"field":field,"details":{}}}, status_code=status
+        {"error": {"code": code, "message": message, "field": field, "details": {}}},
+        status_code=status,
     )
 
 
@@ -56,17 +57,33 @@ async def limit(request: Request, call_next):
 
 @app.exception_handler(RequestValidationError)
 async def invalid(request, exc):
-    first=exc.errors()[0]
-    issue=classify(first["loc"],first["type"])
-    return error(422,issue.code,issue.message,issue.field)
+    first = exc.errors()[0]
+    issue = classify(first["loc"], first["type"])
+    return error(422, issue.code, issue.message, issue.field)
 
 
 def encode(req):
+    key = None
+    if req.cache and not isinstance(req, (Batch, Interaction)):
+        key, raw = cache.response(req)
+        if raw is not None:
+            return raw
     validate_request(req)
     result = calculate(req, cache)
-    return json.dumps(
-        result, ensure_ascii=False, allow_nan=False, separators=(",", ":")
-    ).encode()
+    if key is not None:
+        result["cache"] = result.pop("cache")
+
+    def dump():
+        return json.dumps(
+            result, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+        ).encode()
+
+    raw = dump()
+    if key is not None and result["cache"] != "off":
+        # 只替换服务端写入的顶层状态，不再重复序列化整个响应。
+        prefix, sep, suffix = raw.rpartition(b'"cache":"miss"')
+        cache.remember(key, prefix + b'"cache":"hit"' + suffix if sep else raw)
+    return raw
 
 
 async def execute(req, download=False):
@@ -90,13 +107,18 @@ async def execute(req, download=False):
     except TimeoutError:
         return error(504, "TIMEOUT", "计算超时，请缩小实验规模")
     except Invalid as exc:
-        return error(422,exc.code,exc.message,exc.field)
+        return error(422, exc.code, exc.message, exc.field)
     except ArithmeticError:
         logging.getLogger(__name__).exception("calculation failed")
-        return error(422,"UNAVAILABLE_RESULT","结果无法计算，请检查数值范围。")
-    except (ValueError,TypeError,KeyError):
-        logging.getLogger(__name__).info("invalid experiment",exc_info=True)
-        return error(422,"INVALID_EXPERIMENT","实验配置不兼容，请核对样本编号、模板和政策组合。","request")
+        return error(422, "UNAVAILABLE_RESULT", "结果无法计算，请检查数值范围。")
+    except (ValueError, TypeError, KeyError):
+        logging.getLogger(__name__).info("invalid experiment", exc_info=True)
+        return error(
+            422,
+            "INVALID_EXPERIMENT",
+            "实验配置不兼容，请核对样本编号、模板和政策组合。",
+            "request",
+        )
     except Exception:
         logging.getLogger(__name__).exception("simulation failed")
         return error(500, "INTERNAL", "计算失败，请联系维护人员")
@@ -111,7 +133,7 @@ def health():
     return {
         "status": "ok",
         "version": VERSION,
-        "parameterCapabilities":capabilities(),
+        "parameterCapabilities": capabilities(),
         "maxYears": 50,
         "maxHouseholds": 5000,
         "capabilities": [
@@ -153,7 +175,7 @@ async def export(req: Comparison):
 @app.get("/api/parameters")
 def parameters():
     return {
-        "capabilities":capabilities(),
+        "capabilities": capabilities(),
         "parameters": PARAMETERS,
         "templates": TEMPLATES,
         "reset": {"policy": {}, "template": "reset"},
