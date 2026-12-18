@@ -3,6 +3,7 @@ import json
 from collections import OrderedDict
 from dataclasses import asdict
 from hashlib import sha256
+from .parameters import template_changes
 from .experiments import ALLOWED_CHANGES, ExperimentSpec, run_experiments
 from .grouping import build_group_history
 from .interaction_analysis import analyze_interaction, build_policy_scenario
@@ -81,7 +82,14 @@ def calculate(req, cache):
         return asdict(report)
 
     if isinstance(req, Comparison):
-        policy = build_policy_scenario(base, req.policy.domain(), allowed=ALLOWED_CHANGES, label="政策")
+        changes = req.policy.domain()
+        if req.template == "timing":
+            # Only change the switch year while keeping the supplied intervention fixed.
+            if not changes:
+                raise ValueError("请提供待移动的政策")
+        elif req.template:
+            template_changes(req.template, changes, base)
+        policy = build_policy_scenario(base, changes, allowed=ALLOWED_CHANGES, label="政策")
         year = req.intervention_year
         _check_shared_inputs(sample, opening, base, policy, year)
     path, status = cache.get(req, sample, opening, base)

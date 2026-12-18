@@ -129,6 +129,7 @@ class Run(Input):
 class Comparison(Run):
     intervention_year: Year
     policy: Changes
+    template: Literal["tax","gift","reset","joint","timing"] | None = None
 
 
 class Experiment(Input):

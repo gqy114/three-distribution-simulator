@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
 from .requests import Batch, Comparison, Interaction, Run
+from .parameters import PARAMETERS, TEMPLATES
 from .service import VERSION, Baselines, calculate
 
 app = FastAPI(title="三次分配教学仿真", version=VERSION)
@@ -99,3 +100,10 @@ async def interaction(req: Interaction):
 async def export(req: Comparison):
     return await execute(req, download=True)
 
+
+
+@app.get("/api/parameters")
+def parameters():
+    return {"parameters":PARAMETERS,"templates":TEMPLATES,
+            "reset":{"policy":{},"template":"reset"},
+            "examples":[{"source":"examples/phase4-test.json","confirmationStatus":"仅测试"}]}
