@@ -1,0 +1,693 @@
+{
+  "assumptions": {
+    "years": 50,
+    "nominal_labour_growth": 0.05,
+    "median0": 34707.0,
+    "mean0": 41314.0,
+    "exemption0": 60000.0,
+    "thresholds0": [
+      36000.0,
+      144000.0,
+      300000.0,
+      420000.0
+    ],
+    "rates": [
+      0.05,
+      0.1,
+      0.2,
+      0.3,
+      0.35
+    ],
+    "group_shares": [
+      0.175,
+      0.275,
+      0.3,
+      0.175,
+      0.075
+    ],
+    "sample": "lognormal, 20000 households, seed 42; synthetic teaching sample",
+    "note": "5% is nominal growth; 2%/3%/5% are indexation sensitivity rates, not confirmed parameters."
+  },
+  "scenarios": [
+    {
+      "scenario": "fixed_nominal",
+      "tax_index": 0.0,
+      "exemption_index": 0.0,
+      "group_index": 0.0,
+      "rows": [
+        {
+          "year": 0,
+          "mean_labour": 41178.87255295862,
+          "mean_tax": 286.950521004634,
+          "average_tax_rate": 0.006968391877062627,
+          "top_bracket_share": 0.0,
+          "group_shares": [
+            0.175,
+            0.275,
+            0.29995,
+            0.175,
+            0.07505
+          ],
+          "gini_posttax": 0.3183807238232157,
+          "threshold_top_over_median": 12.128598028951217,
+          "exemption_over_median": 1.7326568612787452
+        },
+        {
+          "year": 5,
+          "mean_labour": 52555.83580387841,
+          "mean_tax": 659.7837730105516,
+          "average_tax_rate": 0.012553958336285505,
+          "top_bracket_share": 0.0,
+          "group_shares": [
+            0.0909,
+            0.2051,
+            0.30315,
+            0.24515,
+            0.1557
+          ],
+          "gini_posttax": 0.3155306613326052,
+          "threshold_top_over_median": 9.503073918261052,
+          "exemption_over_median": 1.3575819883230074
+        },
+        {
+          "year": 10,
+          "mean_labour": 67076.0442382674,
+          "mean_tax": 1383.4274304869537,
+          "average_tax_rate": 0.020624761734200445,
+          "top_bracket_share": 0.00015,
+          "group_shares": [
+            0.0393,
+            0.1312,
+            0.26705,
+            0.29205,
+            0.2704
+          ],
+          "gini_posttax": 0.31210459256499923,
+          "threshold_top_over_median": 7.445907076841479,
+          "exemption_over_median": 1.0637010109773541
+        },
+        {
+          "year": 20,
+          "mean_labour": 109259.80804519975,
+          "mean_tax": 4910.99274499593,
+          "average_tax_rate": 0.04494784342806367,
+          "top_bracket_share": 0.00255,
+          "group_shares": [
+            0.0044,
+            0.0335,
+            0.12485,
+            0.2496,
+            0.58765
+          ],
+          "gini_posttax": 0.30453270608810823,
+          "threshold_top_over_median": 4.571141039105916,
+          "exemption_over_median": 0.6530201484437023
+        },
+        {
+          "year": 30,
+          "mean_labour": 177972.71424756068,
+          "mean_tax": 14490.161456647766,
+          "average_tax_rate": 0.081417882049559,
+          "top_bracket_share": 0.0225,
+          "group_shares": [
+            0.00025,
+            0.00415,
+            0.03115,
+            0.1126,
+            0.85185
+          ],
+          "gini_posttax": 0.29541142025611844,
+          "threshold_top_over_median": 2.806284067711198,
+          "exemption_over_median": 0.40089772395874257
+        },
+        {
+          "year": 50,
+          "mean_labour": 472214.5942913767,
+          "mean_tax": 88425.59339939141,
+          "average_tax_rate": 0.1872572226025463,
+          "top_bracket_share": 0.3755,
+          "group_shares": [
+            0.0,
+            0.0,
+            0.00025,
+            0.003,
+            0.99675
+          ],
+          "gini_posttax": 0.27748263364594816,
+          "threshold_top_over_median": 1.0576589510744137,
+          "exemption_over_median": 0.1510941358677734
+        }
+      ]
+    },
+    {
+      "scenario": "index_2pct",
+      "tax_index": 0.02,
+      "exemption_index": 0.02,
+      "group_index": 0.02,
+      "rows": [
+        {
+          "year": 0,
+          "mean_labour": 41178.87255295862,
+          "mean_tax": 286.950521004634,
+          "average_tax_rate": 0.006968391877062627,
+          "top_bracket_share": 0.0,
+          "group_shares": [
+            0.175,
+            0.275,
+            0.29995,
+            0.175,
+            0.07505
+          ],
+          "gini_posttax": 0.3183807238232157,
+          "threshold_top_over_median": 12.128598028951217,
+          "exemption_over_median": 1.7326568612787452
+        },
+        {
+          "year": 5,
+          "mean_labour": 52555.83580387841,
+          "mean_tax": 526.0752007101327,
+          "average_tax_rate": 0.01000983416329401,
+          "top_bracket_share": 0.0,
+          "group_shares": [
+            0.11985,
+            0.23635,
+            0.30875,
+            0.2164,
+            0.11865
+          ],
+          "gini_posttax": 0.31677783793069136,
+          "threshold_top_over_median": 10.492161484542633,
+          "exemption_over_median": 1.498880212077519
+        },
+        {
+          "year": 10,
+          "mean_labour": 67076.0442382674,
+          "mean_tax": 930.4758413341427,
+          "average_tax_rate": 0.013871954613615976,
+          "top_bracket_share": 0.0,
+          "group_shares": [
+            0.07805,
+            0.192,
+            0.2979,
+            0.258,
+            0.17405
+          ],
+          "gini_posttax": 0.31492018992249826,
+          "threshold_top_over_median": 9.076519178469237,
+          "exemption_over_median": 1.2966455969241766
+        },
+        {
+          "year": 20,
+          "mean_labour": 109259.80804519975,
+          "mean_tax": 2661.660532857171,
+          "average_tax_rate": 0.02436083844990893,
+          "top_bracket_share": 0.0002,
+          "group_shares": [
+            0.0275,
+            0.1066,
+            0.2432,
+            0.297,
+            0.3257
+          ],
+          "gini_posttax": 0.31072165805812957,
+          "threshold_top_over_median": 6.792475123709227,
+          "exemption_over_median": 0.9703535891013181
+        },
+        {
+          "year": 30,
+          "mean_labour": 177972.71424756068,
+          "mean_tax": 6883.756218327846,
+          "average_tax_rate": 0.038678716832696705,
+          "top_bracket_share": 0.0014,
+          "group_shares": [
+            0.0083,
+            0.04885,
+            0.15365,
+            0.2734,
+            0.5158
+          ],
+          "gini_posttax": 0.3062380932850677,
+          "threshold_top_over_median": 5.083195154333362,
+          "exemption_over_median": 0.7261707363333374
+        },
+        {
+          "year": 50,
+          "mean_labour": 472214.5942913767,
+          "mean_tax": 37856.33279348643,
+          "average_tax_rate": 0.08016764676723956,
+          "top_bracket_share": 0.02105,
+          "group_shares": [
+            0.00025,
+            0.00435,
+            0.03295,
+            0.11565,
+            0.8468
+          ],
+          "gini_posttax": 0.29571517441340367,
+          "threshold_top_over_median": 2.8467821715544406,
+          "exemption_over_median": 0.40668316736492016
+        }
+      ]
+    },
+    {
+      "scenario": "index_3pct",
+      "tax_index": 0.03,
+      "exemption_index": 0.03,
+      "group_index": 0.03,
+      "rows": [
+        {
+          "year": 0,
+          "mean_labour": 41178.87255295862,
+          "mean_tax": 286.950521004634,
+          "average_tax_rate": 0.006968391877062627,
+          "top_bracket_share": 0.0,
+          "group_shares": [
+            0.175,
+            0.275,
+            0.29995,
+            0.175,
+            0.07505
+          ],
+          "gini_posttax": 0.3183807238232157,
+          "threshold_top_over_median": 12.128598028951217,
+          "exemption_over_median": 1.7326568612787452
+        },
+        {
+          "year": 5,
+          "mean_labour": 52555.83580387841,
+          "mean_tax": 467.7032311465492,
+          "average_tax_rate": 0.008899168360519813,
+          "top_bracket_share": 0.0,
+          "group_shares": [
+            0.13595,
+            0.24905,
+            0.30945,
+            0.2029,
+            0.10265
+          ],
+          "gini_posttax": 0.31734838026673584,
+          "threshold_top_over_median": 11.016667219596554,
+          "exemption_over_median": 1.5738096027995077
+        },
+        {
+          "year": 10,
+          "mean_labour": 67076.0442382674,
+          "mean_tax": 749.6718127837474,
+          "average_tax_rate": 0.011176446394494654,
+          "top_bracket_share": 0.0,
+          "group_shares": [
+            0.10515,
+            0.2228,
+            0.3062,
+            0.22865,
+            0.1372
+          ],
+          "gini_posttax": 0.3161952027605921,
+          "threshold_top_over_median": 10.006676479641577,
+          "exemption_over_median": 1.429525211377368
+        },
+        {
+          "year": 20,
+          "mean_labour": 109259.80804519975,
+          "mean_tax": 1844.1370055785253,
+          "average_tax_rate": 0.016878457308067238,
+          "top_bracket_share": 5e-05,
+          "group_shares": [
+            0.0582,
+            0.1611,
+            0.2886,
+            0.2725,
+            0.2196
+          ],
+          "gini_posttax": 0.3136093243885705,
+          "threshold_top_over_median": 8.255989185987618,
+          "exemption_over_median": 1.1794270265696596
+        },
+        {
+          "year": 30,
+          "mean_labour": 177972.71424756068,
+          "mean_tax": 4314.322555588433,
+          "average_tax_rate": 0.024241483161217593,
+          "top_bracket_share": 0.0002,
+          "group_shares": [
+            0.02795,
+            0.10715,
+            0.2441,
+            0.29645,
+            0.32435
+          ],
+          "gini_posttax": 0.3107640242860761,
+          "threshold_top_over_median": 6.81158800105286,
+          "exemption_over_median": 0.9730840001504086
+        },
+        {
+          "year": 50,
+          "mean_labour": 472214.5942913767,
+          "mean_tax": 20811.601330106536,
+          "average_tax_rate": 0.044072338258281114,
+          "top_bracket_share": 0.0023,
+          "group_shares": [
+            0.00495,
+            0.03475,
+            0.12935,
+            0.2524,
+            0.57855
+          ],
+          "gini_posttax": 0.3047670814132599,
+          "threshold_top_over_median": 4.636677441354556,
+          "exemption_over_median": 0.6623824916220795
+        }
+      ]
+    },
+    {
+      "scenario": "index_5pct",
+      "tax_index": 0.05,
+      "exemption_index": 0.05,
+      "group_index": 0.05,
+      "rows": [
+        {
+          "year": 0,
+          "mean_labour": 41178.87255295862,
+          "mean_tax": 286.950521004634,
+          "average_tax_rate": 0.006968391877062627,
+          "top_bracket_share": 0.0,
+          "group_shares": [
+            0.175,
+            0.275,
+            0.29995,
+            0.175,
+            0.07505
+          ],
+          "gini_posttax": 0.3183807238232157,
+          "threshold_top_over_median": 12.128598028951217,
+          "exemption_over_median": 1.7326568612787452
+        },
+        {
+          "year": 5,
+          "mean_labour": 52555.83580387841,
+          "mean_tax": 366.2296593079836,
+          "average_tax_rate": 0.006968391877062628,
+          "top_bracket_share": 0.0,
+          "group_shares": [
+            0.175,
+            0.275,
+            0.29995,
+            0.175,
+            0.07505
+          ],
+          "gini_posttax": 0.31838072382321836,
+          "threshold_top_over_median": 12.128598028951213,
+          "exemption_over_median": 1.732656861278745
+        },
+        {
+          "year": 10,
+          "mean_labour": 67076.0442382674,
+          "mean_tax": 467.4121618154359,
+          "average_tax_rate": 0.0069683918770626265,
+          "top_bracket_share": 0.0,
+          "group_shares": [
+            0.175,
+            0.275,
+            0.29995,
+            0.175,
+            0.07505
+          ],
+          "gini_posttax": 0.31838072382321725,
+          "threshold_top_over_median": 12.128598028951215,
+          "exemption_over_median": 1.732656861278745
+        },
+        {
+          "year": 20,
+          "mean_labour": 109259.80804519975,
+          "mean_tax": 761.3651588715919,
+          "average_tax_rate": 0.006968391877062628,
+          "top_bracket_share": 0.0,
+          "group_shares": [
+            0.175,
+            0.275,
+            0.29995,
+            0.175,
+            0.07505
+          ],
+          "gini_posttax": 0.318380723823217,
+          "threshold_top_over_median": 12.128598028951217,
+          "exemption_over_median": 1.732656861278745
+        },
+        {
+          "year": 30,
+          "mean_labour": 177972.71424756068,
+          "mean_tax": 1240.1836163014896,
+          "average_tax_rate": 0.006968391877062625,
+          "top_bracket_share": 0.0,
+          "group_shares": [
+            0.175,
+            0.275,
+            0.29995,
+            0.175,
+            0.07505
+          ],
+          "gini_posttax": 0.3183807238232239,
+          "threshold_top_over_median": 12.128598028951213,
+          "exemption_over_median": 1.7326568612787447
+        },
+        {
+          "year": 50,
+          "mean_labour": 472214.5942913767,
+          "mean_tax": 3290.5763430904535,
+          "average_tax_rate": 0.006968391877062627,
+          "top_bracket_share": 0.0,
+          "group_shares": [
+            0.175,
+            0.275,
+            0.29995,
+            0.175,
+            0.07505
+          ],
+          "gini_posttax": 0.3183807238232206,
+          "threshold_top_over_median": 12.128598028951217,
+          "exemption_over_median": 1.7326568612787452
+        }
+      ]
+    },
+    {
+      "scenario": "tax_fixed_group_5pct",
+      "tax_index": 0.0,
+      "exemption_index": 0.0,
+      "group_index": 0.05,
+      "rows": [
+        {
+          "year": 0,
+          "mean_labour": 41178.87255295862,
+          "mean_tax": 286.950521004634,
+          "average_tax_rate": 0.006968391877062627,
+          "top_bracket_share": 0.0,
+          "group_shares": [
+            0.175,
+            0.275,
+            0.29995,
+            0.175,
+            0.07505
+          ],
+          "gini_posttax": 0.3183807238232157,
+          "threshold_top_over_median": 12.128598028951217,
+          "exemption_over_median": 1.7326568612787452
+        },
+        {
+          "year": 5,
+          "mean_labour": 52555.83580387841,
+          "mean_tax": 659.7837730105516,
+          "average_tax_rate": 0.012553958336285505,
+          "top_bracket_share": 0.0,
+          "group_shares": [
+            0.175,
+            0.275,
+            0.29995,
+            0.175,
+            0.07505
+          ],
+          "gini_posttax": 0.3155306613326052,
+          "threshold_top_over_median": 9.503073918261052,
+          "exemption_over_median": 1.3575819883230074
+        },
+        {
+          "year": 10,
+          "mean_labour": 67076.0442382674,
+          "mean_tax": 1383.4274304869537,
+          "average_tax_rate": 0.020624761734200445,
+          "top_bracket_share": 0.00015,
+          "group_shares": [
+            0.175,
+            0.275,
+            0.29995,
+            0.175,
+            0.07505
+          ],
+          "gini_posttax": 0.31210459256499923,
+          "threshold_top_over_median": 7.445907076841479,
+          "exemption_over_median": 1.0637010109773541
+        },
+        {
+          "year": 20,
+          "mean_labour": 109259.80804519975,
+          "mean_tax": 4910.99274499593,
+          "average_tax_rate": 0.04494784342806367,
+          "top_bracket_share": 0.00255,
+          "group_shares": [
+            0.175,
+            0.275,
+            0.29995,
+            0.175,
+            0.07505
+          ],
+          "gini_posttax": 0.30453270608810823,
+          "threshold_top_over_median": 4.571141039105916,
+          "exemption_over_median": 0.6530201484437023
+        },
+        {
+          "year": 30,
+          "mean_labour": 177972.71424756068,
+          "mean_tax": 14490.161456647766,
+          "average_tax_rate": 0.081417882049559,
+          "top_bracket_share": 0.0225,
+          "group_shares": [
+            0.175,
+            0.275,
+            0.29995,
+            0.175,
+            0.07505
+          ],
+          "gini_posttax": 0.29541142025611844,
+          "threshold_top_over_median": 2.806284067711198,
+          "exemption_over_median": 0.40089772395874257
+        },
+        {
+          "year": 50,
+          "mean_labour": 472214.5942913767,
+          "mean_tax": 88425.59339939141,
+          "average_tax_rate": 0.1872572226025463,
+          "top_bracket_share": 0.3755,
+          "group_shares": [
+            0.175,
+            0.275,
+            0.29995,
+            0.175,
+            0.07505
+          ],
+          "gini_posttax": 0.27748263364594816,
+          "threshold_top_over_median": 1.0576589510744137,
+          "exemption_over_median": 0.1510941358677734
+        }
+      ]
+    },
+    {
+      "scenario": "tax_2pct_group_5pct",
+      "tax_index": 0.02,
+      "exemption_index": 0.02,
+      "group_index": 0.05,
+      "rows": [
+        {
+          "year": 0,
+          "mean_labour": 41178.87255295862,
+          "mean_tax": 286.950521004634,
+          "average_tax_rate": 0.006968391877062627,
+          "top_bracket_share": 0.0,
+          "group_shares": [
+            0.175,
+            0.275,
+            0.29995,
+            0.175,
+            0.07505
+          ],
+          "gini_posttax": 0.3183807238232157,
+          "threshold_top_over_median": 12.128598028951217,
+          "exemption_over_median": 1.7326568612787452
+        },
+        {
+          "year": 5,
+          "mean_labour": 52555.83580387841,
+          "mean_tax": 526.0752007101327,
+          "average_tax_rate": 0.01000983416329401,
+          "top_bracket_share": 0.0,
+          "group_shares": [
+            0.175,
+            0.275,
+            0.29995,
+            0.175,
+            0.07505
+          ],
+          "gini_posttax": 0.31677783793069136,
+          "threshold_top_over_median": 10.492161484542633,
+          "exemption_over_median": 1.498880212077519
+        },
+        {
+          "year": 10,
+          "mean_labour": 67076.0442382674,
+          "mean_tax": 930.4758413341427,
+          "average_tax_rate": 0.013871954613615976,
+          "top_bracket_share": 0.0,
+          "group_shares": [
+            0.175,
+            0.275,
+            0.29995,
+            0.175,
+            0.07505
+          ],
+          "gini_posttax": 0.31492018992249826,
+          "threshold_top_over_median": 9.076519178469237,
+          "exemption_over_median": 1.2966455969241766
+        },
+        {
+          "year": 20,
+          "mean_labour": 109259.80804519975,
+          "mean_tax": 2661.660532857171,
+          "average_tax_rate": 0.02436083844990893,
+          "top_bracket_share": 0.0002,
+          "group_shares": [
+            0.175,
+            0.275,
+            0.29995,
+            0.175,
+            0.07505
+          ],
+          "gini_posttax": 0.31072165805812957,
+          "threshold_top_over_median": 6.792475123709227,
+          "exemption_over_median": 0.9703535891013181
+        },
+        {
+          "year": 30,
+          "mean_labour": 177972.71424756068,
+          "mean_tax": 6883.756218327846,
+          "average_tax_rate": 0.038678716832696705,
+          "top_bracket_share": 0.0014,
+          "group_shares": [
+            0.175,
+            0.275,
+            0.29995,
+            0.175,
+            0.07505
+          ],
+          "gini_posttax": 0.3062380932850677,
+          "threshold_top_over_median": 5.083195154333362,
+          "exemption_over_median": 0.7261707363333374
+        },
+        {
+          "year": 50,
+          "mean_labour": 472214.5942913767,
+          "mean_tax": 37856.33279348643,
+          "average_tax_rate": 0.08016764676723956,
+          "top_bracket_share": 0.02105,
+          "group_shares": [
+            0.175,
+            0.275,
+            0.29995,
+            0.175,
+            0.07505
+          ],
+          "gini_posttax": 0.29571517441340367,
+          "threshold_top_over_median": 2.8467821715544406,
+          "exemption_over_median": 0.40668316736492016
+        }
+      ]
+    }
+  ]
+}
