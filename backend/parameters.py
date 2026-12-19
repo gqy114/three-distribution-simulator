@@ -575,5 +575,13 @@ def capabilities():
             "firstYear": 1,
         },
         "recommendedUsage": "display_only",
+        "currentValueSource": "metadata.settings",
+        "parameterStates": [
+            "confirmed",
+            "pending",
+            "read_only",
+            "experimental",
+            "unimplemented",
+        ],
         "candidateOnlyEditable": ["baseline.tax_base"],
     }

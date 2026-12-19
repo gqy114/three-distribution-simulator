@@ -279,6 +279,12 @@ def build_group_history(
     for expected_year, result in enumerate(results, start=1):
         if result.year != expected_year:
             raise ValueError("annual results must be consecutive and start at year 1")
+        from .vector import Columns
+        if isinstance(result.households,Columns):
+            if config.mode!="fixed_initial" or result.households.sample.h!=initial_households:
+                raise ValueError("列式快照需要相同固定样本")
+            history.append(replace(history[0], year=expected_year))
+            continue
         households = tuple(row.household for row in result.households)
         if config.mode=="fixed_initial" and len(households)==len(initial_households) and all(
             h.id==start.id and h.weight==start.weight and h.group==start.group

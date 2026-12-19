@@ -4,6 +4,7 @@
 （policy）自 ``intervention_year`` 起改用另一套规则。``"no_redistribution"``
 只是敏感性情景（关掉二次与三次分配），不是基准情景。金额单位元，权重为代表户数。
 """
+from contextvars import ContextVar
 from bisect import bisect_left
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
@@ -346,7 +347,21 @@ def _annual_tax(thresholds, rates):
     return tax
 
 
-def _policy_path(current, accounts, baseline, policy, intervention_year, prefix=(), stop=None):
+cancel_event = ContextVar("cancel_event",default=None)
+
+
+def check_cancelled():
+    flag=cancel_event.get()
+    if flag is not None and flag.is_set():
+        raise TimeoutError("请求已取消")
+
+
+def bulk_eligible(sample,scenario):
+    from .experiment_store import DonationPolicy
+    return len(sample)>=100 and scenario.rules.tax_schedule=="five_bracket" and type(scenario.donation_amount) is DonationPolicy and all(type(h) is HouseholdAgent for h in sample)
+
+
+def _policy_path(current, accounts, baseline, policy, intervention_year, prefix=(), stop=None, *, packed=False):
     _validate(baseline)
     if policy is not baseline:
         _validate(policy)
@@ -359,6 +374,10 @@ def _policy_path(current, accounts, baseline, policy, intervention_year, prefix=
     policy_schedule = (
         baseline_schedule if policy is baseline else _resolve_tax_schedule(policy)
     )
+    if bulk_eligible(current,baseline) and bulk_eligible(current,policy):
+        from .vector import run
+        return run(current,accounts,baseline,policy,intervention_year,prefix,baseline.years if stop is None else stop,
+                   debts,(baseline_schedule,policy_schedule),packed)
     results = list(prefix)
     if prefix:
         accounts = prefix[-1].accounts
@@ -367,6 +386,7 @@ def _policy_path(current, accounts, baseline, policy, intervention_year, prefix=
     # 资格、权重与分组消费率在一段政策内固定；切换时重新取规则。
     previous_rules = previous_table = None
     for t in range(len(prefix), baseline.years if stop is None else stop):
+        check_cancelled()
         year = t + 1
         uses_policy = t >= intervention_year
         scenario = policy if uses_policy else baseline

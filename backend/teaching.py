@@ -59,6 +59,14 @@ def observe(req, sample, base, policy, switch, path, frames, history, shared=Non
         scenario = base if y <= switch else policy
         active = scenario.rules.tax_schedule == "five_bracket"
         mapping = history[y].current_by_id
+        from .simulation import check_cancelled
+
+        check_cancelled()
+        from .vector import Columns
+
+        if isinstance(result.households, Columns):
+            _column_frame(frames[y], result, scenario)
+            continue
         inequality = compute_inequality(
             result,
             group_of=mapping,
@@ -364,3 +372,126 @@ def behavior(rows, bases, scenario, year, compact=False):
             else Metric.unavailable("ratio", "空组")
         )
     return out
+
+
+def _column_frame(frame, result, scenario):
+    """固定初始组摘要，复用年度列及已算的分组总额，不构造逐户展示记录。"""
+    import numpy as np
+    from .inequality import _gini, _ratio
+    from .vector import total
+
+    rows = result.households
+    f = rows.fields
+    s = rows.sample
+    w = s.weight
+    weight = w.tolist()
+    n = fsum(weight)
+    disposable = f["income"] - f["tax"] - f["donation"]
+    post = disposable + f["medical"] + f["charity"]
+    frame["inequality"] = {
+        k: asdict(_gini(x.tolist(), weight, n))
+        for k, x in (
+            ("income_gini_pretax", f["income"]),
+            ("income_gini_posttax", post),
+            ("wealth_gini", f["wealth"]),
+        )
+    }
+    taxable = np.maximum(0, f.get("pre_base", f["income"]) - f["donation"])
+    prop = (
+        f["property_income"]
+        if "property_income" in f
+        else f["income"] - s.labor * (1.05 ** (result.year - 1))
+    )
+
+    def metric(x, unit="CNY/year"):
+        return asdict(Metric(x, unit))
+
+    c = scenario.rules.candidate
+    if c:
+        base = np.zeros_like(w)
+        base[s.high] = [amount for _, amount in result.donor_bases]
+        desired = base * scenario.intensity
+        shortfall = f["target"] - f["consumption"]
+        weighted = {
+            k: v * w
+            for k, v in {
+                "targetConsumption": f["target"],
+                "savingsDrawdown": f["drawdown"],
+                "consumptionShortfall": shortfall,
+                "donationBase": base,
+                "desiredDonation": desired,
+                "taxSaving": f["tax_saving"],
+                "shortfallHouseholds": shortfall > 0,
+                "exhaustedHouseholds": (f["opening_savings"] > 0) & (f["savings"] == 0),
+            }.items()
+        }
+
+        def aggregate(idx, consumption, donation, charity):
+            out = {
+                k: metric(
+                    total(v[idx]),
+                    "household" if k.endswith("Households") else "CNY/year",
+                )
+                for k, v in weighted.items()
+            }
+            out.update(
+                actualConsumption=consumption,
+                actualDonation=donation,
+                charityReceived=charity,
+            )
+            return out
+
+        behavior = aggregate(
+            slice(None),
+            frame["consumption"],
+            frame["donation"],
+            frame["charityTransfer"],
+        )
+        for k, v in {
+            "savingsChange": f["savings_change"],
+            "unpaidDonation": desired - f["donation"],
+            "deductibleDonation": np.minimum(f["pre_base"], f["donation"]),
+            "capitalTax": f["capital_tax"],
+            "progressiveTax": f["tax"] - f["capital_tax"],
+            "preDeductionBase": f["pre_base"],
+            "postDeductionBase": taxable,
+        }.items():
+            behavior[k] = metric(total(w * v))
+        behavior["shortfallShare"] = metric(
+            behavior["shortfallHouseholds"]["value"] / n, "ratio"
+        )
+        behavior["exemption"] = metric(
+            c.allowance(result.year - 1), "CNY/household/year"
+        )
+        frame["behavior"] = behavior
+    cash = w * (disposable + f["charity"] + f["medical"])
+    for g in frame["groups"]:
+        idx = s.groups[g["id"]]
+
+        # 保持原有效税率逐项累加的舍入顺序，金额仍用 fsum。
+        def cumulative(name):
+            return float(np.cumsum(w[idx] * f[name][idx])[-1]) if len(idx) else 0.0
+
+        g["effectiveTaxRate"] = asdict(
+            _ratio(
+                cumulative("tax"),
+                cumulative("income"),
+                "ratio",
+                "该组初次分配收入非正，有效税率不可用",
+            )
+        )
+        g["taxPaid"] = g["taxTotal"]
+        g["socialSecurityIncome"] = g["medicalTransferTotal"]
+        g["propertyIncome"] = metric(total(w[idx] * prop[idx]))
+        g["disposableIncome"] = metric(total(cash[idx]))
+        g["taxableIncome"] = metric(total(w[idx] * taxable[idx]))
+        if c:
+            g["behavior"] = aggregate(
+                idx,
+                metric(total(w[idx] * f["consumption"][idx])),
+                g["donationTotal"],
+                g["charityTransferTotal"],
+            )
+    frame["disposableIncome"] = metric(
+        fsum(g["disposableIncome"]["value"] for g in frame["groups"])
+    )

@@ -22,8 +22,9 @@ from .serialization import (
 from .simulation import _check_shared_inputs, _policy_path, simulate
 from .statistics import Metric, statistics_timeline
 from .teaching import differences, interpret, observe
+from .vector import Columns, expand
 
-VERSION = "phase4.2.1"
+VERSION = "phase4.2.1-r2"
 
 
 class Baselines:
@@ -60,8 +61,17 @@ class Baselines:
             self.responses.popitem(last=False)
 
     def get(self, request, sample, accounts, baseline):
+        def baseline_path():
+            if request.grouping.mode == "fixed_initial" and (
+                request.cache or request.output_level == "summary"
+            ):
+                return _policy_path(
+                    sample, accounts, baseline, baseline, 0, packed=True
+                )
+            return simulate(sample, accounts, baseline)
+
         if not request.cache:
-            return simulate(sample, accounts, baseline), "off"
+            return baseline_path(), "off"
         fields = set(Run.model_fields) - {"mode", "cache", "track", "output_level"}
         data = request.model_dump(include=fields)
         key = sha256(
@@ -70,7 +80,7 @@ class Baselines:
         if key in self.paths:
             self.paths.move_to_end(key)
             return self.paths[key], "hit"
-        path = simulate(sample, accounts, baseline)
+        path = baseline_path()
         # 保守按每户年 768 字节另加原始样本空间计费，双条目合计预算 256 MiB。
         if len(sample) * (baseline.years + 1) * 768 > 256 * 1024**2:
             return path, "off"
@@ -196,8 +206,14 @@ def calculate(req, cache):
         _check_shared_inputs(sample, opening, base, policy, year)
     histories = []
     path, status = cache.get(req, sample, opening, base)
+    packed = bool(path and isinstance(path[0].households, Columns))
+    if packed and (req.output_level != "summary" or req.track):
+        path = expand(path)
+        packed = False
     if isinstance(req, Comparison):
-        changed = _policy_path(sample, opening, base, policy, year, path[:year])
+        changed = _policy_path(
+            sample, opening, base, policy, year, path[:year], packed=packed
+        )
         result = comparison_from_paths(
             sample,
             opening,

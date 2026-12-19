@@ -206,16 +206,16 @@ def aggregate_snapshot(
     """Aggregate one initial or year-end snapshot; year-zero flows stay unavailable."""
     if not isfinite(debt_half_width) or not 0 <= debt_half_width < 0.30:
         raise ValueError("debt_half_width must be explicitly configured in [0, 0.30)")
-    observations, buckets = _observations(
-        year, tuple(rows), debt_half_width, group_assignments
-    )
-    count = len(observations)
-
-    def weighted_sum(items, field: str, unit: str) -> Metric:
-        return _sum_metric(
-            map(itemgetter(_COLUMNS[field]), items),
-            unit,
-        )
+    from .vector import Columns
+    if isinstance(rows,Columns):
+        observations,buckets,values=rows.observations()
+        def weighted_sum(items,field,unit):
+            return _sum_metric(values[field][items].tolist(),unit)
+    else:
+        observations,buckets=_observations(year,tuple(rows),debt_half_width,group_assignments)
+        def weighted_sum(items,field,unit):
+            return _sum_metric(map(itemgetter(_COLUMNS[field]),items),unit)
+    count=len(observations)
 
     def flow_metric(items, field: str, unit: str) -> Metric:
         if year == 0:
