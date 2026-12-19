@@ -16,3 +16,7 @@
 2. 接入后端 HTTP 汇总接口并在前端生产模式联调；补 Mock 构建护栏与正式传导字段口径。
 3. 按 docs/OPEN_QUESTIONS.md 与 docs/MODEL_ASSUMPTIONS.md 向老师确认未定参数。
 4. PR #2、PR #3 的内容已随 PR #6 进入 main；PR #4（审查记录文档）待负责人决定。
+
+## 2026-12-19 · Phase 4.2 候选扩展
+
+DSH · 待处理，独立复算[实验](docs/PHASE4_2_EXPERIMENTS.md)、回归性能并维护 Dropbox。Codex · 待处理，优化年度汇总。人工 · 待处理，确认[经济口径](docs/OPEN_QUESTIONS.md)及合并次序。

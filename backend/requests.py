@@ -4,9 +4,17 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .candidate import Candidate
 from .consumption import ConsumptionPolicy
 from .grouping import GroupingConfig
-from .simulation import Accounts, HouseholdAgent, Rules, Scenario, validate_scenario
+from .simulation import (
+    Accounts,
+    CandidateRules,
+    HouseholdAgent,
+    Rules,
+    Scenario,
+    validate_scenario,
+)
 
 Money = Annotated[float, Field(ge=0)]
 Year = Annotated[int, Field(ge=0, le=50)]
@@ -93,18 +101,33 @@ class Changes(Secondary, Third):
         return data
 
 
+class Options(Input):
+    exemption: Money
+    exemption_unit: Literal["household_year"]
+    exemption_growth: float
+    capital_tax_rate: Annotated[float, Field(ge=0, le=1)]
+    minimum_consumption: Money
+    allow_savings_drawdown: bool
+    priority: Literal["basic_first", "donation_first"]
+    deduction_basis: Literal["labor", "primary_income"]
+    tax_growth: float | None = None
+    donation_base_rate: Annotated[float, Field(ge=0, le=1)] | None = None
+    exemption_schedule: list[Money] | None = None
+
+
 class Settings(Changes):
+    candidate: Options | None = None
     rates: Five
     intensity: Money
-    wealth_basis: Literal["assets", "net"]
+    wealth_basis: Literal["assets", "net", "net_wealth", "gross_assets", "fixed_assets"]
     spending_fraction: Money | dict[str, Money]
     debt_half_width: Annotated[float, Field(ge=0, lt=0.30)]
     tax_schedule: Literal["five_bracket", "no_redistribution"]
-    tax_base: Literal["primary_income"] | None = None
+    tax_base: Literal["primary_income", "labor_capital", "labor_only"] | None = None
     deduction: Literal["same_year_no_carry"] | None = None
     medical_scope: Literal["low"] | None = None
     donation_funding: Literal["liquid_before_deduction"] | None = None
-    donation_yuan: Money | dict[str, list[Money]]
+    donation_yuan: Money | dict[str, list[Money]] | None = None
 
     def scenario(self, years, sample):
         data = self.domain()
@@ -122,7 +145,15 @@ class Settings(Changes):
             )
         ):
             raise ValueError("独立敏感性实验不接受税档和转移配置")
-        values = data.pop("donation_yuan")
+        config = data.pop("candidate", None)
+        if config is not None:
+            data["candidate"] = Candidate(**config)
+        dynamic = (
+            self.candidate is not None and self.candidate.donation_base_rate is not None
+        )
+        values = data.pop("donation_yuan", None)
+        if dynamic == (values is not None):
+            raise ValueError("逐户金额与动态基准率必须二选一")
         if isinstance(values, dict):
             ids = {h.id for h in sample if h.group == "high"}
             if set(values) != ids or any(len(v) != years for v in values.values()):
@@ -131,9 +162,25 @@ class Settings(Changes):
         def amount(h, t):
             return values[h.id][t] if isinstance(values, dict) else values
 
+        if not isinstance(values, dict):
+            from .experiment_store import DonationPolicy
+
+            amount = (
+                DonationPolicy("taxable_base", {})
+                if dynamic
+                else DonationPolicy("constant_amount", {"amount": values})
+            )
+
         rates, intensity = data.pop("rates"), data.pop("intensity")
         schedule = data.pop("tax_threshold_schedule", None)
-        scenario = Scenario(years, Rules(**data), rates, intensity, amount, schedule)
+        scenario = Scenario(
+            years,
+            (CandidateRules if config is not None else Rules)(**data),
+            rates,
+            intensity,
+            amount,
+            schedule,
+        )
         validate_scenario(scenario)
         return scenario
 

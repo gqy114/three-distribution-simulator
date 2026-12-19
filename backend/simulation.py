@@ -4,13 +4,19 @@
 （policy）自 ``intervention_year`` 起改用另一套规则。``"no_redistribution"``
 只是敏感性情景（关掉二次与三次分配），不是基准情景。金额单位元，权重为代表户数。
 """
-from dataclasses import dataclass, replace, field
-from collections.abc import Callable, Mapping
 from bisect import bisect_left
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field, replace
 from math import fsum, isclose, isfinite
 
 from reference import model as reference
-from .consumption import ConsumptionPolicy, consumption_fraction, normalise_spending_fraction
+
+from .candidate import Candidate, consume, property_income
+from .consumption import (
+    ConsumptionPolicy,
+    consumption_fraction,
+    normalise_spending_fraction,
+)
 from .formulas import five_bracket_tax, initial_debt
 from .thresholds import normalise_tax_schedule, validate_tax_thresholds
 
@@ -79,6 +85,7 @@ class Rules:
     charity: str | None = None
     spending_fraction: float | ConsumptionPolicy | None = None
     donation_funding: str | None = None
+    candidate = None
 
     def check(self):
         choices = {
@@ -96,6 +103,10 @@ class Rules:
                 "charity": ("reserve", "cash_equal_low"),
                 "donation_funding": ("liquid_before_deduction",),
             })
+        if self.candidate is not None:
+            self.candidate.check(self)
+            choices["wealth_basis"] += ("net_wealth", "gross_assets", "fixed_assets")
+            choices["tax_base"] += ("labor_capital", "labor_only")
         missing = [key for key in [*required, *choices] if getattr(self, key) is None]
         if missing:
             raise ValueError("待配置: " + ", ".join(missing))
@@ -110,6 +121,15 @@ class Rules:
             raise ValueError("medical standard must be finite and non-negative")
         if self.tax_schedule == "five_bracket":
             five_bracket_tax(0, self.thresholds)
+
+
+@dataclass(frozen=True)
+class CandidateRules(Rules):
+    candidate: Candidate = field(kw_only=True)
+
+    def __post_init__(self):
+        if not isinstance(self.candidate, Candidate):
+            raise ValueError("候选规则须显式配置")
 
 
 @dataclass(frozen=True)
@@ -137,6 +157,18 @@ class HouseholdYear:
     consumption: float
 
 
+@dataclass(frozen=True, slots=True)
+class CandidateYear(HouseholdYear):
+    property_income: float
+    pre_base: float
+    capital_tax: float
+    tax_saving: float
+    target: float
+    drawdown: float
+    savings_change: float
+    opening_savings: float
+
+
 @dataclass(frozen=True)
 class AnnualResult:
     year: int  # 年末快照，1 到 years
@@ -155,6 +187,16 @@ class AnnualResult:
 
 def _resolve_tax_schedule(scenario):
     schedule = scenario.tax_threshold_schedule
+    config = scenario.rules.candidate
+    if config and config.tax_growth is not None:
+        if schedule is not None:
+            raise ValueError("不能同时提交税档序列与年率")
+        return {
+            t + 1: tuple(
+                x * (1 + config.tax_growth) ** t for x in scenario.rules.thresholds
+            )
+            for t in range(scenario.years)
+        }
     if schedule is None:
         return None
     return normalise_tax_schedule(schedule, scenario.years, validate_tax_thresholds)
@@ -164,6 +206,11 @@ def tax_thresholds_for(scenario, year: int) -> tuple:
     """返回年末快照年份 ``year`` 实际使用的税档门槛（固定配置或动态序列）。"""
     schedule = getattr(scenario, "tax_threshold_schedule", None)
     if schedule is None:
+        c = scenario.rules.candidate
+        if c and c.tax_growth is not None:
+            return tuple(
+                x * (1 + c.tax_growth) ** (year - 1) for x in scenario.rules.thresholds
+            )
         return scenario.rules.thresholds
     if type(year) is not int or not 1 <= year <= scenario.years:
         raise ValueError("tax thresholds requested for invalid year")
@@ -180,18 +227,43 @@ def _validate(scenario):
         raise ValueError("years must be an integer from 0 to 50")
     if rules.tax_schedule == "no_redistribution":
         if tuple(scenario.rates) != (0,) * 5 or scenario.intensity != 0:
-            raise ValueError(
-                "no-redistribution path requires zero rates and intensity")
+            raise ValueError("no-redistribution path requires zero rates and intensity")
     else:
         five_bracket_tax(0, rules.thresholds, scenario.rates)
-    if scenario.tax_threshold_schedule is not None:
+    c = rules.candidate
+    if (getattr(scenario.donation_amount, "policy_id", None) == "taxable_base") != bool(
+        c and c.donation_base_rate is not None
+    ):
+        raise ValueError("动态基准率与捐赠策略不匹配")
+    if c:
+        if (
+            c.exemption_schedule is not None
+            and len(c.exemption_schedule) != scenario.years
+        ):
+            raise ValueError("免征序列须完整覆盖年份")
+        try:
+            if c.tax_growth is not None and scenario.years:
+                validate_tax_thresholds(
+                    tax_thresholds_for(scenario, scenario.years), "tax_growth"
+                )
+            invalid = any(not isfinite(c.allowance(t)) for t in range(scenario.years))
+        except OverflowError as error:
+            raise ValueError("指数化结果溢出") from error
+        if invalid:
+            raise ValueError("免征额超出范围")
+    if scenario.tax_threshold_schedule is not None or (c and c.tax_growth is not None):
         if rules.tax_schedule != "five_bracket":
             raise ValueError(
-                "tax_threshold_schedule is only valid with five_bracket tax schedule")
+                "tax_threshold_schedule is only valid with five_bracket tax schedule"
+            )
         resolved = _resolve_tax_schedule(scenario)
         for year in range(1, scenario.years + 1):
             five_bracket_tax(0, resolved[year], scenario.rates)
-    if not isfinite(scenario.intensity) or scenario.intensity < 0 or not callable(scenario.donation_amount):
+    if (
+        not isfinite(scenario.intensity)
+        or scenario.intensity < 0
+        or not callable(scenario.donation_amount)
+    ):
         raise ValueError("invalid donation configuration")
 
 
@@ -223,12 +295,16 @@ def _audit_flows(rows, opening, closing, scenario, thresholds=None):
             total+=w*((x if x<=d else d)-c)
             return total if x<=d else total+z*(x-d)
 
-        for knot in (a,b,c,d,d+1):
-            if audit_tax(knot) != reference.tax(knot, scenario.rates, effective_thresholds):
+        for knot in (a, b, c, d, d + 1):
+            if audit_tax(knot) != reference.tax(
+                knot, scenario.rates, effective_thresholds
+            ):
                 raise ArithmeticError("tax table mismatch")
     for row in rows:
         expected = 0.0
-        if active:
+        if rules.candidate:
+            expected=audit_tax(max(0,row.pre_base-row.donation))+rules.candidate.capital_tax_rate*row.property_income
+        elif active:
             expected = audit_tax(row.income)
             if row.donation:
                 saving = expected - audit_tax(max(0, row.income - row.donation))
@@ -287,10 +363,57 @@ def _policy_path(current, accounts, baseline, policy, intervention_year, prefix=
         if active:
             tax_due = _annual_tax(thresholds, scenario.rates)
         fractions = {g: consumption_fraction(rules, g) for g in reference.GROUPS}
-        growth = 1.05 ** t
+        growth = 1.05**t
+        c = rules.candidate
+        if c:
+            allowance = c.allowance(t)
+            details = []
         flows = []
         donor_bases = []
         for h in current:
+            if c:
+                prop = property_income(
+                    h.savings, h.fixed_assets, debts[h.id], rules.wealth_basis
+                )
+                labor = h.labor0 * growth
+                income = labor + prop
+                pre = (
+                    income
+                    if rules.tax_base == "primary_income"
+                    else max(0, labor - allowance)
+                )
+                capital = c.capital_tax_rate * prop
+                saving = 0.0
+                gift = 0.0
+                if h.group == "high":
+                    before = tax_due(pre)
+                    amount = (
+                        scenario.donation_amount(h, t)
+                        if c.donation_base_rate is None
+                        else pre * c.donation_base_rate
+                    )
+                    desired = scenario.intensity * amount
+                    if not isfinite(amount) or amount < 0 or not isfinite(desired):
+                        raise ValueError("非法捐赠")
+                    donor_bases.append((h.id, amount))
+                    reserve = (
+                        c.minimum_consumption if c.priority == "basic_first" else 0
+                    )
+                    # 禁止补消费时，不能假设捐后还能用期初储蓄填补基本需求。
+                    liquid_for_gift = (
+                        0 if reserve and not c.allow_savings_drawdown else h.savings
+                    )
+                    gift = min(
+                        desired,
+                        max(0, liquid_for_gift + income - before - capital - reserve),
+                    )
+                    after = tax_due(max(0, pre - gift))
+                    saving = before - after
+                else:
+                    after = tax_due(pre)
+                details.append((prop, pre, capital, saving))
+                flows.append((h,income,after+capital,gift))
+                continue
             assets = h.savings + h.fixed_assets
             basis = assets if rules.wealth_basis == "assets" else assets - debts[h.id]
             income = h.labor0 * growth + 0.02 * basis
@@ -319,20 +442,40 @@ def _policy_path(current, accounts, baseline, policy, intervention_year, prefix=
                     medical_total = budget
             if rules.charity == "cash_equal_low":
                 charity_total = pool
-        closing = Accounts(budget - medical_total, accounts.government + 0.90 * revenue,
-                           pool - charity_total)
+        closing = Accounts(
+            budget - medical_total,
+            accounts.government + 0.90 * revenue,
+            pool - charity_total,
+        )
         rows = []
         for h, income, paid, gift in flows:
             medical = medical_total / recipients if h.group == "low" else 0
             charity = charity_total / recipients if h.group == "low" else 0
             resources = income - paid - gift + medical + charity
-            consumption = fractions[h.group] * max(0, resources)
+            if c:
+                target, consumption, draw = consume(
+                    resources, h.savings, fractions[h.group], c
+                )
+            else:
+                consumption = fractions[h.group] * max(0, resources)
             liquid = fsum((h.savings, resources, -consumption))
             if -1e-9 < liquid < 0:
                 liquid = 0.0
-            end = HouseholdAgent(h.id, h.group, h.people, h.weight, h.labor0, liquid,
-                                 h.fixed_assets, h.epsilon)
+            end = HouseholdAgent(
+                h.id,
+                h.group,
+                h.people,
+                h.weight,
+                h.labor0,
+                liquid,
+                h.fixed_assets,
+                h.epsilon,
+            )
             wealth = end.savings + end.fixed_assets - debts[h.id]
+            if c:
+                rows.append(CandidateYear(end,wealth,income,paid,gift,medical,charity,consumption,
+                    *details[len(rows)],target,draw,liquid-h.savings,h.savings))
+                continue
             rows.append(HouseholdYear(end, wealth, income, paid, gift, medical, charity, consumption))
         _audit_flows(rows, accounts, closing, scenario, thresholds)
         change = fsum(h.weight * (row.household.savings - h.savings)

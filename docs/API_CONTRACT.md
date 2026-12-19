@@ -57,3 +57,9 @@ scenario 对应顶层 template，intervention 对应顶层 intervention_year。t
 - cache 表示基准路径是否命中，summary 与 full 可共用基准；完整响应按请求隔离。展示等级变化时不要沿用上一份响应。摘要省略高级统计、初始组效果和 charts 副本。
 - 静态导出包及政策效果 CSV 用 effectGrouping 标明 initial 或 external_fixed，currentGroupExported=false 和 groupingWarning 表明没有年度动态分组。逐年展示组取比较接口 policyEffects.current_group。占比差使用 percentage_point。
 - 外部交互路径必须含期初家庭、账户和逐年 applied_rules，旧版缺项应从输入重跑。外部路径按稳定编号重放核对。捐赠回调必须确定且无副作用；重放会重新计算，诊断只读当年实际记录的基数，不单独调用回调。
+
+## 2026-12-19 · Phase 4.2 候选扩展
+
+契约仍为 1.0。参见[可提交的 compare 请求](../examples/phase42-test.json)与[公式](PHASE4_2_ECONOMIC_MODEL.md)。省略 baseline.candidate 继续原行为。显式提交时须有 exemption、exemption_unit=household_year、exemption_growth、capital_tax_rate、minimum_consumption、allow_savings_drawdown、priority、deduction_basis。可选 tax_growth、exemption_schedule、donation_base_rate。动态率与 baseline.donation_yuan 必须二选一。baseline.tax_base 可选 primary_income、labor_capital、labor_only。扩展仅支持 five_bracket。以上模型字段不能放在 policy。
+
+GET /api/parameters 增加 ruleStatus、affects 和部分 recommended、recommendationStatus。状态指规则来源，用户输入不自动获得该状态。metadata.ruleSet 区分 legacy 与 candidate，settings 记录实际配置，modelVersion 为 phase4.2。候选从第 1 年起在帧的 behavior 输出目标、实际消费、补消费、缺口户权重、耗尽户权重、储蓄变化、捐赠及分税明细。full 另有 groups[].behavior 与 tracking 路径的 flows。金额按各 Metric 单位读取，追踪流量为元。funding 各年度的 government.paymentCoverage 为实发/应发，government 与 charity 均返回 perEligibleHousehold，分母为零看 available 和 reason。

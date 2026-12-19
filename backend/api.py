@@ -180,6 +180,7 @@ def parameters():
         "templates": TEMPLATES,
         "reset": {"policy": {}, "template": "reset"},
         "examples": [
-            {"source": "examples/phase4-test.json", "confirmationStatus": "仅测试"}
+            {"source": "examples/phase4-test.json", "confirmationStatus": "仅测试"},
+            {"source":"examples/phase42-test.json","confirmationStatus":"TEST_ONLY"}
         ],
     }

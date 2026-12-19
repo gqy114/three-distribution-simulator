@@ -23,7 +23,7 @@ from .simulation import _check_shared_inputs, _policy_path, simulate
 from .statistics import Metric, statistics_timeline
 from .teaching import differences, interpret, observe
 
-VERSION = "phase4.1.2"
+VERSION = "phase4.2"
 
 
 class Baselines:
@@ -147,7 +147,10 @@ def calculate(req, cache):
             results = run_experiments(
                 sample, opening, base, specs, intervention_year=year
             )
-            return {"experiments": [asdict(x) for x in results]}
+            return {
+                "metadata": model_metadata(req),
+                "experiments": [asdict(x) for x in results],
+            }
         report = analyze_interaction(
             sample,
             opening,
@@ -157,6 +160,7 @@ def calculate(req, cache):
             third_changes=req.third.domain(),
         )
         result = asdict(report)
+        result["metadata"] = model_metadata(req)
         result["interpretation"] = [
             {
                 "year": y.year,
@@ -258,7 +262,7 @@ def calculate(req, cache):
     result["outputLevel"] = req.output_level
     result["metadata"] = {
         **sample_metadata(sample),
-        "modelVersion": VERSION,
+        **model_metadata(req),
         "contractVersion": CONTRACT_VERSION,
         "sampleChecksum": sample_checksum(sample, opening),
         "householdCount": len(sample),
@@ -267,7 +271,6 @@ def calculate(req, cache):
         "grouping": req.grouping.model_dump(exclude_none=True),
         "statistics": "当年展示组，初始组判资格，期末净财富，初次收入为年度流量",
         "interventionYear": getattr(req, "intervention_year", None),
-        "settings": public_settings(req),
     }
     for name, ledger in result["funding"].items():
         frames = result[name]
@@ -282,9 +285,29 @@ def calculate(req, cache):
     return result
 
 
+def model_metadata(req):
+    return {
+        "modelVersion": VERSION,
+        "settings": public_settings(req),
+        "ruleSet": "candidate" if req.baseline.candidate else "legacy",
+        "ruleSource": "docs/PHASE4_2_RULE_STATUS.md",
+        "candidateStatus": "TEAM_PROPOSAL" if req.baseline.candidate else None,
+        "parameterValues": "实验输入，不构成正式参数确认",
+    }
+
+
 def public_settings(req):
     data = req.model_dump(
-        include={"baseline", "policy", "accounts", "template"}, exclude_unset=True
+        include={
+            "baseline",
+            "policy",
+            "accounts",
+            "template",
+            "secondary",
+            "third",
+            "experiments",
+        },
+        exclude_unset=True,
     )
     if isinstance(data["baseline"].get("donation_yuan"), dict):
         data["baseline"]["donation_yuan"] = {"requiresExternalTable": True}

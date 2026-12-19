@@ -65,6 +65,7 @@ class FundingDetails:
     charity_household_transfers: Metric
     charity_other_supported_expenses: Metric
     charity_closing_balance: Metric
+    eligible_weight: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -202,6 +203,7 @@ def government_and_charity_details(
         Metric(charity_paid, "CNY/year"),
         Metric(0.0, "CNY/year"),
         Metric(result.accounts.charity, "CNY"),
+        eligible_weight,
     )
 
 
@@ -258,7 +260,7 @@ def _income_enters_changed_rate_band(result: AnnualResult, baseline: Scenario, p
     if not changed:
         return True
     for row in result.households:
-        taxable_base = max(0.0, row.income - row.donation)
+        taxable_base = max(0.0, getattr(row,"pre_base",row.income) - row.donation)
         lower = 0.0
         for index in range(5):
             upper = thresholds[index] if index < 4 else float("inf")

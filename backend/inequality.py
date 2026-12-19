@@ -182,7 +182,7 @@ def compute_inequality(
         group_tax[group] += weight * row.tax
         group_donation[group] += weight * row.donation
         if tax_basis_available and row.donation:
-            saving = tax_due(row.income) - tax_due(max(0, row.income-row.donation))
+            saving = row.tax_saving if hasattr(row,"tax_saving") else tax_due(row.income) - tax_due(max(0, row.income-row.donation))
             group_cost[group] += weight * (row.donation - saving)
         group_households[group] += weight
         group_population[group] += weight * row.household.people

@@ -36,7 +36,6 @@ def item(
 ):
     field = key.split(".")[1] if key.startswith("baseline.") else key
     if field in (
-        "tax_base",
         "deduction",
         "medical_scope",
         "donation_funding",
@@ -173,7 +172,13 @@ PARAMETERS = [
         "对比基准仅允许 five_bracket",
         "团队决定",
     ),
-    item("baseline.tax_base", "计税依据", "枚举", "目前只支持 primary_income", "候选"),
+    item(
+        "baseline.tax_base",
+        "计税依据",
+        "枚举",
+        "primary_income 合并或候选 labor_capital 分列、labor_only 仅劳动",
+        "候选",
+    ),
     item(
         "baseline.deduction",
         "捐赠扣除时点",
@@ -211,7 +216,7 @@ PARAMETERS = [
         "baseline.donation_yuan",
         "逐户基准捐赠额",
         "元/年",
-        "统一金额或高收入户逐年表",
+        "统一金额或高收入户逐年表，与动态基准率互斥",
         low=0,
     ),
     item(
@@ -236,7 +241,12 @@ PARAMETERS = [
         "reserve 留存或 cash_equal_low 等额转移",
         "候选",
     ),
-    item("baseline.wealth_basis", "期初收益基数", "枚举", "assets 总资产或 net 净财富"),
+    item(
+        "baseline.wealth_basis",
+        "期初收益基数",
+        "枚举",
+        "历史 assets/net，候选 net_wealth 非负净额、gross_assets 总资产、fixed_assets 固定资产",
+    ),
     item("baseline.thresholds", "四个税档门槛", "元", "严格递增，独立于分组阈值"),
     item("baseline.tax_threshold_schedule", "动态税档", "元", "按第1至N年完整输入"),
     item("grouping", "收入分组", "配置", "只改变统计分组，不改变政策资格", "候选"),
@@ -256,6 +266,155 @@ PARAMETERS = [
     item("accounts", "期初账户", "元", "政府、专项和公益余额", "输入", low=0),
     item("seed", "样本种子", "整数", "仅记录外部样本生成来源，不在服务端抽样", "输入"),
 ]
+
+RULE_SOURCE = "docs/PHASE4_2_RULE_STATUS.md"
+for field, label, unit, desc, status, impacts in [
+    (
+        "exemption",
+        "劳动免征额",
+        "元/户/年",
+        "非负，扣除前扣减，推荐金额60000",
+        "RECOMMENDED_BY_TEACHER",
+        ["tax", "donation"],
+    ),
+    (
+        "exemption_unit",
+        "免征对象",
+        "枚举",
+        "仅 household_year 按户年度",
+        "TEAM_PROPOSAL",
+        ["tax"],
+    ),
+    (
+        "exemption_growth",
+        "免征额年率",
+        "ratio",
+        "> -1，固定填0",
+        "TBD",
+        ["tax", "donation"],
+    ),
+    (
+        "exemption_schedule",
+        "逐年免征额",
+        "元/户/年",
+        "逐年非负，覆盖年率为0的标量",
+        "TEAM_PROPOSAL",
+        ["tax", "donation"],
+    ),
+    ("tax_growth", "税档年率", "ratio", "> -1，不能同时提交税档序列", "TBD", ["tax"]),
+    (
+        "capital_tax_rate",
+        "财产性收入税率",
+        "ratio",
+        "0至1，仅分列可非零，20%为示例",
+        "RECOMMENDED_BY_TEACHER",
+        ["capitalTax"],
+    ),
+    (
+        "minimum_consumption",
+        "基本消费需求",
+        "元/户/年",
+        "非负，目标下限",
+        "TBD",
+        ["consumptionShortfall", "savingsChange"],
+    ),
+    (
+        "allow_savings_drawdown",
+        "允许储蓄补消费",
+        "布尔",
+        "true 或 false，最多补至储蓄耗尽",
+        "RECOMMENDED_BY_TEACHER",
+        ["savingsDrawdown", "consumptionShortfall"],
+    ),
+    (
+        "priority",
+        "支付顺序",
+        "枚举",
+        "basic_first 预留基本消费或 donation_first 先捐赠",
+        "TEAM_PROPOSAL",
+        ["actualDonation", "consumptionShortfall"],
+    ),
+    (
+        "deduction_basis",
+        "捐赠扣除对象",
+        "枚举",
+        "labor 仅劳动或 primary_income 合并",
+        "TEAM_PROPOSAL",
+        ["taxSaving"],
+    ),
+    (
+        "donation_base_rate",
+        "动态基准率",
+        "ratio",
+        "0至1，乘捐前税基，与逐户金额互斥，参考5%至10%",
+        "RECOMMENDED_BY_TEACHER",
+        ["donationBase", "taxSaving"],
+    ),
+]:
+    PARAMETERS.append(
+        dict(
+            item(
+                "baseline.candidate." + field,
+                label,
+                unit,
+                desc,
+                status,
+                editable=field != "exemption_unit",
+                source=RULE_SOURCE,
+            ),
+            affects=impacts,
+        )
+    )
+
+for parameter in PARAMETERS:
+    name = parameter["key"].removeprefix("baseline.").split(".")[0]
+    status = parameter["confirmationStatus"]
+    parameter["ruleStatus"] = {
+        "老师确认": "CONFIRMED_BY_TEACHER",
+        "团队决定": "TEAM_PROPOSAL",
+        "候选": "TEAM_PROPOSAL",
+    }.get(status, status if parameter["source"] == RULE_SOURCE else "TBD")
+    parameter.setdefault(
+        "affects",
+        {
+            "medical_fraction": ["medicalBalance"],
+            "medical_standard": ["medicalBalance", "socialSecurityUse"],
+            "medical_surplus": ["medicalBalance", "socialSecurityUse"],
+            "medical_scope": ["socialSecurityUse"],
+            "wealth_basis": ["totalIncome"],
+            "labor_growth": ["totalIncome"],
+            "return_rate": ["totalIncome"],
+            "charity": ["charityTransfer"],
+            "intensity": ["donation", "tax"],
+            "donation_yuan": ["donation", "tax"],
+            "rates": ["tax"],
+            "thresholds": ["tax"],
+            "tax_base": ["tax"],
+            "tax_threshold_schedule": ["tax"],
+            "grouping": ["groups"],
+            "spending_fraction": ["actualConsumption", "savingsChange"],
+        }.get(name, ["totalNetWealth"]),
+    )
+
+
+# 标识所推荐的具体选项，不为用户提交的任意值背书。
+REFERENCE_OPTIONS = {
+    "baseline.wealth_basis": "net_wealth",
+    "baseline.thresholds": [36000, 144000, 300000, 420000],
+    "baseline.tax_base": ["labor_capital", "labor_only"],
+    "baseline.medical_surplus": "carry",
+    "baseline.candidate.exemption": 60000,
+    "baseline.candidate.capital_tax_rate": 0.20,
+    "baseline.candidate.allow_savings_drawdown": True,
+    "baseline.candidate.donation_base_rate": [0.05, 0.10],
+}
+for parameter in PARAMETERS:
+    if parameter["key"] in REFERENCE_OPTIONS:
+        parameter.update(
+            recommended=REFERENCE_OPTIONS[parameter["key"]],
+            recommendationStatus="RECOMMENDED_BY_TEACHER",
+            source=RULE_SOURCE,
+        )
 
 TEMPLATES = [
     {

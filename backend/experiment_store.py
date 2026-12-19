@@ -14,15 +14,23 @@
 import hashlib
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
-from math import isfinite, fsum
+from dataclasses import asdict, dataclass
+from math import fsum, isfinite
 from pathlib import Path
 
 from reference.model import GROUPS
 
+from .candidate import Candidate
 from .consumption import ConsumptionPolicy
 from .grouping import GroupingConfig
-from .simulation import Accounts, HouseholdAgent, Rules, Scenario, validate_scenario
+from .simulation import (
+    Accounts,
+    CandidateRules,
+    HouseholdAgent,
+    Rules,
+    Scenario,
+    validate_scenario,
+)
 
 SCHEMA_VERSION = "1.0"
 DEFAULT_STATISTICS_DEFINITION = "phase3-v1"
@@ -47,7 +55,14 @@ def _validate_constant_amount(params: dict) -> dict:
     return {"amount": float(amount)}
 
 
+def _validate_dynamic(params):
+    if params:
+        raise ValueError("动态基准率只从候选规则读取")
+    return {}
+
+
 DONATION_POLICIES = {
+    "taxable_base": _validate_dynamic,
     "constant_amount": _validate_constant_amount,
 }
 
@@ -281,7 +296,10 @@ class ExperimentRecord:
     def build_scenario(self) -> Scenario:
         """按保存的配置重建基准 Scenario（捐赠金额为策略对象，不是任意回调）。"""
         rules_data = self.rules
-        rules = Rules(
+        options = rules_data.get("candidate")
+        factory=CandidateRules if options is not None else Rules
+        rules = factory(
+            **({"candidate":Candidate(**options)} if options is not None else {}),
             thresholds=tuple(rules_data["thresholds"]) if rules_data["thresholds"] is not None
             else None,
             wealth_basis=rules_data["wealthBasis"],
@@ -339,6 +357,7 @@ class ExperimentRecord:
 
 def _serialize_rules(rules: Rules) -> dict:
     return {
+        **({"candidate":asdict(rules.candidate)} if rules.candidate else {}),
         "thresholds": list(rules.thresholds) if rules.thresholds is not None else None,
         "wealthBasis": rules.wealth_basis,
         "debtHalfWidth": rules.debt_half_width,
@@ -415,7 +434,7 @@ def capture_experiment(
         experiment_id=experiment_id,
         name=name,
         contract_version=contract_version,
-        model_version=model_version,
+        model_version='phase4.2' if baseline.rules.candidate and model_version=='unknown' else model_version,
         statistics_definition=statistics_definition,
         schema_version=SCHEMA_VERSION,
         years=baseline.years,
@@ -492,7 +511,7 @@ def experiment_record_from_dict(data) -> ExperimentRecord:
     rules_data = data["rules"]
     if not isinstance(rules_data, Mapping):
         raise ValueError("rules must be an object")
-    if set(rules_data) != _RULES_KEYS:
+    if set(rules_data) - {"candidate"} != _RULES_KEYS:
         raise ValueError(
             "rules fields mismatch; missing=" + ",".join(sorted(_RULES_KEYS - set(rules_data)))
             + " unknown=" + ",".join(sorted(set(rules_data) - _RULES_KEYS)))
@@ -515,7 +534,13 @@ def experiment_record_from_dict(data) -> ExperimentRecord:
     if medical is not None:
         medical = _require_number(medical, "rules.medicalStandard")
     intensity = _require_number(rules_data["intensity"], "rules.intensity")
+    if "candidate" in rules_data:
+        try:
+            Candidate(**rules_data["candidate"])
+        except TypeError as exc:
+            raise ValueError("候选配置格式不符") from exc
     stored_rules = {
+        **({"candidate":rules_data["candidate"]} if "candidate" in rules_data else {}),
         "thresholds": thresholds,
         "wealthBasis": rules_data["wealthBasis"],
         "debtHalfWidth": float(debt),

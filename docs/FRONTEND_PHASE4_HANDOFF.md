@@ -42,3 +42,7 @@ Invoke-RestMethod $url -Method Post -ContentType application/json -Body ($q|Conv
 - cache 表示基准路径是否命中，summary 与 full 可共用基准；完整响应按请求隔离。展示等级变化时不要沿用上一份响应。摘要省略高级统计、初始组效果和 charts 副本。
 - 静态导出包及政策效果 CSV 用 effectGrouping 标明 initial 或 external_fixed，currentGroupExported=false 和 groupingWarning 表明没有年度动态分组。逐年展示组取比较接口 policyEffects.current_group。占比差使用 percentage_point。
 - 外部交互路径必须含期初家庭、账户和逐年 applied_rules，旧版缺项应从输入重跑。外部路径按稳定编号重放核对。捐赠回调必须确定且无副作用；重放会重新计算，诊断只读当年实际记录的基数，不单独调用回调。
+
+## 2026-12-19 · Phase 4.2 候选扩展
+
+参见[接口扩展](API_CONTRACT.md)与[规则来源](PHASE4_2_RULE_STATUS.md)。保留普通模式的五税率、给付标准、λ 和年份。专业模式选择候选，动态基准率启用时省略 donation_yuan。不要把候选输入当作政策变更。mode、output_level 和经济用途独立。用 metadata.ruleSet 判断实验，财产性收入展示计提基数。按需读取 behavior 的 targetConsumption、actualConsumption、savingsDrawdown、consumptionShortfall、shortfallHouseholds、shortfallShare、exhaustedHouseholds、savingsChange、donationBase、desiredDonation、actualDonation、unpaidDonation、deductibleDonation、taxSaving、capitalTax、progressiveTax、preDeductionBase、postDeductionBase 和 exemption。历史及第 0 年无 behavior，缺失不补零。
