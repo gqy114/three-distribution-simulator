@@ -104,13 +104,13 @@ class Changes(Secondary, Third):
 class Options(Input):
     exemption: Money
     exemption_unit: Literal["household_year"]
-    exemption_growth: float
+    exemption_growth: Annotated[float, Field(gt=-1)]
     capital_tax_rate: Annotated[float, Field(ge=0, le=1)]
     minimum_consumption: Money
     allow_savings_drawdown: bool
     priority: Literal["basic_first", "donation_first"]
     deduction_basis: Literal["labor", "primary_income"]
-    tax_growth: float | None = None
+    tax_growth: Annotated[float, Field(gt=-1)] | None = None
     donation_base_rate: Annotated[float, Field(ge=0, le=1)] | None = None
     exemption_schedule: list[Money] | None = None
 

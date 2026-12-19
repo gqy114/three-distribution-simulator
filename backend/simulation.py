@@ -89,7 +89,13 @@ class Rules:
 
     def check(self):
         choices = {
-            "wealth_basis": ("assets", "net"),
+            "wealth_basis": (
+                "assets",
+                "net",
+                "net_wealth",
+                "gross_assets",
+                "fixed_assets",
+            ),
             "tax_schedule": ("no_redistribution", "five_bracket"),
         }
         required = ["debt_half_width", "spending_fraction"]
@@ -105,7 +111,6 @@ class Rules:
             })
         if self.candidate is not None:
             self.candidate.check(self)
-            choices["wealth_basis"] += ("net_wealth", "gross_assets", "fixed_assets")
             choices["tax_base"] += ("labor_capital", "labor_only")
         missing = [key for key in [*required, *choices] if getattr(self, key) is None]
         if missing:
@@ -303,7 +308,10 @@ def _audit_flows(rows, opening, closing, scenario, thresholds=None):
     for row in rows:
         expected = 0.0
         if rules.candidate:
-            expected=audit_tax(max(0,row.pre_base-row.donation))+rules.candidate.capital_tax_rate*row.property_income
+            base = max(0, row.pre_base - row.donation) if row.donation else row.pre_base
+            expected = (
+                audit_tax(base) + rules.candidate.capital_tax_rate * row.property_income
+            )
         elif active:
             expected = audit_tax(row.income)
             if row.donation:
@@ -340,18 +348,24 @@ def _annual_tax(thresholds, rates):
 
 def _policy_path(current, accounts, baseline, policy, intervention_year, prefix=(), stop=None):
     _validate(baseline)
-    _validate(policy)
+    if policy is not baseline:
+        _validate(policy)
     rules = baseline.rules
     if not current or len({h.id for h in current}) != len(current):
         raise ValueError("provide nonempty sample with unique household ids")
     debts = {h.id: initial_debt(h.group, h.fixed_assets, epsilon=h.epsilon,
                                 half_width=rules.debt_half_width) for h in current}
     baseline_schedule = _resolve_tax_schedule(baseline)
-    policy_schedule = _resolve_tax_schedule(policy)
+    policy_schedule = (
+        baseline_schedule if policy is baseline else _resolve_tax_schedule(policy)
+    )
     results = list(prefix)
     if prefix:
         accounts = prefix[-1].accounts
         current = tuple(row.household for row in prefix[-1].households)
+    recipients = fsum(h.weight for h in current if h.group == "low")
+    # 资格、权重与分组消费率在一段政策内固定；切换时重新取规则。
+    previous_rules = previous_table = None
     for t in range(len(prefix), baseline.years if stop is None else stop):
         year = t + 1
         uses_policy = t >= intervention_year
@@ -360,14 +374,21 @@ def _policy_path(current, accounts, baseline, policy, intervention_year, prefix=
         schedule = policy_schedule if uses_policy else baseline_schedule
         thresholds = rules.thresholds if schedule is None else schedule[year]
         active = rules.tax_schedule == "five_bracket"
-        if active:
+        table = (thresholds, scenario.rates)
+        if active and previous_table != table:
             tax_due = _annual_tax(thresholds, scenario.rates)
-        fractions = {g: consumption_fraction(rules, g) for g in reference.GROUPS}
+            previous_table = table
+        if rules is not previous_rules:
+            fractions = {g: consumption_fraction(rules, g) for g in reference.GROUPS}
+            previous_rules = rules
         growth = 1.05**t
         c = rules.candidate
         if c:
             allowance = c.allowance(t)
-            details = []
+            merged = rules.tax_base == "primary_income"
+            reserve = c.minimum_consumption if c.priority == "basic_first" else 0
+            income_only = reserve and not c.allow_savings_drawdown
+            base_rate = c.donation_base_rate
         flows = []
         donor_bases = []
         for h in current:
@@ -379,8 +400,8 @@ def _policy_path(current, accounts, baseline, policy, intervention_year, prefix=
                 income = labor + prop
                 pre = (
                     income
-                    if rules.tax_base == "primary_income"
-                    else max(0, labor - allowance)
+                    if merged
+                    else (labor - allowance if labor > allowance else 0.0)
                 )
                 capital = c.capital_tax_rate * prop
                 saving = 0.0
@@ -389,20 +410,15 @@ def _policy_path(current, accounts, baseline, policy, intervention_year, prefix=
                     before = tax_due(pre)
                     amount = (
                         scenario.donation_amount(h, t)
-                        if c.donation_base_rate is None
-                        else pre * c.donation_base_rate
+                        if base_rate is None
+                        else pre * base_rate
                     )
                     desired = scenario.intensity * amount
                     if not isfinite(amount) or amount < 0 or not isfinite(desired):
                         raise ValueError("非法捐赠")
                     donor_bases.append((h.id, amount))
-                    reserve = (
-                        c.minimum_consumption if c.priority == "basic_first" else 0
-                    )
-                    # 禁止补消费时，不能假设捐后还能用期初储蓄填补基本需求。
-                    liquid_for_gift = (
-                        0 if reserve and not c.allow_savings_drawdown else h.savings
-                    )
+                    # 禁止补消费且须预留基本需求时，仅用当期剩余收入捐赠。
+                    liquid_for_gift = 0 if income_only else h.savings
                     gift = min(
                         desired,
                         max(0, liquid_for_gift + income - before - capital - reserve),
@@ -411,12 +427,13 @@ def _policy_path(current, accounts, baseline, policy, intervention_year, prefix=
                     saving = before - after
                 else:
                     after = tax_due(pre)
-                details.append((prop, pre, capital, saving))
-                flows.append((h,income,after+capital,gift))
+                flows.append(
+                    (h, income, after + capital, gift, prop, pre, capital, saving)
+                )
                 continue
-            assets = h.savings + h.fixed_assets
-            basis = assets if rules.wealth_basis == "assets" else assets - debts[h.id]
-            income = h.labor0 * growth + 0.02 * basis
+            income = h.labor0 * growth + property_income(
+                h.savings, h.fixed_assets, debts[h.id], rules.wealth_basis
+            )
             if not active:
                 flows.append((h, income, 0.0, 0.0))
                 continue
@@ -428,12 +445,11 @@ def _policy_path(current, accounts, baseline, policy, intervention_year, prefix=
                     raise ValueError("invalid base donation")
                 donor_bases.append((h.id, amount))
                 gift = min(scenario.intensity * amount, h.savings + income - before)
-            paid = tax_due(max(0, income - gift))
+            paid = tax_due(max(0, income - gift) if gift else income)
             flows.append((h, income, paid, gift))
-        revenue = fsum(h.weight * tax for h, _, tax, _ in flows)
-        pool = accounts.charity + fsum(h.weight * d for h, _, _, d in flows)
+        revenue = fsum(flow[0].weight * flow[2] for flow in flows)
+        pool = accounts.charity + fsum(flow[0].weight * flow[3] for flow in flows)
         budget = accounts.medical + 0.10 * revenue
-        recipients = fsum(h.weight for h in current if h.group == "low")
         medical_total = charity_total = 0.0
         if active and recipients:
             if rules.medical_scope == "low":
@@ -448,9 +464,15 @@ def _policy_path(current, accounts, baseline, policy, intervention_year, prefix=
             pool - charity_total,
         )
         rows = []
-        for h, income, paid, gift in flows:
-            medical = medical_total / recipients if h.group == "low" else 0
-            charity = charity_total / recipients if h.group == "low" else 0
+        per_medical = medical_total / recipients if recipients else 0
+        per_charity = charity_total / recipients if recipients else 0
+        for flow in flows:
+            if c:
+                h, income, paid, gift, prop, pre, capital, saving = flow
+            else:
+                h, income, paid, gift = flow
+            medical = per_medical if h.group == "low" else 0
+            charity = per_charity if h.group == "low" else 0
             resources = income - paid - gift + medical + charity
             if c:
                 target, consumption, draw = consume(
@@ -473,8 +495,26 @@ def _policy_path(current, accounts, baseline, policy, intervention_year, prefix=
             )
             wealth = end.savings + end.fixed_assets - debts[h.id]
             if c:
-                rows.append(CandidateYear(end,wealth,income,paid,gift,medical,charity,consumption,
-                    *details[len(rows)],target,draw,liquid-h.savings,h.savings))
+                rows.append(
+                    CandidateYear(
+                        end,
+                        wealth,
+                        income,
+                        paid,
+                        gift,
+                        medical,
+                        charity,
+                        consumption,
+                        prop,
+                        pre,
+                        capital,
+                        saving,
+                        target,
+                        draw,
+                        liquid - h.savings,
+                        h.savings,
+                    )
+                )
                 continue
             rows.append(HouseholdYear(end, wealth, income, paid, gift, medical, charity, consumption))
         _audit_flows(rows, accounts, closing, scenario, thresholds)

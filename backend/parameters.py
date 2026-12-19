@@ -2,7 +2,7 @@
 
 from reference.model import DEFAULT_RATES
 
-from .requests import Changes, Secondary, Third
+from .requests import Changes, Options, Secondary, Third
 
 POLICY_FIELDS = tuple(Changes.model_fields)
 ALIASES = {
@@ -36,6 +36,7 @@ def item(
 ):
     field = key.split(".")[1] if key.startswith("baseline.") else key
     if field in (
+        "tax_base",
         "deduction",
         "medical_scope",
         "donation_funding",
@@ -409,9 +410,44 @@ REFERENCE_OPTIONS = {
     "baseline.candidate.donation_base_rate": [0.05, 0.10],
 }
 for parameter in PARAMETERS:
-    if parameter["key"] in REFERENCE_OPTIONS:
+    key = parameter["key"]
+    parameter["autoApplyRecommendation"] = False
+    if key.startswith("baseline.candidate."):
+        field = key.rsplit(".", 1)[1]
         parameter.update(
-            recommended=REFERENCE_OPTIONS[parameter["key"]],
+            requiredWhenCandidate=Options.model_fields[field].is_required(),
+            defaultValue=None,
+            requiresExplicitInput=True,
+        )
+    if key == "baseline.tax_base":
+        parameter.update(
+            candidateOverride={
+                "requires": "baseline.candidate",
+                "category": "MODEL",
+                "editable": True,
+                "options": ["primary_income", "labor_capital", "labor_only"],
+                "requiresReinitialization": True,
+                "supportsIntervention": False,
+            }
+        )
+    if key == "baseline.wealth_basis":
+        parameter.update(
+            requiresCandidate=False,
+            ordinaryOptions=["net_wealth"],
+            compatibilityOnly=["net", "assets"],
+            legacyWarning="net 按有符号净财富计提，负财富时收益为负。仅用于历史回放或专业敏感性分析。",
+        )
+    if key in REFERENCE_OPTIONS:
+        parameter.update(
+            recommended=REFERENCE_OPTIONS[key],
+            referenceOnly={
+                "usage": "display_only",
+                "kind": "range"
+                if key.endswith("donation_base_rate")
+                else "options"
+                if key.endswith("tax_base")
+                else "example",
+            },
             recommendationStatus="RECOMMENDED_BY_TEACHER",
             source=RULE_SOURCE,
         )
@@ -500,4 +536,11 @@ def capabilities():
         "secondary": list(Secondary.model_fields),
         "third": list(Third.model_fields),
         "outputLevels": ["summary", "full"],
+        "candidateBehavior": {
+            "summary": ["frame"],
+            "full": ["frame", "groups", "trackedFlows"],
+            "firstYear": 1,
+        },
+        "recommendedUsage": "display_only",
+        "candidateOnlyEditable": ["baseline.tax_base"],
     }

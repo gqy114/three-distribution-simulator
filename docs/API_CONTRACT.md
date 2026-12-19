@@ -63,3 +63,9 @@ scenario 对应顶层 template，intervention 对应顶层 intervention_year。t
 契约仍为 1.0。参见[可提交的 compare 请求](../examples/phase42-test.json)与[公式](PHASE4_2_ECONOMIC_MODEL.md)。省略 baseline.candidate 继续原行为。显式提交时须有 exemption、exemption_unit=household_year、exemption_growth、capital_tax_rate、minimum_consumption、allow_savings_drawdown、priority、deduction_basis。可选 tax_growth、exemption_schedule、donation_base_rate。动态率与 baseline.donation_yuan 必须二选一。baseline.tax_base 可选 primary_income、labor_capital、labor_only。扩展仅支持 five_bracket。以上模型字段不能放在 policy。
 
 GET /api/parameters 增加 ruleStatus、affects 和部分 recommended、recommendationStatus。状态指规则来源，用户输入不自动获得该状态。metadata.ruleSet 区分 legacy 与 candidate，settings 记录实际配置，modelVersion 为 phase4.2。候选从第 1 年起在帧的 behavior 输出目标、实际消费、补消费、缺口户权重、耗尽户权重、储蓄变化、捐赠及分税明细。full 另有 groups[].behavior 与 tracking 路径的 flows。金额按各 Metric 单位读取，追踪流量为元。funding 各年度的 government.paymentCoverage 为实发/应发，government 与 charity 均返回 perEligibleHousehold，分母为零看 available 和 reason。
+
+## Phase 4.2 复审修订（待审查）
+
+模型版本 phase4.2，implementationVersion 为 phase4.2.1。wealth_basis 的 net_wealth、gross_assets、fixed_assets 可以单独选择，不要求 baseline.candidate。只有收益口径扩展时 ruleSet 仍为 legacy，实际生效基数看 metadata.wealthBasis。net 会返回 metadata.warnings。无扩展时 tax_base 只读为 primary_income，candidateOverride 明确分税权限，不能通过 policy 改写。候选必填项看 requiredWhenCandidate。exemption_growth 不能省略或传 null，固定额填数字 0。校验失败查看 error.field 及中文 message。
+
+recommended 只作显示，autoApplyRecommendation=false，referenceOnly.kind 区分示例、范围及选项。严禁用推荐值填充请求缺项。按 capabilities.candidateBehavior 选择统计层级。summary 只给年度帧 behavior，full 增加组级和指定追踪户的行为明细。新候选存档将配置摘要与样本摘要分开，旧 1.0 格式仍可加载。配置摘要检查意外编辑，不用于证明来源。

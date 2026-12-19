@@ -1,6 +1,6 @@
 # Phase 4.2 候选家庭经济模型
 
-本页描述可运行的专业实验。正式记录以原确认文件为准。参见[逐项状态](PHASE4_2_RULE_STATUS.md)与[测试样例](PHASE4_2_EXPERIMENTS.md)。只有显式提交 baseline.candidate 才启用扩展。旧版 net 和 assets、零干预敏感性路径不变。扩展要求五档税制。
+本页描述可运行的专业实验。正式记录以原确认文件为准。参见[逐项状态](PHASE4_2_RULE_STATUS.md)与[测试样例](PHASE4_2_EXPERIMENTS.md)。收益基数可单独选择。显式提交 baseline.candidate 才启用分税、最低需求和动态捐赠等行为扩展，此时要求五档税制。旧版 net 和 assets、零干预敏感性路径保留。
 
 ## 年度顺序与财富
 

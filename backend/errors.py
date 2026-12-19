@@ -31,6 +31,35 @@ def classify(loc, kind):
             "policy",
             "该参数不能用于政策调整，模型假设请在基准配置中指定。",
         )
+    if "candidate" in loc:
+        name = str(loc[-1])
+        field = (
+            "baseline.candidate"
+            if name == "candidate" or kind == "extra_forbidden"
+            else "baseline.candidate." + name
+        )
+        if name == "exemption_growth" and kind in ("missing", "float_type"):
+            return Invalid(
+                "MISSING_PARAMETER" if kind == "missing" else "INVALID_CANDIDATE",
+                field,
+                "免征额年率必填，固定免征额请显式填写数字 0。",
+            )
+        if kind == "missing":
+            return Invalid(
+                "MISSING_PARAMETER", field, "缺少候选配置必填项，请补全该字段。"
+            )
+        hint = {
+            "tax_growth": "税档年率必须为大于 −1 的有限数。",
+            "exemption_growth": "免征额年率必须为大于 −1 的有限数。",
+            "capital_tax_rate": "财产性收入比例税率须在 0 至 1 之间。",
+            "donation_base_rate": "捐赠基准率须在 0 至 1 之间。",
+            "priority": "支付顺序须为 basic_first 或 donation_first。",
+            "exemption_unit": "免征单位目前只支持 household_year。",
+            "minimum_consumption": "最低消费须为非负有限金额。",
+            "exemption": "免征额须为非负有限金额。",
+            "allow_savings_drawdown": "是否动用储蓄须为布尔值。",
+        }.get(name, "请核对候选参数的名称、类型和取值。")
+        return Invalid("INVALID_CANDIDATE", field, hint)
     if kind == "missing":
         return Invalid("MISSING_PARAMETER", str(loc[-1]), "缺少必要参数，请补全请求。")
     for key, code, msg in (
@@ -89,6 +118,39 @@ def validate_request(req):
             raise ValueError()
     except ValueError:
         raise classify(["grouping"], "") from None
+    config = base.candidate
+    if config is not None:
+
+        def reject(field, message):
+            raise Invalid("INVALID_CANDIDATE", "baseline.candidate." + field, message)
+
+        if config.exemption_schedule is not None:
+            if len(config.exemption_schedule) != req.years:
+                reject(
+                    "exemption_schedule", "免征额序列须覆盖全部计算年度，不含第 0 年。"
+                )
+            if config.exemption_growth:
+                reject("exemption_growth", "提供免征额序列时年率必须填 0。")
+        if (config.donation_base_rate is None) == (base.donation_yuan is None):
+            reject("donation_base_rate", "动态基准率与逐户捐赠金额必须且只能提供一项。")
+        if base.tax_base != "labor_capital" and config.capital_tax_rate:
+            reject("capital_tax_rate", "仅劳动与财产分列计税时可设非零财产税率。")
+        if config.deduction_basis != (
+            "primary_income" if base.tax_base == "primary_income" else "labor"
+        ):
+            reject("deduction_basis", "合并税基须扣初次收入，分列时仅扣劳动税基。")
+        if base.tax_base == "primary_income" and (
+            config.exemption
+            or config.exemption_growth
+            or config.exemption_schedule is not None
+        ):
+            reject("exemption", "合并税基不适用劳动免征额，请填零并省略序列。")
+    elif base.tax_base in ("labor_capital", "labor_only"):
+        raise Invalid(
+            "MISSING_PARAMETER",
+            "baseline.candidate",
+            "劳动分税模式需要完整的候选配置。",
+        )
     if base.tax_schedule == "five_bracket":
         for field in (
             "thresholds",
@@ -136,6 +198,16 @@ def validate_request(req):
                 raise classify(["intervention_year"], "")
             configs.append(e.changes)
     for c in configs:
+        if (
+            config
+            and config.tax_growth is not None
+            and c.tax_threshold_schedule is not None
+        ):
+            raise Invalid(
+                "INVALID_CANDIDATE",
+                "baseline.candidate.tax_growth",
+                "税档年率和逐年税档序列不能同时启用。",
+            )
         if c.rates and base.tax_schedule == "five_bracket":
             if any(x >= y for x, y in pairwise(c.rates)):
                 raise Invalid(

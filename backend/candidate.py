@@ -1,4 +1,4 @@
-"""仅在 Rules.candidate 显式存在时生效。"""
+"""候选行为配置与可独立选择的收益基数。"""
 
 from dataclasses import dataclass
 from math import isfinite
@@ -20,7 +20,11 @@ class Candidate:
     exemption_schedule: tuple[float, ...] | None = None
 
     def __post_init__(self):
+        if self.deduction_basis not in ("labor", "primary_income"):
+            raise ValueError("捐赠扣除对象须为劳动或合并税基")
         if self.exemption_schedule is not None:
+            if not isinstance(self.exemption_schedule, (tuple, list)):
+                raise ValueError("免征额序列须为逐年列表")
             object.__setattr__(
                 self, "exemption_schedule", tuple(self.exemption_schedule)
             )
@@ -44,9 +48,9 @@ class Candidate:
                 type(x) not in (int, float) or not isfinite(x) or x <= -1
             ):
                 raise ValueError("指数化年率必须大于-1")
-        if self.exemption_growth is None or (
-            self.exemption_schedule is not None and self.exemption_growth
-        ):
+        if self.exemption_growth is None:
+            raise ValueError("免征额年率 exemption_growth 必填，固定免征额请填 0")
+        if self.exemption_schedule is not None and self.exemption_growth:
             raise ValueError("免征额序列与年率不能同时生效")
         x = self.donation_base_rate
         if x is not None and (type(x) not in (int, float) or not 0 <= x <= 1):
@@ -87,10 +91,13 @@ def property_income(savings, fixed, debt, basis):
 
 
 def consume(resources, opening, fraction, config):
-    target = max(config.minimum_consumption, fraction * max(0, resources))
+    positive = resources if resources > 0 else 0
+    target = fraction * positive
+    if target < config.minimum_consumption:
+        target = config.minimum_consumption
     cash = opening + resources
     if cash < -1e-9:
         raise ArithmeticError("结算后现金不足")
-    limit = cash if config.allow_savings_drawdown else resources
-    actual = min(target, max(0, limit))
-    return target, actual, max(0, actual - max(0, resources))
+    limit = cash if config.allow_savings_drawdown and cash > 0 else positive
+    actual = target if target <= limit else limit
+    return target, actual, actual - positive if actual > positive else 0

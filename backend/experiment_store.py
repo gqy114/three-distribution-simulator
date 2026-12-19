@@ -293,8 +293,25 @@ class ExperimentRecord:
             "outputSummary": self.output_summary,
         }
 
+    def _rules_checksum(self):
+        # 与样本摘要分离。旧 JSON 的整数金额在加载时可能规范化为浮点数。
+        data = self.to_dict()
+        data.pop("outputSummary")
+        # 仅规范化可由加载器转换为浮点的金额；保留种子的整数精度。
+        normalized = json.loads(json.dumps(data, allow_nan=False), parse_int=float)
+        normalized["seed"] = self.seed
+        return hashlib.sha256(
+            json.dumps(normalized, sort_keys=True, allow_nan=False).encode()
+        ).hexdigest()
+
     def build_scenario(self) -> Scenario:
         """按保存的配置重建基准 Scenario（捐赠金额为策略对象，不是任意回调）。"""
+        checksum = self.output_summary.get("configurationChecksum")
+        if (
+            checksum is not None
+            or self.output_summary.get("implementationVersion") == "phase4.2.1"
+        ) and checksum != self._rules_checksum():
+            raise ValueError("实验配置摘要不匹配，请重新保存修改后的实验")
         rules_data = self.rules
         options = rules_data.get("candidate")
         factory=CandidateRules if options is not None else Rules
@@ -455,6 +472,9 @@ def capture_experiment(
         },
         output_summary=summary,
     )
+    if baseline.rules.candidate:
+        summary["implementationVersion"] = "phase4.2.1"
+        summary["configurationChecksum"] = record._rules_checksum()
     record.build_scenario()
     return record
 

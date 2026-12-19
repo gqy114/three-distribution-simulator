@@ -27,3 +27,7 @@
 ## 2026-12-19 · Phase 4.2 候选扩展
 
 [逐项来源与状态](PHASE4_2_RULE_STATUS.md)区分推荐、团队候选与测试值。扩展字段均位于 baseline.candidate，未提供时不启用。测试输入见[实验说明](PHASE4_2_EXPERIMENTS.md)。
+
+## Phase 4.2 复审修订（待审查）
+
+收益计提口径可独立选。net 为有符号历史模式，net_wealth 为非负截断推荐。税基分列须显式启用候选包，免征额年率必填。recommended 不作为默认值，测试组合也不作为基准。参见[验收与研究边界](PHASE4_2_FINAL_REVIEW.md)。

@@ -23,7 +23,7 @@ from .simulation import _check_shared_inputs, _policy_path, simulate
 from .statistics import Metric, statistics_timeline
 from .teaching import differences, interpret, observe
 
-VERSION = "phase4.2"
+VERSION = "phase4.2.1"
 
 
 class Baselines:
@@ -286,8 +286,16 @@ def calculate(req, cache):
 
 
 def model_metadata(req):
+    basis = req.baseline.wealth_basis
     return {
-        "modelVersion": VERSION,
+        "wealthBasis": basis,
+        "warnings": [
+            "历史 net 使用有符号净财富，负值会产生负收益。普通实验请选择 net_wealth。"
+        ]
+        if basis == "net"
+        else [],
+        "modelVersion": "phase4.2",
+        "implementationVersion": VERSION,
         "settings": public_settings(req),
         "ruleSet": "candidate" if req.baseline.candidate else "legacy",
         "ruleSource": "docs/PHASE4_2_RULE_STATUS.md",

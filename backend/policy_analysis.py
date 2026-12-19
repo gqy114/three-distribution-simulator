@@ -459,13 +459,19 @@ def analyze_policy(
                 base_result, base_opening,
                 medical_standard=baseline.rules.medical_standard,
             )
-            policy_detail = government_and_charity_details(
-                policy_result, policy_opening,
-                medical_standard=(
-                    baseline.rules.medical_standard
-                    if policy_result.year <= intervention_year
-                    else policy.rules.medical_standard
-                ),
+            policy_detail = (
+                base_detail
+                if policy_result is base_result
+                and policy_result.year <= intervention_year
+                else government_and_charity_details(
+                    policy_result,
+                    policy_opening,
+                    medical_standard=(
+                        baseline.rules.medical_standard
+                        if policy_result.year <= intervention_year
+                        else policy.rules.medical_standard
+                    ),
+                )
             )
             base_funding.append(base_detail)
             policy_funding.append(policy_detail)

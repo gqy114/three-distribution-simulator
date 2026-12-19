@@ -105,6 +105,8 @@ def observe(req, sample, base, policy, switch, path, frames, history, shared=Non
                 if scenario.rules.candidate and req.output_level == "full":
                     tracks[h.id][-1]["flows"].update(individual(row, bases, scenario))
                 previous[h.id] = h
+        growth = 1.05 ** (y - 1)
+        candidate = scenario.rules.candidate
         for g, rate in zip(frame["groups"], inequality.effective_tax_rate_by_group):
             rows = groups[g["id"]]
             if scenario.rules.candidate and req.output_level == "full":
@@ -124,8 +126,8 @@ def observe(req, sample, base, policy, switch, path, frames, history, shared=Non
                         r.household.weight
                         * (
                             r.property_income
-                            if scenario.rules.candidate
-                            else r.income - r.household.labor0 * 1.05 ** (y - 1)
+                            if candidate
+                            else r.income - r.household.labor0 * growth
                         )
                         for r in rows
                     ),
@@ -136,7 +138,11 @@ def observe(req, sample, base, policy, switch, path, frames, history, shared=Non
                 Metric(
                     fsum(
                         r.household.weight
-                        * max(0, getattr(r, "pre_base", r.income) - r.donation)
+                        * (
+                            max(0, (r.pre_base if candidate else r.income) - r.donation)
+                            if r.donation
+                            else (r.pre_base if candidate else r.income)
+                        )
                         for r in rows
                     ),
                     "CNY/year",
@@ -299,14 +305,11 @@ def behavior(rows, bases, scenario, year):
     # 对各项独立精确求和，不为每户创建展示字典。仅捐赠户需要查表。
     donors = [r for r in rows if r.household.id in bases]
 
-    def total_of(attr):
-        return fsum(getattr(r, attr) * r.household.weight for r in rows)
-
     amounts = dict(
-        targetConsumption=total_of("target"),
-        actualConsumption=total_of("consumption"),
-        savingsDrawdown=total_of("drawdown"),
-        savingsChange=total_of("savings_change"),
+        targetConsumption=fsum(r.target * r.household.weight for r in rows),
+        actualConsumption=fsum(r.consumption * r.household.weight for r in rows),
+        savingsDrawdown=fsum(r.drawdown * r.household.weight for r in rows),
+        savingsChange=fsum(r.savings_change * r.household.weight for r in rows),
         consumptionShortfall=fsum(
             (r.target - r.consumption) * r.household.weight for r in rows
         ),
@@ -315,7 +318,7 @@ def behavior(rows, bases, scenario, year):
             bases[r.household.id] * scenario.intensity * r.household.weight
             for r in donors
         ),
-        actualDonation=total_of("donation"),
+        actualDonation=fsum(r.donation * r.household.weight for r in rows),
         unpaidDonation=fsum(
             (bases[r.household.id] * scenario.intensity - r.donation)
             * r.household.weight
@@ -324,12 +327,14 @@ def behavior(rows, bases, scenario, year):
         deductibleDonation=fsum(
             min(r.pre_base, r.donation) * r.household.weight for r in donors
         ),
-        taxSaving=total_of("tax_saving"),
-        capitalTax=total_of("capital_tax"),
+        taxSaving=fsum(r.tax_saving * r.household.weight for r in rows),
+        capitalTax=fsum(r.capital_tax * r.household.weight for r in rows),
         progressiveTax=fsum((r.tax - r.capital_tax) * r.household.weight for r in rows),
-        preDeductionBase=total_of("pre_base"),
+        preDeductionBase=fsum(r.pre_base * r.household.weight for r in rows),
         postDeductionBase=fsum(
-            max(0, r.pre_base - r.donation) * r.household.weight for r in rows
+            (max(0, r.pre_base - r.donation) if r.donation else r.pre_base)
+            * r.household.weight
+            for r in rows
         ),
     )
     out = {k: asdict(Metric(v, "CNY/year")) for k, v in amounts.items()}
