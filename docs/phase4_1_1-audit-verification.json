@@ -1,0 +1,129 @@
+{
+  "target": "PR #9 11db25a (fe1751b -> 11db25a); PR #10 ba4f53b branch being updated",
+  "codex_tests": {
+    "repo": "11db25a",
+    "ran": 149,
+    "result": "OK"
+  },
+  "audit_tests_11db25a": {
+    "base": {
+      "ran": 15,
+      "status": "OK",
+      "expected_failures": 0,
+      "skipped": 0
+    },
+    "phase41": {
+      "ran": 14,
+      "status": "OK",
+      "expected_failures": 0,
+      "skipped": 0,
+      "unexpected_successes": 0
+    }
+  },
+  "audit_tests_fe1751b": {
+    "base": {
+      "ran": 15,
+      "status": "OK",
+      "expected_failures": 0,
+      "skipped": 0
+    },
+    "phase41": {
+      "ran": 14,
+      "status": "OK",
+      "expected_failures": 4,
+      "skipped": 1,
+      "unexpected_successes": 0
+    }
+  },
+  "runner_11db25a": {
+    "repo": "C:\\Users\\juneg\\Documents\\Codex\\2026-12-08\\three-distribution-simulator-git-codex-1\\phase4-codex-verify-412",
+    "phase": "phase4.1.2",
+    "ok": true,
+    "base": {
+      "ran": 15,
+      "status": "OK",
+      "expected_failures": 0,
+      "unexpected_successes": 0,
+      "skipped": 0,
+      "notes": "",
+      "exit": 0,
+      "tail": "...............\n----------------------------------------------------------------------\nRan 15 tests in 0.331s\n\nOK"
+    },
+    "phase41": {
+      "ran": 14,
+      "status": "OK",
+      "expected_failures": 0,
+      "unexpected_successes": 0,
+      "skipped": 0,
+      "notes": "",
+      "exit": 0,
+      "tail": "test_p41_02b_interaction_tampered_donation_accepted (__main__.Phase41AuditTests.test_p41_02b_interaction_tampered_donation_accepted)\nP41-02 regression: changing donation in an affected S3 year is rejected. ... ok\ntest_p41_03_frontend_tax_capability_keys (__main__.Phase41AuditTests.test_p41_03_frontend_tax_capability_keys)\nP41-03 regression: frontend tax0..4/tax0Limit..3Limit keys are supported. ... ok\ntest_policy_change_diagnostics_matrix (__main__.Phase41AuditTests.test_policy_change_diagnostics_matrix) ... ok\ntest_summary_full_parity (__main__.Phase41AuditTests.test_summary_full_parity) ... ok\ntest_transmission_fields_and_funds (__main__.Phase41AuditTests.test_transmission_fields_and_funds) ... ok\n\n----------------------------------------------------------------------\nRan 14 tests in 5.132s\n\nOK"
+    },
+    "open_findings_as_expected_failures": 0,
+    "note": "11db25a+: all P41-01/02/03 regressions are ordinary passes; zero skips allowed."
+  },
+  "runner_fe1751b": {
+    "repo": "C:\\Users\\juneg\\Documents\\Codex\\2026-12-08\\three-distribution-simulator-git-codex-1\\phase4-codex-verify-41",
+    "phase": "phase4.1.1",
+    "ok": true,
+    "base": {
+      "ran": 15,
+      "status": "OK",
+      "expected_failures": 0,
+      "unexpected_successes": 0,
+      "skipped": 0,
+      "notes": "",
+      "exit": 0,
+      "tail": "...............\n----------------------------------------------------------------------\nRan 15 tests in 0.342s\n\nOK"
+    },
+    "phase41": {
+      "ran": 14,
+      "status": "OK",
+      "expected_failures": 4,
+      "unexpected_successes": 0,
+      "skipped": 1,
+      "notes": "skipped=1, expected failures=4",
+      "exit": 0,
+      "tail": "test_p41_02b_interaction_tampered_donation_accepted (__main__.Phase41AuditTests.test_p41_02b_interaction_tampered_donation_accepted)\nP41-02 regression: changing donation in an affected S3 year is rejected. ... expected failure\ntest_p41_03_frontend_tax_capability_keys (__main__.Phase41AuditTests.test_p41_03_frontend_tax_capability_keys)\nP41-03 regression: frontend tax0..4/tax0Limit..3Limit keys are supported. ... expected failure\ntest_policy_change_diagnostics_matrix (__main__.Phase41AuditTests.test_policy_change_diagnostics_matrix) ... ok\ntest_summary_full_parity (__main__.Phase41AuditTests.test_summary_full_parity) ... ok\ntest_transmission_fields_and_funds (__main__.Phase41AuditTests.test_transmission_fields_and_funds) ... ok\n\n----------------------------------------------------------------------\nRan 14 tests in 5.041s\n\nOK (skipped=1, expected failures=4)"
+    },
+    "open_findings_as_expected_failures": 4,
+    "note": "fe1751b legacy Phase 4.1: four P41 counterexamples still reproduce; 11db25a cache test explicitly skipped."
+  },
+  "verify_11db25a": {
+    "checks_total": 58,
+    "checks_passed": 58,
+    "findings": 0
+  },
+  "pr10_old_main_full": {
+    "ran": 155,
+    "pass": 137,
+    "skipped": 14,
+    "expected_failures": 4,
+    "status": "OK"
+  },
+  "snapshots": {
+    "fe1751b_vs_11db25a": {
+      "numeric_common_fields": 56801,
+      "max_abs_diff": 0.0,
+      "max_rel_diff": 0.0,
+      "non_numeric_changes": 1,
+      "new_only_fields": 1200,
+      "old_only_fields": 0
+    }
+  },
+  "frontend_real_http": {
+    "summary_bytes": 1973142,
+    "full_bytes": 4165550,
+    "tax0_supported": true,
+    "frontend_controls_test": "1 passed (5 rates + 4 limits wired; aliases verified)"
+  },
+  "focus_results": {
+    "P41_01": "fixed (replay checks affected-year households/accounts/balance_error/donor_bases; row reorder accepted)",
+    "P41_02": "fixed (applied_rules=None rejected)",
+    "P41_03": "fixed (tax0..4/tax0Limit..3Limit supported; real HTTP frontend isParameterWired true; rate/threshold controls change results)",
+    "callbacks": "compare 3/2; analyze adds 0 => 3/2",
+    "export_warning": "aggregate+CSV effectGrouping/currentGroupExported/groupingWarning for initial & external_fixed",
+    "cache": "summary miss -> full baseline hit with charts -> summary hit no charts -> full hit; default omitted vs explicit full baseline hit; no cross-level response reuse",
+    "performance": "see phase4_1_1-engine-benchmark.json / phase4_1_1-http-benchmark.json"
+  }
+}

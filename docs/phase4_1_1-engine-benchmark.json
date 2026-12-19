@@ -1,0 +1,246 @@
+{
+  "environment": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "system": "Windows",
+    "release": "11",
+    "machine": "AMD64",
+    "processor": "Intel64 Family 6 Model 186 Stepping 2, GenuineIntel",
+    "cpu_count": 16,
+    "python": "3.14.6 (tags/v3.14.6:c63aec6, Jun 10 2026, 10:26:10) [MSC v.1944 64 bit (AMD64)]",
+    "python_executable": "C:\\Users\\juneg\\Downloads\\.phase4-audit-venv\\Scripts\\python.exe",
+    "total_ram_gib": 15.69,
+    "fastapi": "0.168.3",
+    "pydantic": "2.14.4",
+    "uvicorn": "0.58.0",
+    "httpx": "0.29.0",
+    "repo": "C:\\Users\\juneg\\Documents\\Codex\\2026-12-08\\three-distribution-simulator-git-codex-1\\phase4-codex-verify-412",
+    "years": 50,
+    "repeat": 3,
+    "sizes": [
+      3000
+    ],
+    "jobs": [
+      "single",
+      "compare",
+      "interaction",
+      "batch",
+      "stats",
+      "json"
+    ],
+    "started_local": "2026-12-19 18:28:26"
+  },
+  "repos": {
+    "old": "C:\\Users\\juneg\\Documents\\Codex\\2026-12-08\\three-distribution-simulator-git-codex-1\\phase4-codex-verify-41",
+    "new": "C:\\Users\\juneg\\Documents\\Codex\\2026-12-08\\three-distribution-simulator-git-codex-1\\phase4-codex-verify-412"
+  },
+  "records": {
+    "old": [
+      {
+        "size": 3000,
+        "years": 50,
+        "job": "single",
+        "first_s": 0.920041,
+        "median_s": 1.023509,
+        "mean_s": 1.022179,
+        "min_s": 0.920041,
+        "max_s": 1.122988,
+        "repeat": 3,
+        "times_s": [
+          0.920041,
+          1.023509,
+          1.122988
+        ],
+        "peak_rss_mib": 80.2
+      },
+      {
+        "size": 3000,
+        "years": 50,
+        "job": "compare",
+        "first_s": 1.75004,
+        "median_s": 1.651413,
+        "mean_s": 1.684046,
+        "min_s": 1.650686,
+        "max_s": 1.75004,
+        "repeat": 3,
+        "times_s": [
+          1.75004,
+          1.651413,
+          1.650686
+        ],
+        "peak_rss_mib": 118.4
+      },
+      {
+        "size": 3000,
+        "years": 50,
+        "job": "interaction",
+        "first_s": 5.453244,
+        "median_s": 5.453244,
+        "mean_s": 5.608068,
+        "min_s": 5.441466,
+        "max_s": 5.929494,
+        "repeat": 3,
+        "times_s": [
+          5.453244,
+          5.929494,
+          5.441466
+        ],
+        "peak_rss_mib": 197.23
+      },
+      {
+        "size": 3000,
+        "years": 50,
+        "job": "batch",
+        "first_s": 3.024614,
+        "median_s": 2.966913,
+        "mean_s": 2.92344,
+        "min_s": 2.778792,
+        "max_s": 3.024614,
+        "repeat": 3,
+        "times_s": [
+          3.024614,
+          2.966913,
+          2.778792
+        ],
+        "peak_rss_mib": 119.01
+      },
+      {
+        "size": 3000,
+        "years": 50,
+        "job": "stats",
+        "first_s": 0.888029,
+        "median_s": 0.888029,
+        "mean_s": 0.89797,
+        "min_s": 0.843687,
+        "max_s": 0.962194,
+        "repeat": 3,
+        "times_s": [
+          0.888029,
+          0.962194,
+          0.843687
+        ],
+        "peak_rss_mib": 82.2
+      },
+      {
+        "size": 3000,
+        "years": 50,
+        "job": "json",
+        "first_s": 3.676002,
+        "median_s": 3.676002,
+        "mean_s": 3.67364,
+        "min_s": 3.650967,
+        "max_s": 3.69395,
+        "repeat": 3,
+        "times_s": [
+          3.676002,
+          3.69395,
+          3.650967
+        ],
+        "peak_rss_mib": 132.65
+      }
+    ],
+    "new": [
+      {
+        "size": 3000,
+        "years": 50,
+        "job": "single",
+        "first_s": 0.884467,
+        "median_s": 0.866965,
+        "mean_s": 0.869689,
+        "min_s": 0.857637,
+        "max_s": 0.884467,
+        "repeat": 3,
+        "times_s": [
+          0.884467,
+          0.857637,
+          0.866965
+        ],
+        "peak_rss_mib": 82.24
+      },
+      {
+        "size": 3000,
+        "years": 50,
+        "job": "compare",
+        "first_s": 1.617406,
+        "median_s": 1.541482,
+        "mean_s": 1.561991,
+        "min_s": 1.527085,
+        "max_s": 1.617406,
+        "repeat": 3,
+        "times_s": [
+          1.617406,
+          1.527085,
+          1.541482
+        ],
+        "peak_rss_mib": 121.61
+      },
+      {
+        "size": 3000,
+        "years": 50,
+        "job": "interaction",
+        "first_s": 5.607992,
+        "median_s": 5.405521,
+        "mean_s": 5.4519,
+        "min_s": 5.342188,
+        "max_s": 5.607992,
+        "repeat": 3,
+        "times_s": [
+          5.607992,
+          5.405521,
+          5.342188
+        ],
+        "peak_rss_mib": 203.68
+      },
+      {
+        "size": 3000,
+        "years": 50,
+        "job": "batch",
+        "first_s": 2.731164,
+        "median_s": 2.971234,
+        "mean_s": 2.93237,
+        "min_s": 2.731164,
+        "max_s": 3.094714,
+        "repeat": 3,
+        "times_s": [
+          2.731164,
+          3.094714,
+          2.971234
+        ],
+        "peak_rss_mib": 122.2
+      },
+      {
+        "size": 3000,
+        "years": 50,
+        "job": "stats",
+        "first_s": 0.487083,
+        "median_s": 0.487083,
+        "mean_s": 0.492276,
+        "min_s": 0.46566,
+        "max_s": 0.524083,
+        "repeat": 3,
+        "times_s": [
+          0.487083,
+          0.524083,
+          0.46566
+        ],
+        "peak_rss_mib": 84.71
+      },
+      {
+        "size": 3000,
+        "years": 50,
+        "job": "json",
+        "first_s": 2.905052,
+        "median_s": 2.893284,
+        "mean_s": 2.895762,
+        "min_s": 2.888951,
+        "max_s": 2.905052,
+        "repeat": 3,
+        "times_s": [
+          2.905052,
+          2.888951,
+          2.893284
+        ],
+        "peak_rss_mib": 138.01
+      }
+    ]
+  }
+}
