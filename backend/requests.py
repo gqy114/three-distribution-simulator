@@ -102,24 +102,92 @@ class Changes(Secondary, Third):
 
 
 class Options(Input):
-    exemption: Money
-    exemption_unit: Literal["household_year"]
-    exemption_growth: Annotated[float, Field(gt=-1)]
-    capital_tax_rate: Annotated[float, Field(ge=0, le=1)]
-    minimum_consumption: Money
-    allow_savings_drawdown: bool
-    priority: Literal["basic_first", "donation_first"]
-    deduction_basis: Literal["labor", "primary_income"]
-    tax_growth: Annotated[float, Field(gt=-1)] | None = None
-    donation_base_rate: Annotated[float, Field(ge=0, le=1)] | None = None
+    """仅显式启用的机制需要参数。省略消费下限整组表示沿用比例消费。"""
+
+    exemption: Money | None = Field(None, description="劳动分税必填，年度金额，元")
+    exemption_unit: Literal["household_year"] | None = Field(
+        None, description="劳动分税必填"
+    )
+    exemption_indexed: bool | None = Field(
+        None, description="为 true 时须提供 exemption_growth"
+    )
+    exemption_growth: Annotated[float, Field(gt=-1)] | None = Field(
+        None, description="省略且未开启指数化表示固定免征额"
+    )
+    capital_tax_rate: Annotated[float, Field(ge=0, le=1)] | None = Field(
+        None, description="labor_capital 必填，比例"
+    )
+    minimum_consumption: Money | None = Field(
+        None, description="与储蓄开关及支付顺序成组填写"
+    )
+    allow_savings_drawdown: bool | None = None
+    priority: Literal["basic_first", "donation_first"] | None = None
+    deduction_basis: Literal["labor", "primary_income"] | None = Field(
+        None, description="分税时须明确 labor"
+    )
+    tax_growth: Annotated[float, Field(gt=-1)] | None = Field(
+        None, description="税档年率，与年度税档序列互斥"
+    )
+    donation_base_rate: Annotated[float, Field(ge=0, le=1)] | None = Field(
+        None, description="与 donation_yuan 二选一"
+    )
     exemption_schedule: list[Money] | None = None
+
+    def resolve(self, tax_base):
+        from .errors import Invalid
+
+        def reject(key, message, code="INVALID_CANDIDATE"):
+            raise Invalid(code, "baseline.candidate." + key, message)
+
+        data = self.model_dump(exclude_unset=True)
+        for k, v in data.items():
+            if v is None:
+                reject(k, "请提供有效数值或省略未启用的参数，不能传空值。")
+        if not data:
+            reject("", "请指定候选机制或省略 candidate。")
+
+        def require(*keys):
+            for key in keys:
+                if key not in data:
+                    reject(key, "当前机制已启用，此参数必填。", "MISSING_PARAMETER")
+
+        if tax_base in ("labor_only", "labor_capital"):
+            require("exemption", "exemption_unit", "deduction_basis")
+        if tax_base == "labor_capital":
+            require("capital_tax_rate")
+        indexed = data.pop("exemption_indexed", None)
+        if indexed:
+            require("exemption_growth")
+            if "exemption_schedule" in data:
+                reject("exemption_schedule", "免征额序列不能与年率指数化同时启用。")
+        if indexed is False and data.get("exemption_growth"):
+            reject("exemption_growth", "关闭指数化时不能填写非零年率。")
+        floor = ("minimum_consumption", "allow_savings_drawdown", "priority")
+        if any(k in data for k in floor):
+            require(*floor)
+        # 中性值只用于未启用的操作，不写回请求、参数默认值或模板。
+        neutral = dict(
+            exemption=0,
+            exemption_unit="household_year",
+            exemption_growth=0,
+            capital_tax_rate=0,
+            minimum_consumption=0,
+            allow_savings_drawdown=False,
+            priority="donation_first",
+            deduction_basis="primary_income",
+        )
+        return Candidate(**(neutral | data))
 
 
 class Settings(Changes):
     candidate: Options | None = None
     rates: Five
     intensity: Money
-    wealth_basis: Literal["assets", "net", "net_wealth", "gross_assets", "fixed_assets"]
+    wealth_basis: Literal[
+        "assets", "net", "net_wealth", "gross_assets", "fixed_assets"
+    ] = Field(
+        description="独立选择。net 保留符号，net_wealth 负值按零计提，gross_assets 或 assets 为总资产，fixed_assets 为固定资产"
+    )
     spending_fraction: Money | dict[str, Money]
     debt_half_width: Annotated[float, Field(ge=0, lt=0.30)]
     tax_schedule: Literal["five_bracket", "no_redistribution"]
@@ -147,7 +215,7 @@ class Settings(Changes):
             raise ValueError("独立敏感性实验不接受税档和转移配置")
         config = data.pop("candidate", None)
         if config is not None:
-            data["candidate"] = Candidate(**config)
+            data["candidate"] = self.candidate.resolve(self.tax_base)
         dynamic = (
             self.candidate is not None and self.candidate.donation_base_rate is not None
         )

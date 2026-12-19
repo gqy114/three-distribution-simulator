@@ -295,7 +295,11 @@ class CandidateTests(unittest.TestCase):
             full["baseline"][2]["behavior"], small["baseline"][2]["behavior"]
         )
         self.assertIn("behavior", full["baseline"][1]["groups"][0])
-        self.assertNotIn("behavior", small["baseline"][1]["groups"][0])
+        for slim, detailed in zip(small["baseline"][1]["groups"], full["baseline"][1]["groups"], strict=True):
+            self.assertIn("charityReceived", slim["behavior"])
+            self.assertNotIn("capitalTax", slim["behavior"])
+            for key, value in slim["behavior"].items():
+                self.assertEqual(value, detailed["behavior"][key])
         self.assertEqual(full["metadata"]["ruleSet"], "candidate")
         self.assertIn("capitalTax", full["tracking"]["baseline"]["4"][1]["flows"])
         for k, v in [

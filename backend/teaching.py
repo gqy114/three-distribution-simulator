@@ -13,7 +13,7 @@ from .units import PERCENT_SCALE
 
 def observe(req, sample, base, policy, switch, path, frames, history, shared=None):
     tracks = {key: [] for key in req.track}
-    previous = {h.id: h for h in sample}
+    previous = {h.id: h for h in sample if h.id in tracks}
     for key, timeline in tracks.items():
         h = previous[key]
         debt = initial_debt(
@@ -38,6 +38,12 @@ def observe(req, sample, base, policy, switch, path, frames, history, shared=Non
         Metric.unavailable("ratio", "初始快照没有年度收入")
     )
     for frame in frames:
+        frame["behaviorAvailable"] = bool(base.rules.candidate and frame["year"])
+        frame["behaviorReason"] = (
+            None
+            if frame["behaviorAvailable"]
+            else ("第 0 年无流量" if not frame["year"] else "未启用候选行为")
+        )
         frame["grouping"]["emptyGroups"] = [
             g["id"] for g in frame["groups"] if not g["sampleHouseholds"]
         ]
@@ -109,8 +115,10 @@ def observe(req, sample, base, policy, switch, path, frames, history, shared=Non
         candidate = scenario.rules.candidate
         for g, rate in zip(frame["groups"], inequality.effective_tax_rate_by_group):
             rows = groups[g["id"]]
-            if scenario.rules.candidate and req.output_level == "full":
-                g["behavior"] = behavior(rows, bases, scenario, y)
+            if candidate:
+                g["behavior"] = behavior(
+                    rows, bases, scenario, y, compact=req.output_level == "summary"
+                )
             disposable = fsum(
                 r.household.weight
                 * (r.income - r.tax - r.donation + r.charity + r.medical)
@@ -294,7 +302,7 @@ def individual(r, bases, scenario):
     )
 
 
-def behavior(rows, bases, scenario, year):
+def behavior(rows, bases, scenario, year, compact=False):
     total = fsum(r.household.weight for r in rows)
     short = fsum(r.household.weight for r in rows if r.target > r.consumption)
     empty = fsum(
@@ -309,7 +317,7 @@ def behavior(rows, bases, scenario, year):
         targetConsumption=fsum(r.target * r.household.weight for r in rows),
         actualConsumption=fsum(r.consumption * r.household.weight for r in rows),
         savingsDrawdown=fsum(r.drawdown * r.household.weight for r in rows),
-        savingsChange=fsum(r.savings_change * r.household.weight for r in rows),
+        charityReceived=fsum(r.charity * r.household.weight for r in rows),
         consumptionShortfall=fsum(
             (r.target - r.consumption) * r.household.weight for r in rows
         ),
@@ -319,35 +327,40 @@ def behavior(rows, bases, scenario, year):
             for r in donors
         ),
         actualDonation=fsum(r.donation * r.household.weight for r in rows),
-        unpaidDonation=fsum(
-            (bases[r.household.id] * scenario.intensity - r.donation)
-            * r.household.weight
-            for r in donors
-        ),
-        deductibleDonation=fsum(
-            min(r.pre_base, r.donation) * r.household.weight for r in donors
-        ),
         taxSaving=fsum(r.tax_saving * r.household.weight for r in rows),
-        capitalTax=fsum(r.capital_tax * r.household.weight for r in rows),
-        progressiveTax=fsum((r.tax - r.capital_tax) * r.household.weight for r in rows),
-        preDeductionBase=fsum(r.pre_base * r.household.weight for r in rows),
-        postDeductionBase=fsum(
-            (max(0, r.pre_base - r.donation) if r.donation else r.pre_base)
-            * r.household.weight
-            for r in rows
-        ),
     )
+    if not compact:
+        amounts.update(
+            savingsChange=fsum(r.savings_change * r.household.weight for r in rows),
+            unpaidDonation=fsum(
+                (bases[r.household.id] * scenario.intensity - r.donation)
+                * r.household.weight
+                for r in donors
+            ),
+            deductibleDonation=fsum(
+                min(r.pre_base, r.donation) * r.household.weight for r in donors
+            ),
+            capitalTax=fsum(r.capital_tax * r.household.weight for r in rows),
+            progressiveTax=fsum(
+                (r.tax - r.capital_tax) * r.household.weight for r in rows
+            ),
+            preDeductionBase=fsum(r.pre_base * r.household.weight for r in rows),
+            postDeductionBase=fsum(
+                (max(0, r.pre_base - r.donation) if r.donation else r.pre_base)
+                * r.household.weight
+                for r in rows
+            ),
+        )
     out = {k: asdict(Metric(v, "CNY/year")) for k, v in amounts.items()}
-    out.update(
-        exemption=asdict(
+    out["shortfallHouseholds"] = asdict(Metric(short, "household"))
+    out["exhaustedHouseholds"] = asdict(Metric(empty, "household"))
+    if not compact:
+        out["exemption"] = asdict(
             Metric(scenario.rules.candidate.allowance(year - 1), "CNY/household/year")
-        ),
-        shortfallHouseholds=asdict(Metric(short, "household")),
-        exhaustedHouseholds=asdict(Metric(empty, "household")),
-        shortfallShare=asdict(
+        )
+        out["shortfallShare"] = asdict(
             Metric(short / total, "ratio")
             if total
             else Metric.unavailable("ratio", "空组")
-        ),
-    )
+        )
     return out

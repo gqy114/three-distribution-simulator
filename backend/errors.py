@@ -31,6 +31,12 @@ def classify(loc, kind):
             "policy",
             "该参数不能用于政策调整，模型假设请在基准配置中指定。",
         )
+    if "wealth_basis" in loc and kind != "missing":
+        return Invalid(
+            "INVALID_WEALTH_BASIS",
+            "baseline.wealth_basis",
+            "请选择 net_wealth、gross_assets、fixed_assets 或历史 net、assets。",
+        )
     if "candidate" in loc:
         name = str(loc[-1])
         field = (
@@ -53,6 +59,7 @@ def classify(loc, kind):
             "exemption_growth": "免征额年率必须为大于 −1 的有限数。",
             "capital_tax_rate": "财产性收入比例税率须在 0 至 1 之间。",
             "donation_base_rate": "捐赠基准率须在 0 至 1 之间。",
+            "deduction_basis": "请选择 labor 或 primary_income 作为扣除对象。",
             "priority": "支付顺序须为 basic_first 或 donation_first。",
             "exemption_unit": "免征单位目前只支持 household_year。",
             "minimum_consumption": "最低消费须为非负有限金额。",
@@ -120,6 +127,11 @@ def validate_request(req):
         raise classify(["grouping"], "") from None
     config = base.candidate
     if config is not None:
+        if base.tax_schedule != "five_bracket":
+            raise Invalid(
+                "INVALID_CANDIDATE", "baseline.candidate", "候选机制仅适用于五档税制。"
+            )
+        config = base.candidate.resolve(base.tax_base)
 
         def reject(field, message):
             raise Invalid("INVALID_CANDIDATE", "baseline.candidate." + field, message)

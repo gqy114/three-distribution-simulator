@@ -287,6 +287,14 @@ for field, label, unit, desc, status, impacts in [
         ["tax"],
     ),
     (
+        "exemption_indexed",
+        "免征额指数化",
+        "布尔",
+        "true 须指定年率，false 禁用年率",
+        "TEAM_PROPOSAL",
+        ["tax"],
+    ),
+    (
         "exemption_growth",
         "免征额年率",
         "ratio",
@@ -412,9 +420,34 @@ REFERENCE_OPTIONS = {
 for parameter in PARAMETERS:
     key = parameter["key"]
     parameter["autoApplyRecommendation"] = False
+    parameter["currentValue"] = None
+    parameter["exampleValue"] = None
+    parameter["availability"] = (
+        "read_only"
+        if not parameter["editable"]
+        else (
+            "experimental"
+            if key.startswith("baseline.candidate.")
+            else "confirmed"
+            if parameter["ruleStatus"] == "CONFIRMED_BY_TEACHER"
+            else "pending"
+        )
+    )
+    parameter["recommendedValue"] = REFERENCE_OPTIONS.get(key)
     if key.startswith("baseline.candidate."):
         field = key.rsplit(".", 1)[1]
         parameter.update(
+            requiredWhen={
+                "exemption": "labor_only | labor_capital",
+                "exemption_unit": "labor_only | labor_capital",
+                "deduction_basis": "labor_only | labor_capital",
+                "capital_tax_rate": "labor_capital",
+                "minimum_consumption": "minimum_consumption | allow_savings_drawdown | priority",
+                "priority": "minimum_consumption | allow_savings_drawdown | priority",
+                "allow_savings_drawdown": "minimum_consumption | allow_savings_drawdown | priority",
+                "donation_base_rate": "donation_yuan omitted",
+                "exemption_growth": "exemption_indexed=true",
+            }.get(field),
             requiredWhenCandidate=Options.model_fields[field].is_required(),
             defaultValue=None,
             requiresExplicitInput=True,
@@ -537,7 +570,7 @@ def capabilities():
         "third": list(Third.model_fields),
         "outputLevels": ["summary", "full"],
         "candidateBehavior": {
-            "summary": ["frame"],
+            "summary": ["frame", "groups"],
             "full": ["frame", "groups", "trackedFlows"],
             "firstYear": 1,
         },

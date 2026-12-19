@@ -109,7 +109,7 @@ class FinalAudit(unittest.TestCase):
             p["key"]: p for p in self.client.get("/api/parameters").json()["parameters"]
         }
         contract = self.client.get("/api/parameters").json()["capabilities"]
-        self.assertEqual(contract["candidateBehavior"]["summary"], ["frame"])
+        self.assertEqual(contract["candidateBehavior"]["summary"], ["frame", "groups"])
         self.assertIn("groups", contract["candidateBehavior"]["full"])
         self.assertEqual(contract["recommendedUsage"], "display_only")
         self.assertFalse(params["baseline.tax_base"]["editable"])
