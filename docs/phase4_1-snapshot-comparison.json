@@ -1,0 +1,210 @@
+{
+  "old": "C:\\Users\\juneg\\Downloads\\.phase4-audit-tmp41\\snapshot-old.json",
+  "new": "C:\\Users\\juneg\\Downloads\\.phase4-audit-tmp41\\snapshot-new.json",
+  "common_fields": 95127,
+  "numeric_common_fields": 52183,
+  "numeric_changed_count": 0,
+  "max_abs_diff": 0.0,
+  "max_abs_path": null,
+  "max_rel_diff": 0.0,
+  "max_rel_path": null,
+  "numeric_changed_sample": [],
+  "non_numeric_changed_count": 261,
+  "unit_change_count": 260,
+  "unit_changes_sample": [
+    {
+      "path": "payload.policyEffects.current_group[0].groups[0].netWealthSharePp.effect.unit",
+      "old_type": "str",
+      "old": "pp",
+      "new_type": "str",
+      "new": "percentage_point"
+    },
+    {
+      "path": "payload.policyEffects.current_group[0].groups[0].populationSharePp.effect.unit",
+      "old_type": "str",
+      "old": "pp",
+      "new_type": "str",
+      "new": "percentage_point"
+    },
+    {
+      "path": "payload.policyEffects.current_group[0].groups[1].netWealthSharePp.effect.unit",
+      "old_type": "str",
+      "old": "pp",
+      "new_type": "str",
+      "new": "percentage_point"
+    },
+    {
+      "path": "payload.policyEffects.current_group[0].groups[1].populationSharePp.effect.unit",
+      "old_type": "str",
+      "old": "pp",
+      "new_type": "str",
+      "new": "percentage_point"
+    },
+    {
+      "path": "payload.policyEffects.current_group[0].groups[2].netWealthSharePp.effect.unit",
+      "old_type": "str",
+      "old": "pp",
+      "new_type": "str",
+      "new": "percentage_point"
+    },
+    {
+      "path": "payload.policyEffects.current_group[0].groups[2].populationSharePp.effect.unit",
+      "old_type": "str",
+      "old": "pp",
+      "new_type": "str",
+      "new": "percentage_point"
+    },
+    {
+      "path": "payload.policyEffects.current_group[0].groups[3].netWealthSharePp.effect.unit",
+      "old_type": "str",
+      "old": "pp",
+      "new_type": "str",
+      "new": "percentage_point"
+    },
+    {
+      "path": "payload.policyEffects.current_group[0].groups[3].populationSharePp.effect.unit",
+      "old_type": "str",
+      "old": "pp",
+      "new_type": "str",
+      "new": "percentage_point"
+    },
+    {
+      "path": "payload.policyEffects.current_group[0].groups[4].netWealthSharePp.effect.unit",
+      "old_type": "str",
+      "old": "pp",
+      "new_type": "str",
+      "new": "percentage_point"
+    },
+    {
+      "path": "payload.policyEffects.current_group[0].groups[4].populationSharePp.effect.unit",
+      "old_type": "str",
+      "old": "pp",
+      "new_type": "str",
+      "new": "percentage_point"
+    },
+    {
+      "path": "payload.policyEffects.current_group[10].groups[0].netWealthSharePp.effect.unit",
+      "old_type": "str",
+      "old": "pp",
+      "new_type": "str",
+      "new": "percentage_point"
+    },
+    {
+      "path": "payload.policyEffects.current_group[10].groups[0].populationSharePp.effect.unit",
+      "old_type": "str",
+      "old": "pp",
+      "new_type": "str",
+      "new": "percentage_point"
+    },
+    {
+      "path": "payload.policyEffects.current_group[10].groups[1].netWealthSharePp.effect.unit",
+      "old_type": "str",
+      "old": "pp",
+      "new_type": "str",
+      "new": "percentage_point"
+    },
+    {
+      "path": "payload.policyEffects.current_group[10].groups[1].populationSharePp.effect.unit",
+      "old_type": "str",
+      "old": "pp",
+      "new_type": "str",
+      "new": "percentage_point"
+    },
+    {
+      "path": "payload.policyEffects.current_group[10].groups[2].netWealthSharePp.effect.unit",
+      "old_type": "str",
+      "old": "pp",
+      "new_type": "str",
+      "new": "percentage_point"
+    },
+    {
+      "path": "payload.policyEffects.current_group[10].groups[2].populationSharePp.effect.unit",
+      "old_type": "str",
+      "old": "pp",
+      "new_type": "str",
+      "new": "percentage_point"
+    },
+    {
+      "path": "payload.policyEffects.current_group[10].groups[3].netWealthSharePp.effect.unit",
+      "old_type": "str",
+      "old": "pp",
+      "new_type": "str",
+      "new": "percentage_point"
+    },
+    {
+      "path": "payload.policyEffects.current_group[10].groups[3].populationSharePp.effect.unit",
+      "old_type": "str",
+      "old": "pp",
+      "new_type": "str",
+      "new": "percentage_point"
+    },
+    {
+      "path": "payload.policyEffects.current_group[10].groups[4].netWealthSharePp.effect.unit",
+      "old_type": "str",
+      "old": "pp",
+      "new_type": "str",
+      "new": "percentage_point"
+    },
+    {
+      "path": "payload.policyEffects.current_group[10].groups[4].populationSharePp.effect.unit",
+      "old_type": "str",
+      "old": "pp",
+      "new_type": "str",
+      "new": "percentage_point"
+    }
+  ],
+  "other_non_numeric_changes": [
+    {
+      "path": "meta.repo",
+      "old_type": "str",
+      "old": "C:\\Users\\juneg\\Documents\\Codex\\2026-12-08\\three-distribution-simulator-git-codex-1\\phase4-codex-verify",
+      "new_type": "str",
+      "new": "C:\\Users\\juneg\\Documents\\Codex\\2026-12-08\\three-distribution-simulator-git-codex-1\\phase4-codex-verify-41"
+    }
+  ],
+  "new_only_field_count": 8314,
+  "new_only_sample": [
+    "base[0].applied_rules[0].charity",
+    "base[0].applied_rules[0].debt_half_width",
+    "base[0].applied_rules[0].deduction",
+    "base[0].applied_rules[0].donation_funding",
+    "base[0].applied_rules[0].medical_scope",
+    "base[0].applied_rules[0].medical_standard",
+    "base[0].applied_rules[0].medical_surplus",
+    "base[0].applied_rules[0].spending_fraction",
+    "base[0].applied_rules[0].tax_base",
+    "base[0].applied_rules[0].tax_schedule",
+    "base[0].applied_rules[0].thresholds[0]",
+    "base[0].applied_rules[0].thresholds[1]",
+    "base[0].applied_rules[0].thresholds[2]",
+    "base[0].applied_rules[0].thresholds[3]",
+    "base[0].applied_rules[0].wealth_basis",
+    "base[0].applied_rules[1][0]",
+    "base[0].applied_rules[1][1]",
+    "base[0].applied_rules[1][2]",
+    "base[0].applied_rules[1][3]",
+    "base[0].applied_rules[1][4]",
+    "base[0].applied_rules[2]",
+    "base[0].applied_rules[3][0]",
+    "base[0].applied_rules[3][1]",
+    "base[0].applied_rules[3][2]",
+    "base[0].applied_rules[3][3]",
+    "base[0].opening_accounts.charity",
+    "base[0].opening_accounts.government",
+    "base[0].opening_accounts.medical",
+    "base[0].opening_sample[0].epsilon",
+    "base[0].opening_sample[0].fixed_assets",
+    "base[0].opening_sample[0].group",
+    "base[0].opening_sample[0].id",
+    "base[0].opening_sample[0].labor0",
+    "base[0].opening_sample[0].people",
+    "base[0].opening_sample[0].savings",
+    "base[0].opening_sample[0].weight",
+    "base[0].opening_sample[10].epsilon",
+    "base[0].opening_sample[10].fixed_assets",
+    "base[0].opening_sample[10].group",
+    "base[0].opening_sample[10].id"
+  ],
+  "old_only_field_count": 0,
+  "old_only_sample": []
+}

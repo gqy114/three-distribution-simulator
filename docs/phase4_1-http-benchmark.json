@@ -1,0 +1,170 @@
+{
+  "new_full": {
+    "repo": "C:\\Users\\juneg\\Documents\\Codex\\2026-12-08\\three-distribution-simulator-git-codex-1\\phase4-codex-verify-41",
+    "level": "full",
+    "size": 3000,
+    "years": 50,
+    "repeat": 3,
+    "python": "3.14.6",
+    "startup_to_health_seconds": 2.424868,
+    "cold_first_request": {
+      "seconds": 5.419289,
+      "bytes": 4163655,
+      "cache": "off",
+      "frames": 51,
+      "outputLevel": "full"
+    },
+    "cache_disabled_requests_seconds": [
+      5.419289,
+      5.444408,
+      5.301531,
+      5.474345
+    ],
+    "cache_disabled_median_seconds": 5.444408,
+    "first_cache_fill": {
+      "seconds": 5.423265,
+      "bytes": 4163656,
+      "cache": "miss",
+      "frames": 51,
+      "outputLevel": "full"
+    },
+    "cache_hit_requests": [
+      {
+        "seconds": 0.081914,
+        "bytes": 4163655,
+        "cache": "hit",
+        "frames": 51,
+        "outputLevel": "full"
+      },
+      {
+        "seconds": 0.048951,
+        "bytes": 4163655,
+        "cache": "hit",
+        "frames": 51,
+        "outputLevel": "full"
+      },
+      {
+        "seconds": 0.02803,
+        "bytes": 4163655,
+        "cache": "hit",
+        "frames": 51,
+        "outputLevel": "full"
+      }
+    ],
+    "cache_hit_median_seconds": 0.048951,
+    "response_bytes": 4163656,
+    "server_peak_mib": 181.06
+  },
+  "new_summary": {
+    "repo": "C:\\Users\\juneg\\Documents\\Codex\\2026-12-08\\three-distribution-simulator-git-codex-1\\phase4-codex-verify-41",
+    "level": "summary",
+    "size": 3000,
+    "years": 50,
+    "repeat": 3,
+    "python": "3.14.6",
+    "startup_to_health_seconds": 1.780896,
+    "cold_first_request": {
+      "seconds": 5.235321,
+      "bytes": 1994806,
+      "cache": "off",
+      "frames": 51,
+      "outputLevel": "summary"
+    },
+    "cache_disabled_requests_seconds": [
+      5.235321,
+      5.225214,
+      5.553992,
+      5.312307
+    ],
+    "cache_disabled_median_seconds": 5.312307,
+    "first_cache_fill": {
+      "seconds": 5.339104,
+      "bytes": 1994807,
+      "cache": "miss",
+      "frames": 51,
+      "outputLevel": "summary"
+    },
+    "cache_hit_requests": [
+      {
+        "seconds": 0.033569,
+        "bytes": 1994806,
+        "cache": "hit",
+        "frames": 51,
+        "outputLevel": "summary"
+      },
+      {
+        "seconds": 0.048296,
+        "bytes": 1994806,
+        "cache": "hit",
+        "frames": 51,
+        "outputLevel": "summary"
+      },
+      {
+        "seconds": 0.092189,
+        "bytes": 1994806,
+        "cache": "hit",
+        "frames": 51,
+        "outputLevel": "summary"
+      }
+    ],
+    "cache_hit_median_seconds": 0.048296,
+    "response_bytes": 1994807,
+    "server_peak_mib": 174.0
+  },
+  "old_legacy": {
+    "repo": "C:\\Users\\juneg\\Documents\\Codex\\2026-12-08\\three-distribution-simulator-git-codex-1\\phase4-codex-verify",
+    "level": "legacy",
+    "size": 3000,
+    "years": 50,
+    "repeat": 3,
+    "python": "3.14.6",
+    "startup_to_health_seconds": 1.755843,
+    "cold_first_request": {
+      "seconds": 8.864867,
+      "bytes": 3583145,
+      "cache": "off",
+      "frames": 51,
+      "outputLevel": null
+    },
+    "cache_disabled_requests_seconds": [
+      8.864867,
+      9.128183,
+      8.809058,
+      9.09538
+    ],
+    "cache_disabled_median_seconds": 9.09538,
+    "first_cache_fill": {
+      "seconds": 9.004912,
+      "bytes": 3583146,
+      "cache": "miss",
+      "frames": 51,
+      "outputLevel": null
+    },
+    "cache_hit_requests": [
+      {
+        "seconds": 7.522775,
+        "bytes": 3583145,
+        "cache": "hit",
+        "frames": 51,
+        "outputLevel": null
+      },
+      {
+        "seconds": 7.983047,
+        "bytes": 3583145,
+        "cache": "hit",
+        "frames": 51,
+        "outputLevel": null
+      },
+      {
+        "seconds": 8.004502,
+        "bytes": 3583145,
+        "cache": "hit",
+        "frames": 51,
+        "outputLevel": null
+      }
+    ],
+    "cache_hit_median_seconds": 7.983047,
+    "response_bytes": 3583146,
+    "server_peak_mib": 220.76
+  }
+}

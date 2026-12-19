@@ -6,6 +6,7 @@
 """
 
 import csv
+import dataclasses
 import json
 import math
 import tempfile
@@ -60,6 +61,45 @@ GROUPS = ("low", "lower_mid", "mid", "upper_mid", "high")
 DEBT_ELIGIBLE = ("lower_mid", "mid", "upper_mid")
 THRESHOLDS = (30000.0, 60000.0, 100000.0, 200000.0)
 RATES = (0.05, 0.10, 0.20, 0.30, 0.35)
+
+
+def _detect_phase41():
+    """Feature detection: Phase 4.1 adds opening/applied metadata and output levels.
+
+    Kept runtime-based so this file remains valid on main before PR #9 merges and
+    must not fail unconditionally on the old main branch.
+    """
+    try:
+        annual_fields = {field.name for field in dataclasses.fields(AnnualResult)}
+        from backend.requests import Run
+        return (
+            {"opening_sample", "opening_accounts", "applied_rules"} <= annual_fields
+            and "output_level" in Run.model_fields
+        )
+    except Exception:
+        return False
+
+
+PHASE41 = _detect_phase41()
+
+
+def historical_finding(func):
+    """On legacy backends the original counterexamples must stay expected failures;
+    on Phase 4.1 backends they become ordinary passing regression tests."""
+    return func if PHASE41 else unittest.expectedFailure(func)
+
+
+def make_annual_result(year, households, accounts, balance_error=0.0,
+                       opening_sample=None, opening_accounts=None):
+    """Construct AnnualResult across old/new schemas without dropping assertions."""
+    if PHASE41:
+        return AnnualResult(
+            year, households, accounts, balance_error,
+            opening_sample=(tuple(row.household for row in households)
+                            if opening_sample is None else tuple(opening_sample)),
+            opening_accounts=accounts if opening_accounts is None else opening_accounts,
+        )
+    return AnnualResult(year, households, accounts, balance_error)
 
 
 # ---------------------------------------------------------------------------
@@ -961,10 +1001,15 @@ class Phase4AuditModelTests(unittest.TestCase):
             ("S23", (260.0, 280.0, 20.0, 30.0)),
         ):
             tax_low, tax_high, med_low, don_high = values
-            rows.append((scenario_name, AnnualResult(1, (
-                HouseholdYear(low_h, 12000.0, 10000.0, tax_low, 0.0, med_low, 0.0, 1000.0),
-                HouseholdYear(high_h, 120000.0, 100000.0, tax_high, don_high, 0.0, 0.0, 5000.0),
-            ), Accounts(0, 0, 0), 0.0)))
+            rows.append((scenario_name, make_annual_result(
+                1,
+                (
+                    HouseholdYear(low_h, 12000.0, 10000.0, tax_low, 0.0, med_low, 0.0, 1000.0),
+                    HouseholdYear(high_h, 120000.0, 100000.0, tax_high, don_high, 0.0, 0.0, 5000.0),
+                ),
+                Accounts(0, 0, 0), 0.0,
+                opening_sample=(low_h, high_h), opening_accounts=Accounts(0, 0, 0),
+            )))
         paths = {name: (result,) for name, result in rows}
         baseline_dummy = Scenario(1, make_rules(), RATES, 1.0, DonationPolicy("constant_amount", {"amount": 0.0}))
         policies = {"S0": baseline_dummy, "S2": baseline_dummy, "S3": baseline_dummy, "S23": baseline_dummy}
@@ -1122,7 +1167,7 @@ class Phase4AuditModelTests(unittest.TestCase):
                 capture_experiment(experiment_id="bad", name="bad", baseline=lambda_baseline,
                                    households=sample, accounts=accounts, intervention_year=1)
 
-    @unittest.expectedFailure
+    @historical_finding
     def test_finding_policy_diagnostics_missing_tax_schedule_change(self):
         """Finding candidate: schedule-only policy change yields zero diagnostics."""
         sample = make_sample()
@@ -1142,7 +1187,7 @@ class Phase4AuditModelTests(unittest.TestCase):
         self.assertTrue(baseline_results != intervention_results)
         self.assertTrue(analysis.diagnostics)
 
-    @unittest.expectedFailure
+    @historical_finding
     def test_finding_policy_diagnostics_missing_donation_amount_change(self):
         """Finding candidate: donation_amount-only policy change yields zero diagnostics."""
         sample = make_sample()
@@ -1159,7 +1204,7 @@ class Phase4AuditModelTests(unittest.TestCase):
         self.assertTrue(baseline_results != intervention_results)
         self.assertTrue(analysis.diagnostics)
 
-    @unittest.expectedFailure
+    @historical_finding
     def test_finding_interaction_accounts_not_validated(self):
         """Finding candidate: interaction_from_paths accepts S2 with different initial accounts."""
         low_h = HouseholdAgent("low", "low", 1, 1.0, 10000.0, 0, 0, 0.0)
@@ -1177,7 +1222,7 @@ class Phase4AuditModelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             interaction_from_paths(paths, baseline=policy, policies=policies, intervention_year=0)
 
-    @unittest.expectedFailure
+    @historical_finding
     def test_finding_interaction_initial_savings_not_validated(self):
         """Finding candidate: interaction_from_paths accepts different initial household savings."""
         low_h = HouseholdAgent("low", "low", 1, 1.0, 10000.0, 0, 0, 0.0)

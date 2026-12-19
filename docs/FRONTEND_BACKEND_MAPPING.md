@@ -176,3 +176,21 @@
 | MAP-07 动态税档未显示 | P3 | 前端协作者 | 待老师确认动态税档后接入 |
 
 **图一/图二/图三特别核查结论**：图二份额来自与后端同一年份同一情景（适配器与测试通过，但正式入口尚未接后端，见 MAP-01）；图三正确使用人口口径并拒绝户数回退（通过）；图一总量指标当前为“家庭总资产”，经济含义与老师确认的图一指标仍待定，且与图二净财富份额口径不一致（MAP-03）；过期术语扫描通过；正式构建存在默认使用 Mock/demo 的风险（MAP-01）。
+
+## 5. Phase 4.1 前后端契约复审追加（2026-12-19，PR #9 `fe1751b`）
+
+> 保留上文 main `ae6dfea` 历史审查；PR #9 仍未合并。本节针对最新后端 + 现有 main 前端（未改）真实 HTTP 适配验证。
+
+- **真实 HTTP**：最新后端启动本地 uvicorn，3 户（含空组）×50 年 summary/full 均 200、51 帧；full 尺寸 4,165,164 bytes，summary 1,972,756 bytes（3000 户 50 年见性能报告）；经独立临时前端副本（不修改 `frontend/`）替换夹具测试：full 现有+新增适配测试 **53/53 通过**，summary 默认环境 **52 通过+1 跳过**（仅 full 的 charts 集成用例）。详见 `docs/PHASE4_1_INTEGRATION_REVIEW.md`。
+- **传导字段**：后端已提供组级 `effectiveTaxRate`、`taxableIncome`、`taxPaid`、`socialSecurityIncome`、`propertyIncome` 与帧级 `socialSecurityFund`、`socialSecurityUse`、`medicalBalance`；组级 fund/use 明示 unavailable（专项不分摊）；独立按 tracking 加权重算、账户守恒、第 0 年不可用、`propertyIncome` 不重复计入均通过。前端 `backendTimeline.ts:7-15` 仍只从组级读取 7 字段（含 fund/use），未读取帧级；`MAP-02` 状态更新为 **PARTIALLY_FIXED（后端完成、前端待改并读取帧级）**。
+- **能力/权限键**：后端 `capabilities`、OpenAPI、元数据/实际校验一致性通过（policy 的 `spending_fraction`/`wealth_basis` 422 UNSUPPORTED_POLICY，baseline 生效；timing 元数据修正）。但前端 `taxRateCapabilityKey`/`taxLimitCapabilityKey` 使用 `tax0..tax4`/`tax0Limit..`，后端 supportedParameters 无这些键；真实 HTTP 下 `isParameterWired` 均为 false（新增 **P41-03，P1**）。`MAP-04` 更新为 **PARTIALLY_FIXED（后端能力/参数完成；税率键与正式入口待前端/契约协调）**。
+- **MAP 状态更新**：
+  - MAP-01 **FRONTEND_PENDING（未修复）**：`frontend/src/main.tsx:7` 仍 `<App />`；正式入口未注入 `loadSimulation`，默认 demo；现有 main `VITE_BACKEND_INTEGRATION=true` 因旧夹具缺 funding/charts 出现 1 失败/48 通过（旧夹具陈旧，不应作为真实后端通过依据）。
+  - MAP-02 **PARTIALLY_FIXED**：见上。
+  - MAP-03 **PENDING_DECISION**：图一总资产 vs 净财富口径仍待老师/负责人，前后端未改；后端字段已严格区分。
+  - MAP-04 **PARTIALLY_FIXED**：capabilities 可读、amount/scenario/strength/intervention 等可映射；tax0/tax0Limit 键缺口（P41-03）、正式入口未接。
+  - MAP-05 **FRONTEND_PENDING**：`backendTimeline.ts:117-121` 对 `wealthShare:null` 仍抛错（main 前端未改）；按图降级/fail-closed 策略仍待负责人/前端。
+  - MAP-06 **FRONTEND_PENDING**：demo 缺人口字段等 main 前端未改；正式模式需走后端。
+  - MAP-07 **FRONTEND_PENDING**：后端逐帧 `taxThresholds` 已提供；前端未消费，待老师确认动态税档后接入。
+- **权限/契约新增问题**：P41-04（`baseline.medical_standard` 元数据 `baselineEditable=false` 但 `/api/simulate` 接受 2000；compare 422），P2；P41-06（动态分组导出仅 initial/external_fixed，无 current_group），P2；P41-07（`BACKEND_DATA_CONTRACT.md:137` 残留旧 `pp`），P3；完整字段见 `PHASE4_1_ISSUE_TRACKER.md`。
+- **前端接入结论**：可以开始正式前后端联调（后端 7 接口/错误契约/summary/full/缓存稳定；真实 HTTP 已被现有适配器在临时副本读取），但**尚不具备课堂演示条件**：正式入口仍 demo、前端帧级社保字段/税率能力键/不可用态未处理、图一口径未确认、无真实浏览器/教室设备验收、single≤1s 与 summary≤3s 未达。适配器测试不能替代页面验收。**MAP-01/02/03/05 与 P41-03 是真实三图展示/联调的关键阻断项（按归属分工处理）。**

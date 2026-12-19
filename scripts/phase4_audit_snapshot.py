@@ -111,11 +111,85 @@ def build(repo: Path):
     }
 
 
+def _flatten(obj, prefix=""):
+    out = {}
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            out.update(_flatten(value, f"{prefix}.{key}" if prefix else str(key)))
+    elif isinstance(obj, list):
+        for index, value in enumerate(obj):
+            out.update(_flatten(value, f"{prefix}[{index}]"))
+    else:
+        out[prefix] = obj
+    return out
+
+
+def compare_snapshots(old_path: Path, new_path: Path):
+    """Compare common fields; report numeric max abs/rel diff and schema-only changes."""
+    old = _flatten(json.loads(old_path.read_text(encoding="utf-8")))
+    new = _flatten(json.loads(new_path.read_text(encoding="utf-8")))
+    common = sorted(set(old) & set(new))
+    numeric, non_numeric_changed, numeric_changed = [], [], []
+    max_abs = max_rel = 0.0
+    max_abs_key = max_rel_key = None
+    for key in common:
+        a, b = old[key], new[key]
+        is_num = (
+            isinstance(a, (int, float)) and not isinstance(a, bool)
+            and isinstance(b, (int, float)) and not isinstance(b, bool)
+        )
+        if is_num:
+            numeric.append(key)
+            if a != b:
+                diff = abs(a - b)
+                numeric_changed.append({"path": key, "old": a, "new": b})
+                if diff > max_abs:
+                    max_abs, max_abs_key = diff, key
+                if a != 0:
+                    rel = diff / abs(a)
+                    if rel > max_rel:
+                        max_rel, max_rel_key = rel, key
+        elif a != b:
+            non_numeric_changed.append({"path": key, "old_type": type(a).__name__,
+                                        "old": a if isinstance(a, (str, bool, type(None))) else str(a)[:120],
+                                        "new_type": type(b).__name__,
+                                        "new": b if isinstance(b, (str, bool, type(None))) else str(b)[:120]})
+    new_only = sorted(set(new) - set(old))
+    old_only = sorted(set(old) - set(new))
+    unit_changes = [x for x in non_numeric_changed
+                    if x["path"].endswith((".unit", ".effectUnit", ".differenceUnit", ".valueUnit"))
+                    or x["path"].endswith("units")]
+    result = {
+        "old": str(old_path), "new": str(new_path),
+        "common_fields": len(common), "numeric_common_fields": len(numeric),
+        "numeric_changed_count": len(numeric_changed),
+        "max_abs_diff": max_abs, "max_abs_path": max_abs_key,
+        "max_rel_diff": max_rel, "max_rel_path": max_rel_key,
+        "numeric_changed_sample": numeric_changed[:20],
+        "non_numeric_changed_count": len(non_numeric_changed),
+        "unit_change_count": len(unit_changes),
+        "unit_changes_sample": unit_changes[:20],
+        "other_non_numeric_changes": [x for x in non_numeric_changed if x not in unit_changes][:20],
+        "new_only_field_count": len(new_only), "new_only_sample": new_only[:40],
+        "old_only_field_count": len(old_only), "old_only_sample": old_only[:20],
+    }
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo", default=str(Path(__file__).resolve().parents[1]))
     parser.add_argument("--out", required=True)
+    parser.add_argument("--compare", nargs=2, metavar=("OLD_SNAPSHOT", "NEW_SNAPSHOT"),
+                        help="compare two existing snapshot JSON files instead of building")
     args = parser.parse_args()
+    if args.compare:
+        result = compare_snapshots(Path(args.compare[0]).resolve(), Path(args.compare[1]).resolve())
+        Path(args.out).write_text(json.dumps(result, ensure_ascii=False, allow_nan=False),
+                                  encoding="utf-8")
+        print("wrote", args.out, "numeric", result["numeric_common_fields"],
+              "max_abs", result["max_abs_diff"], "unit_changes", result["unit_change_count"])
+        return
     data = build(Path(args.repo).resolve())
     Path(args.out).write_text(json.dumps(data, ensure_ascii=False, allow_nan=False),
                               encoding="utf-8")

@@ -61,7 +61,23 @@ def main():
     check("rate_band_max", items.get("baseline.rates.4", {}).get("max") == 0.4)
     check("five_templates", len(meta.get("templates", [])) == 5)
     timing_meta = next((t for t in meta.get("templates", []) if t.get("id") == "timing"), {})
-    check("timing_template_metadata", timing_meta.get("changes") == ["intervention_year"], timing_meta)
+    check("timing_template_metadata",
+          timing_meta.get("changes") == []
+          and timing_meta.get("topLevel") == ["intervention_year"]
+          and timing_meta.get("requiresPolicy") is True, timing_meta)
+    caps_meta = meta.get("capabilities", {})
+    check("capabilities_policy_fields",
+          isinstance(caps_meta.get("policyFields"), list)
+          and set(caps_meta["policyFields"]) == {
+              "intensity", "charity", "rates", "thresholds",
+              "tax_threshold_schedule", "medical_standard", "medical_surplus"},
+          caps_meta.get("policyFields"))
+    check("param_model_fields",
+          all(items.get(key, {}).get("category") == "MODEL"
+              and items.get(key, {}).get("supportsIntervention") is False
+              for key in ("baseline.spending_fraction", "baseline.wealth_basis")),
+          {key: items.get(key, {}).get("category")
+           for key in ("baseline.spending_fraction", "baseline.wealth_basis")})
 
     # 2. Compare / reset / policy basics
     data_long = dict(base, years=10, intervention_year=3, policy={"intensity": 2.0})
@@ -91,17 +107,29 @@ def main():
         check("reset_zero_interpretation", all(
             item.get("difference") == 0 for item in reset.get("interpretation", {}).get("items", [])))
 
-    # Policy levers actually exposed by Changes/parameters
+    # Policy levers exposed by Changes/parameters actually act; model assumptions only initialize
     for lever, value in (("rates", [0.05, 0.10, 0.20, 0.30, 0.40]),
-                         ("spending_fraction", 0.5), ("wealth_basis", "assets")):
-        status, body = post("compare", dict(base, years=3, intervention_year=1, policy={lever: value}))
+                         ("thresholds", [30000, 60000, 100000, 250000]),
+                         ("medical_standard", 3000.0),
+                         ("intensity", 0.0)):
+        status, body = post("compare", dict(base, years=3, intervention_year=1,
+                                            policy={lever: value}))
         check(f"policy_{lever}", status == 200, (status, error_message(body)))
-        if status != 200:
-            findings.append({
-                "id": "PR9-API-POLICY-LEVER", "severity": "P2",
-                "detail": f"policy.{lever} accepted by Changes schema/parameters metadata but rejected by /api/compare",
-                "status": status, "message": error_message(body),
-            })
+    for lever, value in (("spending_fraction", 0.5), ("wealth_basis", "assets")):
+        status, body = post("compare", dict(base, years=3, intervention_year=1,
+                                            policy={lever: value}))
+        check(f"policy_{lever}_unsupported",
+              status == 422
+              and isinstance(body, dict)
+              and body.get("error", {}).get("code") == "UNSUPPORTED_POLICY"
+              and isinstance(body.get("error", {}).get("message"), str),
+              (status, error_message(body)))
+        status_base, body_base = post("compare", dict(
+            base, years=3, intervention_year=1,
+            baseline=dict(base["baseline"], **{lever: value}),
+            policy={"intensity": 2.0}))
+        check(f"baseline_{lever}_accepted", status_base == 200,
+              (status_base, error_message(body_base)))
 
     # 3. Error handling and limits
     for name, payload, expected in (
@@ -121,15 +149,18 @@ def main():
     r = client.post("/api/compare", content='{"years":NaN}',
                     headers={"content-type": "application/json"})
     check("nan_rejected", r.status_code == 422 and "Traceback" not in r.text, r.text[:160])
-    # Generic error message loses diagnostic detail
+    # Policy model assumption is rejected with a specific stable Chinese error
     status, body = post("compare", dict(base, years=3, intervention_year=1,
                                         policy={"spending_fraction": 0.5}))
-    if status == 422:
-        findings.append({
-            "id": "PR9-API-ERROR-DETAIL", "severity": "P2",
-            "detail": "INVALID_MODEL errors collapse all underlying diagnostics into one generic message",
-            "actual": error_message(body),
-        })
+    check("model_policy_error",
+          status == 422 and isinstance(body, dict)
+          and body.get("error", {}).get("code") == "UNSUPPORTED_POLICY"
+          and body.get("error", {}).get("field") in ("policy", "spending_fraction")
+          and "模型假设" in body.get("error", {}).get("message", ""),
+          (status, error_message(body)))
+    check("no_exception_leak",
+          all("Traceback" not in json.dumps(x, ensure_ascii=False)
+              for x in (body,)) and "C:\\" not in json.dumps(body, ensure_ascii=False))
 
     # 4. Cache key / invalidation / eviction (using a multi-year sample)
     cache.paths.clear()
@@ -224,13 +255,16 @@ def main():
     status_bad, body_bad = post("compare", dict(base, years=3, intervention_year=2,
                                                 template="timing", policy={}))
     check("timing_empty_rejected", status_bad == 422, (status_bad, error_message(body_bad)))
-    if status == 200 and timing_meta.get("changes") == ["intervention_year"]:
-        findings.append({
-            "id": "PR9-API-TIMING-META", "severity": "P3",
-            "detail": "parameters.templates[timing].changes advertises ['intervention_year'] but Changes schema rejects intervention_year; actual API uses non-empty policy + top-level intervention_year",
-            "actual": {"template_metadata": timing_meta.get("changes"),
-                       "policy_keys": list(data_long.get("policy", {}))},
-        })
+    if status == 200:
+        check("timing_policy_effective",
+              any(timing_out["baseline"][i] != timing_out["intervention"][i]
+                  for i in range(1, len(timing_out["baseline"]))),
+              "timing template produced no policy effect")
+        check("timing_metadata_consistent",
+              timing_meta.get("changes") == []
+              and timing_meta.get("topLevel") == ["intervention_year"]
+              and timing_meta.get("requiresPolicy") is True,
+              timing_meta)
 
     # 9. Busy / health while busy
     slot.acquire()

@@ -142,3 +142,20 @@ PR #9 单独复审）、随机扰动分布取样（本模型由调用方提供 �
 2. **需要 Codex 修复（按本报告）**：AUD-01（校验缺口，P2）、AUD-02（诊断漏报，P2）、AUD-03（聚合 JSON 政策效果语义错误，P1）、AUD-04（导出元数据缺失，P2）、AUD-07（单位不一致，P2）。
 3. **需要负责人/前端决定**：AUD-05（分组模式教学定位与默认选择，P2/教学有效性）、AUD-06（参考内核文档说明，P3）。
 4. **仍待老师确认（不能由代码/审查代替裁定）**：见 `docs/TEACHER_CONFIRMATION_SIMPLIFIED.md` 第 1、2（门槛/免征额/税基）、3、4、5、6、7、8 项的 C 类问题；未确认前不得把建议值写成默认或修改已确认参数。
+
+## 5. Phase 4.1 独立复审追加（2026-12-19，适用 PR #9 `b904823 → fe1751b`）
+
+> 以下为追加审查结果；上文第 1–4 节保留 2026-12-18 main `ae6dfea` 的历史结论。PR #9 仍未合并，不视为 main 已具备。
+
+- **复测范围**：旧 `b904823` / 新 `fe1751b` 公共引擎快照（50 户×12 年）及独立 oracle 测试；`tests/test_phase4_audit.py` 在旧版 11 通过 + 4 expectedFailure，在新版 **15/15 普通通过**；`tests/test_phase4_audit_phase41.py` 新增 13 项（9 通过 + 4 expectedFailure 新发现）；Codex 自有 147 项通过；`compileall` 通过。
+- **数值/经济规则**：新旧共同 **52,183 个数值字段最大绝对差 0.0、最大相对差 0.0**；非数值差异 261 条 = `meta.repo` 1 条 + 260 个单位标识 `pp→percentage_point`；新增字段 8,314 个（opening/applied 元数据/诊断/效果字段等），无删除字段。18 条冻结规则由独立 oracle/守恒测试复核通过，未发现 P0 数值/守恒/情景语义错误；未新增未经授权经济参数。
+- **AUD 状态更新**：
+  - AUD-01（P2）→ **PARTIALLY_FIXED**：期初账户/储蓄/样本、干预前一致、规则 `applied_rules` 已校验，原两反例关闭；但保留相同 metadata 可篡改受影响年度结果/捐赠，且 `applied_rules=None` 被接受（新增 P41-01/02，P2，均 P2）。
+  - AUD-02（P2）→ **VERIFIED_FIXED**：新 `_changed_parameters` 覆盖年度税档/捐赠逐户回调，等值数组/回调不误报、仅一年/仅一户、干预前不显示均通过；诊断会重复调用纯回调，副作用风险见 P41-08（P3）。
+  - AUD-03（P1）→ **VERIFIED_FIXED**：导出 JSON/CSV/API 共用效果行，baseline/intervention/effect/absoluteChange/relativeChange/percentagePointChange 语义通过；旧 `value` 保留为干预别名。
+  - AUD-04（P2）→ **VERIFIED_FIXED**（边界显式）：导出补 weightedHouseholds/weightedPopulation/sampleMetadata/policyConfiguration；标准配置包仅基准复跑、需摘要匹配外部样本；任意回调需另行提供；无逐户样本内嵌。
+  - AUD-05（P2）→ **VERIFIED_FIXED**：同值/空组/`targetSharesOnly` 诊断与文档补齐；`weighted_quantile` 仍仅目标份额实验模式，不作为自然阶层演化；教学定位留负责人决定。
+  - AUD-06（P3）→ **NOT_FIXED**：未改 `reference/model.py` 旧收入口径；保留作局部税/债/会计 oracle，不作为完整生产收入路径依据；不阻断。
+  - AUD-07（P2）→ **VERIFIED_FIXED**：全链路统一 `percentage_point`，260 处单位标识变化，数值不变；`docs/BACKEND_DATA_CONTRACT.md:137` 仍残留旧 `pp`（P41-07，P3）。
+- **新增模型/接口相关发现**：P41-01/02（交互路径元数据完整性，P2）、P41-08（诊断重复调用回调，P3）；其余 P41-03/04/05/06 属能力/权限/性能/导出接口范围，详见 `PHASE4_1_ISSUE_TRACKER.md`。
+- **结论**：模型核心与冻结规则可信任（无 P0）；但“当前仿真结果值得信任”需附限定：常规 HTTP 计算路径的数值/守恒通过，Python 公开 `interaction_from_paths` 的 metadata-only 校验仍可被篡改结果绕过（P41-01/02）；未确认经济规则仍不得写入默认。

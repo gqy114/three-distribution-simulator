@@ -1,6 +1,6 @@
 # 已确认的技术决策
 
-**最近核查**：2026-12-18；**main**：`ae6dfea`；**本轮审查分支**：`feature/phase4-audit-and-handoff`（待合并）。
+**最近核查**：2026-12-19；**main**：`ae6dfea`；**本轮审查对象**：PR #9 head `fe1751b`；**审查分支**：`feature/phase4-audit-and-handoff`（PR #10，待合并）。
 本文件区分：**老师确认**、**项目负责人决定**、**工程实现**、**待审查建议**、**历史与被取代**。
 待老师确认的经济规则不因进入本文件而升级为正式规则；未确认项保持显式配置，不设默认值。
 
@@ -47,7 +47,8 @@
 
 ## 四、待审查建议（尚未成为已确认决策）
 
-- **PR #9 第四阶段后端（`feature/phase4-backend-integration`，head `b904823`）**：性能优化（预建税表、基准前缀复用、缓存等）、本地 FastAPI（`backend/api.py`/`service.py`/`requests.py`/`parameters.py`/`teaching.py`）、参数元数据、家庭追踪、教学解读、实验模板。CI 通过，自报 137 项测试；独立复审结果见 `docs/PHASE4_INDEPENDENT_REVIEW.md`（含 API policy 参数/错误信息/能力声明/模板元数据问题，以及未修复的 AUD-01/02/03/04/07）。**待审查，未合并。**
+- **PR #9 第四阶段后端（`feature/phase4-backend-integration`，head `fe1751b`，2026-12-19 复查）**：在 `b904823` 基础上修复 AUD-01/02/03/04/05/07 与 PR9-01/02/03/04，新增 summary/full、response/baseline 缓存、replay 输入、参数权限拆分、结构化中文错误、timing 元数据、传导字段（5 组级 + 帧级社保）、性能优化（复用分组历史/前缀统计/税表/税检）。CI 通过，Codex 147 项通过；独立复审：base 15/15、新 Phase4.1 13 项（9 通过 + 4 expectedFailure 新发现）、verify 58/58、旧新 52,183 共同数值差 0.0；P0=0。**仍待合并**；合并建议 **APPROVE_WITH_CONDITIONS**（PR #9 → PR #10）：需关闭 P41-03（税率能力键，P1）、P41-01/02（交互 metadata 完整性，P2）、明确 P41-04/06、处理 P41-05/PR9-PERF-01（single≤1s、summary≤3s 未达，继续优化或负责人接受）；详见 `docs/PHASE4_1_INDEPENDENT_REVIEW.md` / `PHASE4_1_ISSUE_TRACKER.md`。
+- **Phase 4.1 复审结论（2026-12-19，不替代负责人合并决定）**：核心模型与冻结规则可信任（P0=0；数值零差）；PR #9 后端 API/错误/capabilities/summary/full/缓存基本可联调；前端正式入口仍 demo、帧级社保字段/税率键未接、图一口径未确认、课堂设备未验收，**尚不具备课堂演示条件**；真实 HTTP 前端临时副本 full 53/53、summary 52 通过+1 跳过（适配器测试≠页面验收）。新发现 P41-01..08（见追踪表）。
 - **独立审查发现（main/PR #9）**：`docs/ECONOMIC_MODEL_AUDIT.md` AUD-01–07；`docs/FRONTEND_BACKEND_MAPPING.md` MAP-01–07；`docs/PERFORMANCE_BASELINE.md`；`docs/PR4_REVIEW.md`。建议修复/处理归属见各报告，不直接改写生产代码。
 - **`weighted_quantile` 定位**：建议标注为“目标份额实验模式”，不作为自然重分组默认；默认/推荐 `fixed_initial` 或 `fixed_threshold`；是否在同收入块给出诊断待负责人决定（AUD-05）。
 - **性能目标**：PR #9 报告显示 3000 户 50 年三类目标（1/2/10 秒）尚未达到；独立基线见 `docs/PERFORMANCE_BASELINE.md`；继续优化或调整目标须负责人确认。
@@ -60,3 +61,4 @@
 - 2026-12-15：PR #5 后端核心与 A1–A5 落地；当时合并顺序为 #5 → #2 → #3（**已被 2026-12-17 实际顺序 #5 → #6 → #7 → #8 取代；PR #2/#3 内容随 PR #6 进入 main**）。
 - 2026-12-17：PR #5/#6/#7/#8 合并；PR #7 根交接文档冲突按 PR #6 短版本解决并追加合并状态；合并管理与未 force push 记录见上。
 - 2026-12-18：八项经济规则确认表合并（待老师确认）；第四阶段独立审查启动；Dropbox 同步范围扩展与索引建立；无新增已确认经济决策。
+- 2026-12-19：PR #9 修复至 `fe1751b` 后完成 Phase 4.1 独立复审、旧版复现、兼容测试/工具、性能/HTTP/前端临时副本验证、报告与 Dropbox 同步；无新增老师确认经济规则；未修改生产源码/未合并 PR/未推 main；PR #9/PR #10 合并与性能差距、P41 问题处理留负责人决定。

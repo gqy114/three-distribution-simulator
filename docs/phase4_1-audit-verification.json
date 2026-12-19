@@ -1,0 +1,377 @@
+{
+  "runner_new": {
+    "repo": "C:\\Users\\juneg\\Documents\\Codex\\2026-12-08\\three-distribution-simulator-git-codex-1\\phase4-codex-verify-41",
+    "phase": "phase4.1",
+    "ok": true,
+    "base": {
+      "ran": 15,
+      "status": "OK",
+      "expected_failures": 0,
+      "unexpected_successes": 0,
+      "skipped": 0,
+      "notes": "",
+      "exit": 0,
+      "tail": "...............\n----------------------------------------------------------------------\nRan 15 tests in 0.295s\n\nOK"
+    },
+    "phase41": {
+      "ran": 13,
+      "status": "OK",
+      "expected_failures": 4,
+      "unexpected_successes": 0,
+      "skipped": 0,
+      "notes": "expected failures=4",
+      "exit": 0,
+      "tail": "test_p41_02b_interaction_tampered_donation_accepted (__main__.Phase41AuditTests.test_p41_02b_interaction_tampered_donation_accepted)\nOpen P41-01/02: changing donation in S3 year result is not caught by metadata. ... expected failure\ntest_p41_03_frontend_tax_capability_keys (__main__.Phase41AuditTests.test_p41_03_frontend_tax_capability_keys)\nOpen P41-03: frontend asks for tax0/tax0Limit but backend capabilities omit them. ... expected failure\ntest_policy_change_diagnostics_matrix (__main__.Phase41AuditTests.test_policy_change_diagnostics_matrix) ... ok\ntest_summary_full_parity (__main__.Phase41AuditTests.test_summary_full_parity) ... ok\ntest_transmission_fields_and_funds (__main__.Phase41AuditTests.test_transmission_fields_and_funds) ... ok\n\n----------------------------------------------------------------------\nRan 13 tests in 4.215s\n\nOK (expected failures=4)"
+    },
+    "open_findings_as_expected_failures": 4
+  },
+  "runner_old": {
+    "repo": "C:\\Users\\juneg\\Documents\\Codex\\2026-12-08\\three-distribution-simulator-git-codex-1\\phase4-codex-verify",
+    "phase": "legacy",
+    "ok": true,
+    "base": {
+      "ran": 15,
+      "status": "OK",
+      "expected_failures": 4,
+      "unexpected_successes": 0,
+      "skipped": 0,
+      "notes": "expected failures=4",
+      "exit": 0,
+      "tail": "...........xxxx\n----------------------------------------------------------------------\nRan 15 tests in 0.294s\n\nOK (expected failures=4)"
+    },
+    "phase41": {
+      "ran": 13,
+      "status": "OK",
+      "expected_failures": 0,
+      "unexpected_successes": 0,
+      "skipped": 13,
+      "notes": "skipped=13",
+      "exit": 0,
+      "tail": "test_p41_02b_interaction_tampered_donation_accepted (__main__.Phase41AuditTests.test_p41_02b_interaction_tampered_donation_accepted)\nOpen P41-01/02: changing donation in S3 year result is not caught by metadata. ... skipped 'Phase 4.1 backend/API dependencies not present (old main)'\ntest_p41_03_frontend_tax_capability_keys (__main__.Phase41AuditTests.test_p41_03_frontend_tax_capability_keys)\nOpen P41-03: frontend asks for tax0/tax0Limit but backend capabilities omit them. ... skipped 'Phase 4.1 backend/API dependencies not present (old main)'\ntest_policy_change_diagnostics_matrix (__main__.Phase41AuditTests.test_policy_change_diagnostics_matrix) ... skipped 'Phase 4.1 backend/API dependencies not present (old main)'\ntest_summary_full_parity (__main__.Phase41AuditTests.test_summary_full_parity) ... skipped 'Phase 4.1 backend/API dependencies not present (old main)'\ntest_transmission_fields_and_funds (__main__.Phase41AuditTests.test_transmission_fields_and_funds) ... skipped 'Phase 4.1 backend/API dependencies not present (old main)'\n\n----------------------------------------------------------------------\nRan 13 tests in 0.000s\n\nOK (skipped=13)"
+    },
+    "note": "Legacy backend: four historical counterexamples stay expected failures; Phase 4.1 suite is explicitly skipped."
+  },
+  "verify_new": {
+    "repo": "C:\\Users\\juneg\\Documents\\Codex\\2026-12-08\\three-distribution-simulator-git-codex-1\\phase4-codex-verify-41",
+    "checks_total": 58,
+    "checks_passed": 58,
+    "checks": [
+      {
+        "name": "health_200",
+        "passed": true,
+        "detail": "{'status': 'ok', 'version': 'phase4.1.1', 'parameterCapabilities': {'supportedParameters': ['accounts', 'amount', 'baseline.charity', 'baseline.debt_half_width', 'baseline.donation_yuan', 'baseline.intensity', 'baseline.medical_standard', 'baseline.medical_surplus', 'baseline.rates.0', 'baseline.rates.1', 'baseline.rates.2', 'baseline.rates.3', 'baseline.rates.4', 'baseline.spending_fraction', 'baseline.tax_schedule', 'baseline.tax_threshold_schedule', 'baseline.thresholds', 'baseline.wealth_bas"
+      },
+      {
+        "name": "parameters_200",
+        "passed": true,
+        "detail": "38"
+      },
+      {
+        "name": "no_default_thresholds",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "labor_growth_fixed",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "rate_band_max",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "five_templates",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "timing_template_metadata",
+        "passed": true,
+        "detail": "{'id': 'timing', 'name': '提前或延后干预', 'purpose': '观察作用时间', 'changes': [], 'topLevel': ['intervention_year'], 'requiresPolicy': True, 'keep': '保持家庭、账户及未列参数一致', 'observe': ['totalNetWealth'], 'question': '两次政策分别运行了几年？'}"
+      },
+      {
+        "name": "capabilities_policy_fields",
+        "passed": true,
+        "detail": "['intensity', 'charity', 'rates', 'thresholds', 'tax_threshold_schedule', 'medical_standard', 'medical_surplus']"
+      },
+      {
+        "name": "param_model_fields",
+        "passed": true,
+        "detail": "{'baseline.spending_fraction': 'MODEL', 'baseline.wealth_basis': 'MODEL'}"
+      },
+      {
+        "name": "compare_200",
+        "passed": true,
+        "detail": "200"
+      },
+      {
+        "name": "compare_frames",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "compare_contract_version",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "compare_pre_policy_equal",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "capabilities_shape",
+        "passed": true,
+        "detail": "{'supportedParameters': ['accounts', 'amount', 'baseline.charity', 'baseline.debt_half_width', 'baseline.donation_yuan', 'baseline.intensity', 'baseline.medical_standard', 'baseline.medical_surplus', 'baseline.rates.0', 'baseline.rates.1', 'baseline.rates.2', 'baseline.rates.3', 'baseline.rates.4', 'baseline.spending_fraction', 'baseline.tax_schedule', 'baseline.tax_threshold_schedule', 'baseline.thresholds', 'baseline.wealth_basis', 'charity', 'debt_half_width', 'donation_yuan', 'grouping', 'gr"
+      },
+      {
+        "name": "reset_200",
+        "passed": true,
+        "detail": "200"
+      },
+      {
+        "name": "reset_identical",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "reset_zero_interpretation",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "policy_rates",
+        "passed": true,
+        "detail": "(200, None)"
+      },
+      {
+        "name": "policy_thresholds",
+        "passed": true,
+        "detail": "(200, None)"
+      },
+      {
+        "name": "policy_medical_standard",
+        "passed": true,
+        "detail": "(200, None)"
+      },
+      {
+        "name": "policy_intensity",
+        "passed": true,
+        "detail": "(200, None)"
+      },
+      {
+        "name": "policy_spending_fraction_unsupported",
+        "passed": true,
+        "detail": "(422, '该参数不能用于政策调整，模型假设请在基准配置中指定。')"
+      },
+      {
+        "name": "baseline_spending_fraction_accepted",
+        "passed": true,
+        "detail": "(200, None)"
+      },
+      {
+        "name": "policy_wealth_basis_unsupported",
+        "passed": true,
+        "detail": "(422, '该参数不能用于政策调整，模型假设请在基准配置中指定。')"
+      },
+      {
+        "name": "baseline_wealth_basis_accepted",
+        "passed": true,
+        "detail": "(200, None)"
+      },
+      {
+        "name": "unknown_top_field",
+        "passed": true,
+        "detail": "(422, '请检查输入字段、类型和范围。')"
+      },
+      {
+        "name": "years_51",
+        "passed": true,
+        "detail": "(422, '年份须为0至50的整数。')"
+      },
+      {
+        "name": "years_bool",
+        "passed": true,
+        "detail": "(422, '年份须为0至50的整数。')"
+      },
+      {
+        "name": "bad_rates",
+        "passed": true,
+        "detail": "(422, '所得税各档税率必须严格递增。')"
+      },
+      {
+        "name": "negative_intensity",
+        "passed": true,
+        "detail": "(422, '请检查输入字段、类型和范围。')"
+      },
+      {
+        "name": "bad_track",
+        "passed": true,
+        "detail": "(422, '实验配置不兼容，请核对样本编号、模板和政策组合。')"
+      },
+      {
+        "name": "json_required",
+        "passed": true,
+        "detail": "(415, '{\"error\":{\"code\":\"JSON_REQUIRED\",\"message\":\"请使用 application/json\",\"field\":null,\"details\":{}}}')"
+      },
+      {
+        "name": "nan_rejected",
+        "passed": true,
+        "detail": "{\"error\":{\"code\":\"INVALID_YEAR\",\"message\":\"年份须为0至50的整数。\",\"field\":\"years\",\"details\":{}}}"
+      },
+      {
+        "name": "model_policy_error",
+        "passed": true,
+        "detail": "(422, '该参数不能用于政策调整，模型假设请在基准配置中指定。')"
+      },
+      {
+        "name": "no_exception_leak",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "cache_miss_then_hit",
+        "passed": true,
+        "detail": "('miss', 'hit')"
+      },
+      {
+        "name": "cache_same_baseline",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "cache_policy_change_still_hits_baseline",
+        "passed": true,
+        "detail": "hit"
+      },
+      {
+        "name": "cache_miss_seed",
+        "passed": true,
+        "detail": "(200, 'miss')"
+      },
+      {
+        "name": "cache_miss_accounts",
+        "passed": true,
+        "detail": "(200, 'miss')"
+      },
+      {
+        "name": "cache_miss_years",
+        "passed": true,
+        "detail": "(200, 'miss')"
+      },
+      {
+        "name": "cache_bounded",
+        "passed": true,
+        "detail": "2"
+      },
+      {
+        "name": "tracking_200",
+        "passed": true,
+        "detail": "200"
+      },
+      {
+        "name": "tracking_wealth_reconciles",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "tracking_flow_surplus",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "tracking_year0_flows_null",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "interpretation_present",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "interpretation_low_mean",
+        "passed": true,
+        "detail": "(0.0, 0.0)"
+      },
+      {
+        "name": "mode_same_result",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "dynamic_grouping_200",
+        "passed": true,
+        "detail": "(200, None)"
+      },
+      {
+        "name": "dynamic_tracking_years",
+        "passed": true,
+        "detail": "[0, 1, 2, 3]"
+      },
+      {
+        "name": "dynamic_tracking_stable_id",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "timing_template_200",
+        "passed": true,
+        "detail": "(200, None)"
+      },
+      {
+        "name": "timing_empty_rejected",
+        "passed": true,
+        "detail": "(422, '时点实验须提供要移动的政策。')"
+      },
+      {
+        "name": "timing_policy_effective",
+        "passed": true,
+        "detail": "timing template produced no policy effect"
+      },
+      {
+        "name": "timing_metadata_consistent",
+        "passed": true,
+        "detail": "{'id': 'timing', 'name': '提前或延后干预', 'purpose': '观察作用时间', 'changes': [], 'topLevel': ['intervention_year'], 'requiresPolicy': True, 'keep': '保持家庭、账户及未列参数一致', 'observe': ['totalNetWealth'], 'question': '两次政策分别运行了几年？'}"
+      },
+      {
+        "name": "busy_429",
+        "passed": true,
+        "detail": "(429, {'error': {'code': 'BUSY', 'message': '正在计算其他实验，请稍后重试', 'field': None, 'details': {}}})"
+      },
+      {
+        "name": "health_while_busy",
+        "passed": true,
+        "detail": ""
+      }
+    ],
+    "findings": []
+  },
+  "codex_tests": {
+    "repo": "fe1751b",
+    "ran": 147,
+    "result": "OK"
+  },
+  "frontend": {
+    "main_default": "48 passed, 1 skipped (49)",
+    "main_tsc": "pass",
+    "main_eslint": "pass",
+    "main_build": "pass",
+    "main_with_integration_true": "1 failed/48 passed because main fixture lacks funding/charts",
+    "temp_full_http": "53 passed (existing tests + phase41 adapter checks)",
+    "temp_summary_http_default": "52 passed, 1 skipped"
+  },
+  "snapshots": {
+    "old": "b904823",
+    "new": "fe1751b",
+    "numeric_common_fields": 52183,
+    "max_abs_diff": 0.0,
+    "max_rel_diff": 0.0,
+    "unit_changes": 260,
+    "non_numeric_changes": 261,
+    "new_only_fields": 8314,
+    "old_only_fields": 0
+  }
+}
