@@ -49,4 +49,8 @@ Invoke-RestMethod $url -Method Post -ContentType application/json -Body ($q|Conv
 
 ## Phase 4.2 复审修订（待审查）
 
-以本节为准。禁止将 recommended 传入默认值或在缺少输入时自动回填，referenceOnly.usage 为 display_only。按 autoApplyRecommendation=false 和 requiredWhenCandidate 提示用户明确输入。普通模式不展示旧 net 作为可选推荐，回放旧配置提示 metadata.warnings。单独使用 net_wealth 无需附加候选包。仅显式选择候选模型后根据 candidateOverride 允许编辑计税方式。summary 图表读取帧级 behavior，组级请请求 full。第 0 年和历史帧无行为值，不能补零。
+以本节为准。禁止将 recommended 传入默认值或在缺少输入时自动回填，referenceOnly.usage 为 display_only。按 autoApplyRecommendation=false 和 requiredWhen 提示用户明确输入。普通模式不展示旧 net 作为可选推荐，回放旧配置提示 metadata.warnings。单独使用 net_wealth 无需附加候选包。仅显式选择候选模型后根据 candidateOverride 允许编辑计税方式。summary 同时提供帧级和组级核心 behavior。第 0 年和历史帧无行为值，不能补零。
+
+## Phase 4.2.1
+
+[联调契约](PHASE4_2_1_FRONTEND_HANDOFF.md)列出条件必填项与 11 个组级行为字段。候选年度从第 1 年开始提供 groups[].behavior。先检查 behaviorAvailable，缺失时查看 behaviorReason。推荐值只展示。

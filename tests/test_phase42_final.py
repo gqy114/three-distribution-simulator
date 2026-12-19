@@ -62,21 +62,21 @@ class FinalAudit(unittest.TestCase):
         self.assertEqual(property_income(0, 0, 100, "net_wealth"), 0)
 
     def test_candidate_required(self):
-        for name, field in Options.model_fields.items():
-            if field.is_required():
-                with self.subTest(field=name):
-                    self.base["candidate"] = {
-                        k: v for k, v in self.c.items() if k != name
-                    }
-                    resp = self.client.post("/api/compare", json=self.data)
-                    self.assertEqual(resp.status_code, 422)
-                    issue = resp.json()["error"]
-                    self.assertEqual(issue["field"], "baseline.candidate." + name)
-                    self.assertEqual(issue["code"], "MISSING_PARAMETER")
-                    self.assertIn("必填", issue["message"])
-                    if name == "exemption_growth":
-                        self.assertIn("0", issue["message"])
-                        self.assertNotIn("序列", issue["message"])
+        self.c["exemption_indexed"] = True
+        for name in (
+            "exemption", "exemption_unit", "exemption_growth", "capital_tax_rate",
+            "minimum_consumption", "priority", "allow_savings_drawdown", "deduction_basis",
+        ):
+            with self.subTest(field=name):
+                self.base["candidate"] = {
+                    k: v for k, v in self.c.items() if k != name
+                }
+                resp = self.client.post("/api/compare", json=self.data)
+                self.assertEqual(resp.status_code, 422)
+                issue = resp.json()["error"]
+                self.assertEqual(issue["field"], "baseline.candidate." + name)
+                self.assertEqual(issue["code"], "MISSING_PARAMETER")
+                self.assertIn("必填", issue["message"])
 
     def test_candidate_invalid(self):
         for field, value in [
