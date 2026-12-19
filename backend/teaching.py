@@ -56,6 +56,7 @@ def observe(req, sample, base, policy, switch, path, frames, history, shared=Non
         inequality = compute_inequality(
             result,
             group_of=mapping,
+            core_only=req.output_level == "summary",
             rates=scenario.rates if active else None,
             thresholds=tax_thresholds_for(scenario, y) if active else None,
         )
@@ -66,6 +67,8 @@ def observe(req, sample, base, policy, switch, path, frames, history, shared=Non
             else:
                 tie_info(frame, (row.income for row in result.households))
         frame["inequality"] = asdict(inequality)
+        if req.output_level == "summary":
+            del frame["inequality"]["effective_tax_rate_by_group"]
         groups = {g["id"]: [] for g in frame["groups"]}
         for row in result.households:
             h = row.household
@@ -171,10 +174,11 @@ def differences(base, policy):
     return out
 
 
-def interpret(before, after, dynamic):
+def interpret(before, after, dynamic, *, terminal_only=False):
     """Report absolute differences only, including for zero and negative bases."""
     messages = []
-    for a, b in zip(before[1:], after[1:], strict=True):
+    start = max(1, len(before) - 1) if terminal_only else 1
+    for a, b in zip(before[start:], after[start:], strict=True):
         year = a["year"]
 
         def add(key, label, x, y, unit, scale=1, year=year):

@@ -10,6 +10,8 @@ ALIASES = {
     "strength": "intensity",
     "amount": "donation_yuan",
     "intervention": "intervention_year",
+    **{f"tax{i}": f"rates.{i}" for i in range(5)},
+    **{f"tax{i}Limit": f"thresholds.{i}" for i in range(4)},
     "tax_rates": "rates",
     "tax_thresholds": "thresholds",
 }
@@ -60,6 +62,7 @@ def item(
         else "MODEL"
     )
     return {
+        "simulateBaselineEditable": editable,
         "baselineEditable": editable and field != "medical_standard",
         "supportsIntervention": policy,
         "requiresReinitialization": category in ("MODEL", "INITIALIZATION"),
@@ -127,7 +130,7 @@ PARAMETERS = [
         "baseline.medical_standard",
         "社保医保标准",
         "元/户/年",
-        "基准固定，政策可覆盖",
+        "比较基准固定1500，政策可覆盖；单路径允许敏感性输入",
         "暂定",
         1500,
         0,

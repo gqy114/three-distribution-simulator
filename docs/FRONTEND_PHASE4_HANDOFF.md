@@ -34,3 +34,11 @@ Invoke-RestMethod $url -Method Post -ContentType application/json -Body ($q|Conv
 [字段表与 TypeScript](FRONTEND_BACKEND_FIELD_CONTRACT.md)列出三图与七字段。金额核实单位，null 展示 reason，按图降级。正式页面还需绑定税档、取消与异常状态并验收课堂设备。错误读取 error.code、field、message；429 等待，504 避免连续重试，不静默回退演示数据。
 
 按[权限与接口](API_CONTRACT.md)区分初始化和政策调整。财富基数、收入分组阈值及指数化、正式税档门槛、社保结余、消费、捐赠基数及流向、图一总量待老师确认。
+
+## 4.1.2 联调补充
+
+- tax0 至 tax4 对应 rates[0..4] 的小数；tax0Limit 至 tax3Limit 对应 thresholds[0..3]。控件门槛单位为万元/户/年，提交前乘一次10000。aliases 用点号标下标。提交完整数组至 baseline 或 policy，不直接提交控件名。Node 24 可运行 `python -B -m scripts.phase4_http --check-controls` 验证真实 HTTP 与前端能力函数。
+- medical_standard 的 baselineEditable=false 适用于比较、批量和交互基准，固定1500。单路径 simulateBaselineEditable=true 仅用于五档税制敏感性分析。政策情景可单独调整给付标准。
+- cache 表示基准路径是否命中，summary 与 full 可共用基准；完整响应按请求隔离。展示等级变化时不要沿用上一份响应。摘要省略高级统计、初始组效果和 charts 副本。
+- 静态导出包及政策效果 CSV 用 effectGrouping 标明 initial 或 external_fixed，currentGroupExported=false 和 groupingWarning 表明没有年度动态分组。逐年展示组取比较接口 policyEffects.current_group。占比差使用 percentage_point。
+- 外部交互路径必须含期初家庭、账户和逐年 applied_rules，旧版缺项应从输入重跑。外部路径按稳定编号重放核对。捐赠回调必须确定且无副作用；重放会重新计算，诊断只读当年实际记录的基数，不单独调用回调。

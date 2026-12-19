@@ -45,7 +45,8 @@ class HouseholdAgent:
             raise ValueError("invalid household identity or population")
         if not isfinite(self.weight) or self.weight <= 0:
             raise ValueError("invalid household weight")
-        if any(not isfinite(v) or v < 0 for v in (self.labor0, self.savings, self.fixed_assets)):
+        if not (isfinite(self.labor0) and self.labor0 >= 0 and isfinite(self.savings) and self.savings >= 0
+                and isfinite(self.fixed_assets) and self.fixed_assets >= 0):
             raise ValueError("invalid household stocks or labor income")
 
 
@@ -142,6 +143,7 @@ class AnnualResult:
     households: tuple[HouseholdYear, ...]
     accounts: Accounts
     balance_error: float
+    donor_bases: tuple = field(default=(), compare=False, repr=False)
     applied_rules: tuple | None = field(default=None, compare=False, repr=False)
     opening_sample: tuple = field(default=(), compare=False, repr=False)
     opening_accounts: Accounts | None = field(default=None, compare=False, repr=False)
@@ -287,6 +289,7 @@ def _policy_path(current, accounts, baseline, policy, intervention_year, prefix=
         fractions = {g: consumption_fraction(rules, g) for g in reference.GROUPS}
         growth = 1.05 ** t
         flows = []
+        donor_bases = []
         for h in current:
             assets = h.savings + h.fixed_assets
             basis = assets if rules.wealth_basis == "assets" else assets - debts[h.id]
@@ -300,6 +303,7 @@ def _policy_path(current, accounts, baseline, policy, intervention_year, prefix=
                 amount = scenario.donation_amount(h, t)
                 if not isfinite(amount) or amount < 0:
                     raise ValueError("invalid base donation")
+                donor_bases.append((h.id, amount))
                 gift = min(scenario.intensity * amount, h.savings + income - before)
             paid = tax_due(max(0, income - gift))
             flows.append((h, income, paid, gift))
@@ -337,6 +341,7 @@ def _policy_path(current, accounts, baseline, policy, intervention_year, prefix=
         if not isclose(change, expected, rel_tol=1e-12, abs_tol=1e-6):
             raise ArithmeticError("annual cash ledger does not balance")
         results.append(AnnualResult(t + 1, tuple(rows), closing, change - expected,
+                                    tuple(donor_bases),
                                     (rules,tuple(scenario.rates),scenario.intensity,tuple(thresholds or ())),
                                     tuple(current) if not t else (), accounts if not t else None))
         accounts, current = closing, tuple(row.household for row in rows)

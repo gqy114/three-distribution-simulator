@@ -49,3 +49,11 @@ scenario 对应顶层 template，intervention 对应顶层 intervention_year。t
 错误含 error.{code,field,message,details}。422 细分 INVALID_TAX_RATE_RANGE、INVALID_TAX_RATE_ORDER、INVALID_THRESHOLDS、INVALID_YEAR、INVALID_HOUSEHOLD_COUNT、MISSING_PARAMETER、UNSUPPORTED_POLICY、INVALID_DEBT、INVALID_CONSUMPTION、INVALID_GROUPING、INVALID_EXPERIMENT、UNAVAILABLE_RESULT、INVALID_INPUT。
 
 效果导出版本1.1。aggregate_results.json 的 policyEffects.byYear[].metrics 与 policy_effects.csv 共用行。value 仅作旧干预水平别名，使用 baseline、intervention、absoluteChange（原单位）、relativeChange（正基准小数，否则读 relativeReason）、percentagePointChange（仅份额）。effect 的占比差为 percentage_point，旧 pp 改用此标识。API 同名差值规则，指标名称由组字段及年份定位。标准包 experiment_config.json 用于基准复跑，需摘要匹配样本；自定义分组与回调另行提供。详见[接入说明](FRONTEND_PHASE4_HANDOFF.md)。
+
+## 4.1.2 联调补充
+
+- tax0 至 tax4 对应 rates[0..4] 的小数；tax0Limit 至 tax3Limit 对应 thresholds[0..3]。控件门槛单位为万元/户/年，提交前乘一次10000。aliases 用点号标下标。提交完整数组至 baseline 或 policy，不直接提交控件名。Node 24 可运行 `python -B -m scripts.phase4_http --check-controls` 验证真实 HTTP 与前端能力函数。
+- medical_standard 的 baselineEditable=false 适用于比较、批量和交互基准，固定1500。单路径 simulateBaselineEditable=true 仅用于五档税制敏感性分析。政策情景可单独调整给付标准。
+- cache 表示基准路径是否命中，summary 与 full 可共用基准；完整响应按请求隔离。展示等级变化时不要沿用上一份响应。摘要省略高级统计、初始组效果和 charts 副本。
+- 静态导出包及政策效果 CSV 用 effectGrouping 标明 initial 或 external_fixed，currentGroupExported=false 和 groupingWarning 表明没有年度动态分组。逐年展示组取比较接口 policyEffects.current_group。占比差使用 percentage_point。
+- 外部交互路径必须含期初家庭、账户和逐年 applied_rules，旧版缺项应从输入重跑。外部路径按稳定编号重放核对。捐赠回调必须确定且无副作用；重放会重新计算，诊断只读当年实际记录的基数，不单独调用回调。

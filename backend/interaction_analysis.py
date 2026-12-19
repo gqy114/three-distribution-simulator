@@ -155,6 +155,18 @@ def _household_signature(result: AnnualResult):
     }
 
 
+def _same_year(left, right):
+    # 逐户核对按稳定编号进行，允许导入路径重排。
+    if left is right:
+        return True
+    by_id = {r.household.id:r for r in left.households}
+    return (left.year == right.year and left.accounts == right.accounts
+            and left.balance_error == right.balance_error
+            and len(by_id) == len(left.households) == len(right.households)
+            and by_id == {r.household.id:r for r in right.households}
+            and sorted(left.donor_bases) == sorted(right.donor_bases))
+
+
 def _validate_paths(paths, intervention_year):
     if type(intervention_year) is not int or intervention_year < 0:
         raise ValueError("intervention_year must be a non-negative integer")
@@ -198,7 +210,7 @@ def _validate_paths(paths, intervention_year):
                 raise ValueError(
                     "四组情景必须使用相同初始家庭样本（样本户、分组、权重、人数、基期收入、"
                     "固定资产与扰动一致）")
-            if result.year <= intervention_year and result != reference[index]:
+            if result.year <= intervention_year and not _same_year(result, original):
                 raise ValueError("政策生效前四组情景的年度结果必须一致")
     reference_income = {row.household.id: row.income for row in reference[0].households}
     for name in ("S2", "S3", "S23"):
@@ -296,6 +308,10 @@ def interaction_from_paths(paths, *, baseline, policies, intervention_year,
                            group_of: Mapping[str, str] | None = None) -> InteractionReport:
     """由四组年度结果计算交互效应；校验样本、期限与干预前一致性。"""
     normalized = _validate_paths(paths, intervention_year)
+    return _report(normalized, baseline, policies, intervention_year, group_of, replay=True)
+
+
+def _report(normalized, baseline, policies, intervention_year, group_of, *, replay):
     _check_baseline(baseline)
     if set(policies) != set(_SCENARIO_NAMES):
         raise ValueError("policies must provide exactly S0, S2, S3 and S23")
@@ -320,7 +336,7 @@ def interaction_from_paths(paths, *, baseline, policies, intervention_year,
         per_year = []
         for result in normalized[name]:
             config = baseline if result.year <= intervention_year else policy_map[name]
-            if result.applied_rules is not None and result.applied_rules != (
+            if result.applied_rules != (
                 config.rules, tuple(config.rates), config.intensity, tuple(tax_thresholds_for(config,result.year))
             ):
                 raise ValueError(f"{name} 第{result.year}年实际使用的规则与实验设计不一致")
@@ -332,6 +348,13 @@ def interaction_from_paths(paths, *, baseline, policies, intervention_year,
             else:
                 effective = policy_map[name]
             per_year.append(snapshot_metrics(result, effective, group_of))
+        if replay:
+            first = normalized[name][0]
+            regenerated = _policy_path(first.opening_sample, first.opening_accounts,
+                                        baseline, policy_map[name], intervention_year)
+            for actual, expected_year in zip(normalized[name], regenerated, strict=True):
+                if not _same_year(actual, expected_year):
+                    raise ValueError(f"{name} 第{actual.year}年逐户结果或账户与期初重放不一致")
         metrics_by_scenario[name] = per_year
     years = []
     for index, result in enumerate(normalized["S0"]):
@@ -372,9 +395,9 @@ def analyze_interaction(households, accounts, baseline, *, intervention_year,
         baseline, secondary_changes=secondary_changes, third_changes=third_changes)
     paths = interaction_paths(households, accounts, baseline, intervention_year=intervention_year,
                               secondary_changes=secondary_changes, third_changes=third_changes)
-    report = interaction_from_paths(
-        paths, baseline=scenarios["S0"], policies=scenarios,
-        intervention_year=intervention_year, group_of=group_of)
+    # 刚生成的四条路径未离开本调用，已逐年对账。外部输入统一经公开入口重放。
+    report = _report(_validate_paths(paths, intervention_year), baseline, scenarios,
+                     intervention_year, group_of, replay=False)
     return replace(
         report,
         secondary_parameters=tuple(sorted(dict(secondary_changes or {}))),

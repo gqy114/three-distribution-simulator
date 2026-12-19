@@ -120,12 +120,12 @@ def _tax_thresholds_payload(scenario, year: int) -> list[float] | None:
 
 
 def _snapshot_payload(statistics: AnnualStatistics, grouping_snapshot,
-                      tax_thresholds: list[float] | None = None) -> dict[str, Any]:
+                      tax_thresholds: list[float] | None = None, *, summary=False) -> dict[str, Any]:
     groups = [
         _group_payload(group, wealth_shares_visualizable=statistics.wealth_shares_visualizable)
         for group in statistics.groups
     ]
-    return {
+    payload = {
         "year": statistics.year,
         "totalAssets": _optional(statistics.total_assets, 10000),
         "totalAssetsBasis": "gross_assets",
@@ -152,7 +152,10 @@ def _snapshot_payload(statistics: AnnualStatistics, grouping_snapshot,
         "incomeSharesReason": statistics.income_shares_reason,
         "grouping": _grouping_payload(grouping_snapshot),
         "groups": groups,
-        "charts": {
+    }
+    if summary:
+        return payload
+    payload["charts"] = {
             "wealth": {
                 "year": statistics.year,
                 "basis": "net_wealth",
@@ -192,8 +195,8 @@ def _snapshot_payload(statistics: AnnualStatistics, grouping_snapshot,
                     for group in groups
                 ],
             },
-        },
-    }
+        }
+    return payload
 
 
 def _effect_payload(effect: MetricEffect) -> dict[str, Any]:
@@ -205,7 +208,13 @@ def _effect_payload(effect: MetricEffect) -> dict[str, Any]:
     }
 
 
-def _policy_effects_payload(analysis: PolicyAnalysis) -> dict[str, Any]:
+def _policy_effects_payload(analysis: PolicyAnalysis, summary=False) -> dict[str, Any]:
+    if summary:
+        return {"current_group":[{"year":a.year, "groups":[
+            {"group":item.group, "meanIncome":_effect_payload(item.mean_income),
+             "meanNetWealth":_effect_payload(item.mean_net_wealth),
+             "netWealthSharePp":_effect_payload(item.net_wealth_share)}
+            for item in a.by_current_group]} for a in analysis.effects]}
     output = {"initial_group": [], "current_group": []}
     for annual in analysis.effects:
         year_data = {"year": annual.year}
@@ -300,7 +309,7 @@ def build_comparison_payload(
 
 def comparison_from_paths(initial_households, initial_accounts, baseline, policy,
                           baseline_results, intervention_results, intervention_year,
-                          grouping, initial_incomes, history_out=None):
+                          grouping, initial_incomes, history_out=None, *, summary=False):
     baseline_groups = build_group_history(
         initial_households, baseline_results, grouping, initial_incomes=initial_incomes
     )
@@ -312,18 +321,18 @@ def comparison_from_paths(initial_households, initial_accounts, baseline, policy
     analysis = analyze_policy(
         initial_households, initial_accounts, baseline_results, intervention_results,
         baseline, policy, intervention_year=intervention_year, grouping=grouping,
-        initial_incomes=initial_incomes, histories=(baseline_groups,intervention_groups),
+        initial_incomes=initial_incomes, histories=(baseline_groups,intervention_groups), summary=summary,
     )
     baseline_timeline = [
         _snapshot_payload(
-            stat, group, _tax_thresholds_payload(baseline, stat.year))
+            stat, group, _tax_thresholds_payload(baseline, stat.year), summary=summary)
         for stat, group in zip(analysis.baseline_statistics, baseline_groups)
     ]
     intervention_timeline = [
         _snapshot_payload(
             stat, group,
             _tax_thresholds_payload(
-                baseline if stat.year <= intervention_year else policy, stat.year))
+                baseline if stat.year <= intervention_year else policy, stat.year), summary=summary)
         for stat, group in zip(analysis.intervention_statistics, intervention_groups)
     ]
     if baseline.years == 50 and (
@@ -378,7 +387,7 @@ def comparison_from_paths(initial_households, initial_accounts, baseline, policy
         },
         "baseline": baseline_timeline,
         "intervention": intervention_timeline,
-        "policyEffects": _policy_effects_payload(analysis),
+        "policyEffects": _policy_effects_payload(analysis,summary),
         "funding": {
             "baseline": [_funding_payload(item) for item in analysis.baseline_funding_details],
             "intervention": [

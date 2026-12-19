@@ -80,6 +80,14 @@ class GroupInequality:
 
 
 @dataclass(frozen=True)
+class CoreInequality:
+    income_gini_pretax: Metric
+    income_gini_posttax: Metric
+    wealth_gini: Metric
+    effective_tax_rate_by_group: tuple[Metric, ...]
+
+
+@dataclass(frozen=True)
 class InequalitySnapshot:
     year: int
     income_gini_pretax: Metric
@@ -108,7 +116,8 @@ def compute_inequality(
     rates=None,
     thresholds=None,
     group_of: Mapping[str, str] | None = None,
-) -> InequalitySnapshot:
+    core_only=False,
+) -> InequalitySnapshot | CoreInequality:
     """对某个年末快照（``AnnualResult``）计算全部不平等指标。"""
     rows = tuple(result.households)
     if not rows:
@@ -132,6 +141,18 @@ def compute_inequality(
     income_gini_pretax = weighted_gini(pretax, weights)
     income_gini_posttax = weighted_gini(posttax, weights)
     wealth_gini = weighted_gini(wealth, weights)
+
+    if core_only:
+        # 与完整模式相同的累加顺序，省去成本与高级分组统计。
+        incomes = dict.fromkeys(GROUPS, 0.0)
+        taxes = dict.fromkeys(GROUPS, 0.0)
+        for row, weight in zip(rows, weights):
+            key = group_of[row.household.id]
+            incomes[key] += weight * row.income
+            taxes[key] += weight * row.tax
+        rates_by_group = tuple(_ratio(taxes[g], incomes[g], "ratio",
+            "该组初次分配收入非正，有效税率不可用") for g in GROUPS)
+        return CoreInequality(income_gini_pretax, income_gini_posttax, wealth_gini, rates_by_group)
 
     negative_wealth = any(value < 0 for value in wealth)
     wealth_reason = (

@@ -54,6 +54,35 @@ def main():
             assert len(result["baseline"]) == 51
             assert result["baseline"][:16] == result["intervention"][:16]
             assert result["baseline"][16] != result["intervention"][16]
+            if "--check-controls" in sys.argv:
+                # Node 24 直接加载仓库中的 TypeScript 能力判断函数。
+                import subprocess
+
+                subprocess.run(
+                    [
+                        "node",
+                        "--input-type=module",
+                        "-e",
+                        """
+import {isParameterWired,readParameterCapabilities} from './frontend/src/domain/parameterCapabilities.ts';
+const data=JSON.parse(await import('node:fs').then(fs=>fs.readFileSync(0,'utf8')));
+for (const key of ['tax0','tax1','tax2','tax3','tax4','tax0Limit','tax1Limit','tax2Limit','tax3Limit']) {
+  if (!isParameterWired(key,readParameterCapabilities(data))) throw Error(key);
+}
+""",
+                    ],
+                    input=raw,
+                    check=True,
+                )
+                for field in ("rates", "thresholds"):
+                    values = data["baseline"][field].copy()
+                    values[0] *= 0.8
+                    check = json.loads(
+                        post(dict(data, policy={field: values}, output_level="summary"))
+                    )
+                    if check["baseline"][16]["tax"] == check["intervention"][16]["tax"]:
+                        raise AssertionError(field)
+                print("9 controls and 2 tax changes passed")
             print("HTTP comparison", len(raw), "bytes")
             if "--fixture" in sys.argv:
                 Path(sys.argv[sys.argv.index("--fixture") + 1]).write_bytes(raw)

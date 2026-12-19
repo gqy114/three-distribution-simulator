@@ -41,6 +41,7 @@ GROUP_FIELDS = (
 EFFECT_FIELDS = (
     "experimentId", "description", "year", "metric", "unit",
     "baseline", "baselineAvailable", "intervention", "interventionAvailable",
+    "effectGrouping","currentGroupExported","groupingWarning",
     "metricName","absoluteChange","relativeChange","relativeReason","percentagePointChange",
     "effect", "effectUnit", "effectAvailable", "effectReason",
 )
@@ -188,7 +189,12 @@ def metric_name(key):
     return labels[prefix]+"·"+names[name]
 
 
-def _effect_csv(path,rows):
+GROUP_WARNING = "仅导出固定组，未导出逐年展示组。动态分组请读取比较接口 policyEffects.current_group。"
+
+
+def _effect_csv(path,rows,scope="external_fixed"):
+    for row in rows:
+        row.update(effectGrouping=scope,currentGroupExported=False,groupingWarning=GROUP_WARNING)
     return _write_csv(path,EFFECT_FIELDS,({k:str(v).lower() if isinstance(v,bool) else v for k,v in r.items()} for r in rows))
 
 
@@ -300,7 +306,7 @@ def export_experiment_bundle(directory, *, record: ExperimentRecord, households,
         target / "group_statistics.csv", results)
     rows=_policy_effect_rows("policy","政策干预情景 − 基准情景",baseline,policy,
         baseline_path,comparison_path,intervention_year,resolved_group_of)
-    paths["policy_effects.csv"]=_effect_csv(target/"policy_effects.csv",rows)
+    paths["policy_effects.csv"]=_effect_csv(target/"policy_effects.csv",rows,"initial" if group_of is None else "external_fixed")
     paths["interaction_effects.csv"] = write_interaction_effects_csv(
         target / "interaction_effects.csv", report)
     paths["experiment_config.json"] = write_experiment_config_json(
@@ -366,6 +372,7 @@ def export_experiment_bundle(directory, *, record: ExperimentRecord, households,
         },
         "initialSample": {**record.to_dict()["initialSample"],**sample_metadata(households)},
         "metadata":{k:v for k,v in record.to_dict().items() if k not in ("outputSummary","initialSample","interventionYear")},
+        "currentGroupExported":False, "groupingWarning":GROUP_WARNING,
         "effectGrouping":"initial" if group_of is None else "external_fixed",
         "policyConfiguration":{"rules":_serialize_rules(policy.rules),"intensity":policy.intensity,
            "rates":policy.rates,"taxThresholdSchedule":policy.tax_threshold_schedule,

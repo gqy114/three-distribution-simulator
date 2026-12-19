@@ -63,6 +63,33 @@ class Revision(unittest.TestCase):
         self.assertEqual(len(validate(paths).years), 1)
         with self.assertRaisesRegex(ValueError, "实际使用"):
             validate(paths | {"S2": paths["S3"]})
+        for name in ("S2", "S3", "S23"):
+            row = paths[name][0]
+            donor = row.households[-1]
+            for broken in (
+                replace(row, applied_rules=None),
+                replace(
+                    row,
+                    accounts=replace(row.accounts, charity=row.accounts.charity + 1),
+                ),
+                replace(
+                    row,
+                    households=(
+                        *row.households[:-1],
+                        replace(donor, donation=donor.donation + 1),
+                    ),
+                ),
+                replace(
+                    row,
+                    households=(
+                        *row.households[:-1],
+                        replace(donor, wealth=donor.wealth + 1),
+                    ),
+                ),
+            ):
+                with self.assertRaises(ValueError):
+                    validate(paths | {name: (broken,)})
+            validate(paths | {name: (replace(row, households=row.households[::-1]),)})
         for account in ("government", "medical", "charity"):
             with self.assertRaisesRegex(ValueError, "期初账户"):
                 validate(
@@ -128,7 +155,12 @@ class Revision(unittest.TestCase):
             households=self.h,
             accounts=self.a,
             intervention_year=0,
-            grouping=self.g,
+            grouping=replace(
+                self.g,
+                mode="fixed_threshold",
+                thresholds=(1, 2, 3, 4),
+                tie_method="lower",
+            ),
             seed=42,
             model_version="test",
         )
@@ -153,6 +185,16 @@ class Revision(unittest.TestCase):
                 encoding="utf-8-sig", newline=""
             ) as stream:
                 rows = list(csv.DictReader(stream))
+            self.assertFalse(data["currentGroupExported"])
+            self.assertTrue(data["groupingWarning"])
+            self.assertEqual(data["effectGrouping"], "initial")
+            self.assertTrue(
+                all(
+                    row["currentGroupExported"] == "false"
+                    and row["effectGrouping"] == "initial"
+                    for row in rows
+                )
+            )
             self.assertEqual(len(metrics), len(rows))
             for row in rows:
                 m = metrics[row["metric"]]
@@ -270,7 +312,11 @@ class Revision(unittest.TestCase):
     def test_levels_and_cache(self):
         small = self.post(output_level="summary", cache=True)
         full = self.post(output_level="full", cache=True)
-        self.assertEqual((small["cache"], full["cache"]), ("miss", "miss"))
+        self.assertEqual((small["cache"], full["cache"]), ("miss", "hit"))
+        self.assertEqual(
+            self.post(cache=True, mode="ordinary", track=[])["cache"], "hit"
+        )
+        self.assertIn("charts", full["baseline"][0])
         with patch("backend.api.calculate", side_effect=AssertionError):
             self.assertEqual(
                 self.post(output_level="summary", cache=True), small | {"cache": "hit"}
@@ -322,3 +368,55 @@ class Revision(unittest.TestCase):
         self.assertEqual(f["grouping"]["ties"]["atThresholds"], [0, 5, 0, 0])
         self.assertEqual(len(f["grouping"]["emptyGroups"]), 4)
         self.assertEqual(sum(x["population"] for x in f["groups"]), 11)
+
+    def test_diagnostics_reuse_realized_donor_bases(self):
+        calls = [0, 0]
+
+        def donor(index):
+            def amount(h, t):
+                calls[index] += 1
+                return 500 + index
+
+            return amount
+
+        b = replace(self.b, years=3, donation_amount=donor(0))
+        p = replace(b, donation_amount=donor(1))
+        x, y = compare(self.h, self.a, b, p, intervention_year=1)
+        report = analyze_policy(
+            self.h, self.a, x, y, b, p, intervention_year=1, grouping=self.g
+        )
+        self.assertEqual(calls, [3, 2])
+        self.assertEqual(
+            [d.year for d in report.diagnostics if d.code == "parameter_changed"],
+            [2, 3],
+        )
+
+    def test_tax_control_aliases_and_simulation_scope(self):
+        meta = self.client.get("/api/parameters").json()
+        for key, n, suffix in (("rates", 5, ""), ("thresholds", 4, "Limit")):
+            for i in range(n):
+                alias = f"tax{i}{suffix}"
+                self.assertIn(alias, meta["capabilities"]["supportedParameters"])
+                self.assertEqual(meta["capabilities"]["aliases"][alias], f"{key}.{i}")
+            values = self.data["baseline"][key].copy()
+            values[0] *= 0.8
+            x = self.post(policy={key: values})
+            self.assertNotEqual(x["baseline"][1]["tax"], x["intervention"][1]["tax"])
+        standard = next(
+            x for x in meta["parameters"] if x["key"] == "baseline.medical_standard"
+        )
+        self.assertTrue(standard["simulateBaselineEditable"])
+        self.assertFalse(standard["baselineEditable"])
+        baseline = dict(self.data["baseline"], medical_standard=2000)
+        self.post(422, baseline=baseline)
+        body = {
+            k: v
+            for k, v in self.data.items()
+            if k not in ("policy", "intervention_year")
+        }
+        self.assertEqual(
+            self.client.post(
+                "/api/simulate", json=body | {"baseline": baseline}
+            ).status_code,
+            200,
+        )

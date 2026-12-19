@@ -23,7 +23,7 @@ from .simulation import _check_shared_inputs, _policy_path, simulate
 from .statistics import Metric, statistics_timeline
 from .teaching import differences, interpret, observe
 
-VERSION = "phase4.1.1"
+VERSION = "phase4.1.2"
 
 
 class Baselines:
@@ -62,8 +62,8 @@ class Baselines:
     def get(self, request, sample, accounts, baseline):
         if not request.cache:
             return simulate(sample, accounts, baseline), "off"
-        fields = set(Run.model_fields) - {"mode", "cache", "track"}
-        data = request.model_dump(include=fields, exclude_unset=True)
+        fields = set(Run.model_fields) - {"mode", "cache", "track", "output_level"}
+        data = request.model_dump(include=fields)
         key = sha256(
             json.dumps([VERSION, data], sort_keys=True, allow_nan=False).encode()
         ).digest()
@@ -88,14 +88,14 @@ class Baselines:
         return path, "miss"
 
 
-def single_payload(sample, opening, base, path, grouping, initial, histories):
+def single_payload(sample, opening, base, path, grouping, initial, histories, summary):
     history = build_group_history(sample, path, grouping, initial_incomes=initial)
     histories.append(history)
     stats = statistics_timeline(
         sample, path, debt_half_width=base.rules.debt_half_width, group_history=history
     )
     frames = [
-        _snapshot_payload(s, g, _tax_thresholds_payload(base, s.year))
+        _snapshot_payload(s, g, _tax_thresholds_payload(base, s.year), summary=summary)
         for s, g in zip(stats, history)
     ]
     funding = []
@@ -205,10 +205,18 @@ def calculate(req, cache):
             grouping,
             initial,
             histories,
+            summary=req.output_level == "summary",
         )
     else:
         result = single_payload(
-            sample, opening, base, path, grouping, initial, histories
+            sample,
+            opening,
+            base,
+            path,
+            grouping,
+            initial,
+            histories,
+            req.output_level == "summary",
         )
     first = "baseline" if isinstance(req, Comparison) else "single"
     tracks = {
@@ -230,7 +238,10 @@ def calculate(req, cache):
         )
         tracks["difference"] = differences(tracks[first], tracks["intervention"])
         result["interpretation"] = interpret(
-            result[first], result["intervention"], grouping.mode != "fixed_initial"
+            result[first],
+            result["intervention"],
+            grouping.mode != "fixed_initial",
+            terminal_only=req.output_level == "summary",
         )
     if req.track:
         result["tracking"] = tracks
@@ -268,34 +279,6 @@ def calculate(req, cache):
             frame["socialSecurityFund"] = gov["newMedicalAllocation"]
             frame["socialSecurityUse"] = gov["medicalActualPayment"]
             frame["medicalBalance"] = gov["medicalClosingBalance"]
-        if req.output_level == "summary":
-            for frame in frames:
-                frame.pop("charts", None)
-                if frame["year"]:
-                    obj = frame["inequality"]
-                    frame["inequality"] = {
-                        k: obj[k]
-                        for k in (
-                            "income_gini_pretax",
-                            "income_gini_posttax",
-                            "wealth_gini",
-                        )
-                    }
-    if req.output_level == "summary" and isinstance(req, Comparison):
-        result["policyEffects"].pop("initial_group")
-        result["interpretation"]["items"] = [
-            m for m in result["interpretation"]["items"] if m["year"] == req.years
-        ]
-        for annual in result["policyEffects"]["current_group"]:
-            for group in annual["groups"]:
-                for k in list(group):
-                    if k not in (
-                        "group",
-                        "meanIncome",
-                        "netWealthSharePp",
-                        "meanNetWealth",
-                    ):
-                        del group[k]
     return result
 
 
