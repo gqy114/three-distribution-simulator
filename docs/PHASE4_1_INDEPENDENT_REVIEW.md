@@ -12,7 +12,7 @@
 - 本地仓库根：`C:/Users/juneg/Documents/Codex/2026-12-08/three-distribution-simulator-git-codex-1/outputs/three-distribution-simulator`；origin 为 `https://github.com/gqy114/three-distribution-simulator.git`。
 - **main**：`ae6dfea40ec954308049013aa1a018ff19f339fe`，与 origin/main 一致，工作区干净；仍无本地 HTTP 服务。
 - **PR #9**：head **`fe1751b`**（`git fetch` 后核对；相对 `b904823` 新增 7 commit：`c42a5ee`、`b52faf2`、`a02ed7d`、`bf071a6`、`533cbd4`、`34b23c0`、`fe1751b`）；open、non-draft、MERGEABLE、GitHub 状态 BLOCKED（待评审）；CI `unittest` pass、`frontend-contract-integration` pass（run 50453103759）；**未合并**。
-- **PR #10**：`feature/phase4-audit-and-handoff`，审查前 head `d61e11b`；open、non-draft、MERGEABLE、BLOCKED（待评审）；CI `unittest` pass、`frontend-contract-integration` skipping（旧 run 50232591692）；**未合并**。
+- **PR #10**：`feature/phase4-audit-and-handoff`，审查前 head `d61e11b`；本轮提交 `f7f1126` 后 open、non-draft、MERGEABLE、BLOCKED（待评审）；CI `unittest` pass（run 50463684827）、`frontend-contract-integration` skipping；**未合并**。
 - **PR #4**：`0c51277`（`ideal_review.md`）仍 open；未评论/关闭/合并。
 - **worktree**：main 工作树干净；`phase4-audit`（本分支）干净在 `d61e11b`；旧验证 worktree `phase4-codex-verify` 保留 `b904823`；新建独立 detached 验证 worktree `phase4-codex-verify-41` 在 `fe1751b`；Codex 实时 worktree `C:/Users/juneg/.codex/worktrees/phase4/three-distribution-simulator`（fe1751b）全程未触碰。
 - **PR 重叠/依赖**：PR #9 修改 38 个文件（`b904823..fe1751b` 仅 26 个），PR #10 修改 19 个文件；当前两份 PR 相对 main 的修改文件**无重叠**，`git merge-tree` 无冲突；但存在语义/文档依赖：PR #10 的 Phase 4.1 审查文档与测试针对 PR #9 `fe1751b`；PR #10 测试通过运行时 feature detection 兼容旧 main。建议合并顺序见第十一节。
@@ -139,7 +139,10 @@
 
 ## 十、Dropbox 与 GitHub 同步结果
 
-见本节末尾由阶段 F 实际写入后的记录与 Dropbox `DSH_OPERATIONS_LOG.md`；清单、来源分支/提交、回读与云同步确认将在本轮提交/同步后补列（同步采用单向、保留历史、不上传源码/凭据/完整逐户样本；本地写入成功后另查 `sync_history.db` 确认云端）。审查分支提交与 PR #10 更新见 PR 页面；不将未合并 PR 内容写成 main 已具备能力。
+- **Git/PR**：审查分支提交 **`f7f1126672ec13d29c5ca5f650f3aedd66640bdf`**（`test: Phase 4.1 independent review, compatibility tests and handoff`）已普通 push 到 `origin/feature/phase4-audit-and-handoff`；PR #10 仍 open/MERGEABLE/BLOCKED，CI `unittest` pass（run 50463684827）、`frontend-contract-integration` skipping；PR #10 正文已更新 Phase 4.1 摘要。PR #9 head `fe1751b` 未变（open/MERGEABLE/BLOCKED，两项 CI pass）；PR #4 仍 open；main 本地/远端 `ae6dfea`、工作区干净。未合并/关闭 PR、未推 main、未使用管理员绕过、未 force push。
+- **Dropbox 同步**：本轮新增/更新 **24 份**同步文件 + `DSH_OPERATIONS_LOG.md` 追加（共 **25 份**；Dropbox 现有 **38 个 `.md` + 5 个 `.json` = 43 个文件**）：5 份根交接、2 份更新审查、4 份 Phase 4.1 报告、4 份证据 JSON、PR #9 9 份文档/结果（含 `BACKEND_DATA_CONTRACT`、`PHASE4_1_FIX_REPORT`、`FRONTEND_BACKEND_FIELD_CONTRACT`、`FRONTEND_PHASE4_HANDOFF` 等）、以及操作日志。每份副本已标注来源分支/提交/待合并或独立审查状态；保留原 30 个历史文件、`REVIEW_2026-12-10_*`、`PR5_REVIEW_STATUS` 历史；同步前备份；无 conflicted copy。
+- **回读与云端**：本地写入后逐份回读（UTF-8、无混合换行、标注、关键词、无 `](docs/` 残留），并查询运行中的 Dropbox `sync_history.db` 确认上传（16:14:28–16:15:24 共 25 个唯一文件，`DSH_OPERATIONS_LOG.md` 续传 16:16:20；无 blocked/冲突）。本地写入成功与云端确认分别记录在 `DSH_OPERATIONS_LOG.md`（新增 16:10/16:12/16:16/16:18 条目，保留全部历史）。未上传源码、凭据或完整逐户样本。
+- **说明**：本轮审查分支仅文档/测试/脚本/证据；未把未合并的 PR #9 内容描述为 main 已具备；本次未执行合并/关闭/推 main。
 
 ## 十一、最终合并建议（截至本报告；不实际执行合并）
 
