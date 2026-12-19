@@ -1,26 +1,27 @@
 """同一虚拟样本，本机回环。每个版本/输出级别单独启动进程。"""
 
 import json
-import sys
 import socket
-import time
 import statistics
-from pathlib import Path
-from threading import Thread
-from urllib.request import Request, urlopen
-from dataclasses import asdict
+import sys
+import time
 from collections import Counter
 from contextlib import ExitStack
+from dataclasses import asdict
+from pathlib import Path
+from threading import Thread
 from unittest.mock import patch
+from urllib.request import Request, urlopen
+
 import uvicorn
 
 
 def main():
     root = Path(sys.argv[1]).resolve()
     sys.path.insert(0, str(root))
-    from scripts.phase4_bench import fixture, peak
-    from backend import api, service, policy_analysis, serialization, teaching
+    from backend import api, policy_analysis, serialization, service, teaching
     from backend.requests import Comparison
+    from scripts.phase4_bench import fixture, peak
 
     level = sys.argv[2]
     data = json.loads((root / "examples/phase4-test.json").read_bytes())

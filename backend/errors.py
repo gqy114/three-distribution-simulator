@@ -1,9 +1,12 @@
 """仅返回稳定字段名与白名单消息，不转发异常文本。"""
 
+from itertools import pairwise
+
 from reference.model import DEFAULT_RATES
-from .requests import Batch, Interaction, Comparison
-from .formulas import initial_debt
+
 from .consumption import normalise_spending_fraction
+from .formulas import initial_debt
+from .requests import Batch, Comparison, Interaction
 
 
 class Invalid(ValueError):
@@ -134,7 +137,7 @@ def validate_request(req):
             configs.append(e.changes)
     for c in configs:
         if c.rates and base.tax_schedule == "five_bracket":
-            if any(x >= y for x, y in zip(c.rates, c.rates[1:])):
+            if any(x >= y for x, y in pairwise(c.rates)):
                 raise Invalid(
                     "INVALID_TAX_RATE_ORDER", "rates", "所得税各档税率必须严格递增。"
                 )
@@ -158,5 +161,5 @@ def validate_request(req):
         for row in ([c.thresholds] if c.thresholds else []) + (
             c.tax_threshold_schedule or []
         ):
-            if row[0] <= 0 or any(a >= b for a, b in zip(row, row[1:])):
+            if row[0] <= 0 or any(a >= b for a, b in pairwise(row)):
                 raise classify(["thresholds"], "")

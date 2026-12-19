@@ -11,8 +11,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
-from .parameters import PARAMETERS, TEMPLATES, capabilities
 from .errors import Invalid, classify, validate_request
+from .parameters import PARAMETERS, TEMPLATES, capabilities
 from .requests import Batch, Comparison, Interaction, Run
 from .service import VERSION, Baselines, calculate
 

@@ -209,11 +209,15 @@ def _changed_parameters(baseline, policy, year, households):
     """比较同一年度同一期初家庭上的规则，回调须为纯函数。"""
     changed = [k for k in vars(baseline.rules) if k != "thresholds"
                and getattr(baseline.rules,k) != getattr(policy.rules,k)]
+    if "spending_fraction" in changed:
+        from .consumption import consumption_fraction
+        if all(consumption_fraction(baseline.rules,g)==consumption_fraction(policy.rules,g) for g in GROUPS):
+            changed.remove("spending_fraction")
     if tuple(baseline.rates) != tuple(policy.rates):
         changed.append("rates")
     if baseline.intensity != policy.intensity:
         changed.append("intensity")
-    if tax_thresholds_for(baseline,year) != tax_thresholds_for(policy,year):
+    if tuple(tax_thresholds_for(baseline,year) or ()) != tuple(tax_thresholds_for(policy,year) or ()):
         changed.append("tax_threshold_schedule" if any(
             x.tax_threshold_schedule is not None for x in (baseline,policy)) else "thresholds")
     if baseline.donation_amount is not policy.donation_amount and any(

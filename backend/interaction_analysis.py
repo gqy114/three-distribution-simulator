@@ -319,6 +319,11 @@ def interaction_from_paths(paths, *, baseline, policies, intervention_year,
     for name in _SCENARIO_NAMES:
         per_year = []
         for result in normalized[name]:
+            config = baseline if result.year <= intervention_year else policy_map[name]
+            if result.applied_rules is not None and result.applied_rules != (
+                config.rules, tuple(config.rates), config.intensity, tuple(tax_thresholds_for(config,result.year))
+            ):
+                raise ValueError(f"{name} 第{result.year}年实际使用的规则与实验设计不一致")
             if name != "S0" and result is normalized["S0"][result.year-1]:
                 per_year.append(metrics_by_scenario["S0"][result.year-1])
                 continue

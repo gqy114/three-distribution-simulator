@@ -142,6 +142,7 @@ class AnnualResult:
     households: tuple[HouseholdYear, ...]
     accounts: Accounts
     balance_error: float
+    applied_rules: tuple | None = field(default=None, compare=False, repr=False)
     opening_sample: tuple = field(default=(), compare=False, repr=False)
     opening_accounts: Accounts | None = field(default=None, compare=False, repr=False)
 
@@ -336,6 +337,7 @@ def _policy_path(current, accounts, baseline, policy, intervention_year, prefix=
         if not isclose(change, expected, rel_tol=1e-12, abs_tol=1e-6):
             raise ArithmeticError("annual cash ledger does not balance")
         results.append(AnnualResult(t + 1, tuple(rows), closing, change - expected,
+                                    (rules,tuple(scenario.rates),scenario.intensity,tuple(thresholds or ())),
                                     tuple(current) if not t else (), accounts if not t else None))
         accounts, current = closing, tuple(row.household for row in rows)
     return tuple(results)

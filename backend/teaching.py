@@ -1,14 +1,14 @@
 """Read-only classroom views of an already computed path."""
 
+from collections import Counter
 from dataclasses import asdict
 from math import fsum
 
 from .formulas import initial_debt
-from collections import Counter
-from .units import PERCENT_SCALE
 from .inequality import compute_inequality
 from .simulation import tax_thresholds_for
 from .statistics import Metric
+from .units import PERCENT_SCALE
 
 
 def observe(req, sample, base, policy, switch, path, frames, history, shared=None):

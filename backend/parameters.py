@@ -1,6 +1,7 @@
 """Two presentation levels over the same validated domain configuration."""
 
 from reference.model import DEFAULT_RATES
+
 from .requests import Changes, Secondary, Third
 
 POLICY_FIELDS = tuple(Changes.model_fields)
@@ -59,6 +60,7 @@ def item(
         else "MODEL"
     )
     return {
+        "baselineEditable": editable and field != "medical_standard",
         "supportsIntervention": policy,
         "requiresReinitialization": category in ("MODEL", "INITIALIZATION"),
         "implemented": True,
@@ -329,7 +331,7 @@ def capabilities():
             | set(ALIASES)
             | set(ALIASES.values())
             | set(POLICY_FIELDS)
-            | {"medical_standard", "spending_fraction", "wealth_basis"}
+            | {key.split(".")[1] for key in fields if key.startswith("baseline.")}
         ),
         "aliases": ALIASES,
         "policyFields": list(POLICY_FIELDS),

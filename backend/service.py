@@ -9,7 +9,7 @@ from .experiment_store import sample_checksum, sample_metadata
 from .experiments import ALLOWED_CHANGES, ExperimentSpec, run_experiments
 from .grouping import build_group_history
 from .interaction_analysis import analyze_interaction, build_policy_scenario
-from .parameters import template_changes, capabilities
+from .parameters import capabilities, template_changes
 from .policy_analysis import government_and_charity_details
 from .requests import Batch, Comparison, Interaction, Run
 from .serialization import (
@@ -20,7 +20,7 @@ from .serialization import (
     comparison_from_paths,
 )
 from .simulation import _check_shared_inputs, _policy_path, simulate
-from .statistics import statistics_timeline, Metric
+from .statistics import Metric, statistics_timeline
 from .teaching import differences, interpret, observe
 
 VERSION = "phase4.1.1"

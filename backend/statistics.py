@@ -182,14 +182,12 @@ def aggregate_snapshot(
     """Aggregate one initial or year-end snapshot; year-zero flows stay unavailable."""
     if not isfinite(debt_half_width) or not 0 <= debt_half_width < 0.30:
         raise ValueError("debt_half_width must be explicitly configured in [0, 0.30)")
-    if any(isinstance(row,HouseholdYear) != (year>0) for row in rows):
-        raise ValueError("快照类型与年份不符")
     observations = _observations(year, tuple(rows), debt_half_width, group_assignments)
     count = len(observations)
 
     def weighted_sum(items: tuple[_Observation, ...], field: str, unit: str) -> Metric:
         return _sum_metric(
-            [getattr(item, field) * item.household.weight for item in items],
+            [getattr(item, field) * item.household.weight for item in items if getattr(item, field) is not None],
             unit,
         )
 
