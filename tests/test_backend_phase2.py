@@ -220,7 +220,7 @@ class BackendPhase2Tests(unittest.TestCase):
         for annual in analysis.effects:
             for group_effect in annual.by_initial_group:
                 self.assertEqual(group_effect.net_wealth_total.effect.value, 0)
-                self.assertEqual(group_effect.net_wealth_share.effect.unit, "pp")
+                self.assertEqual(group_effect.net_wealth_share.effect.unit, "percentage_point")
                 self.assertEqual(group_effect.net_wealth_share.effect.value, 0)
         self.assertEqual(len(analysis.baseline_funding_details), 3)
         self.assertEqual(len(analysis.intervention_funding_details), 3)

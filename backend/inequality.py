@@ -52,7 +52,7 @@ def weighted_gini(values, weights, *, unit: str = "ratio") -> Metric:
     total_value = fsum(weight * value for weight, value in zip(weights, values))
     if total_value <= 0:
         return Metric.unavailable(unit, "加权总量非正，基尼系数不可用")
-    order = sorted(range(len(values)), key=lambda index: (values[index], index))
+    order = sorted(range(len(values)), key=values.__getitem__)
     weighted_sum = 0.0
     cumulative = 0.0
     for index in order:
@@ -77,6 +77,14 @@ class GroupInequality:
     wealth_share: Metric
     effective_tax_rate: Metric
     donation_cost: Metric
+
+
+@dataclass(frozen=True)
+class CoreInequality:
+    income_gini_pretax: Metric
+    income_gini_posttax: Metric
+    wealth_gini: Metric
+    effective_tax_rate_by_group: tuple[Metric, ...]
 
 
 @dataclass(frozen=True)
@@ -108,7 +116,8 @@ def compute_inequality(
     rates=None,
     thresholds=None,
     group_of: Mapping[str, str] | None = None,
-) -> InequalitySnapshot:
+    core_only=False,
+) -> InequalitySnapshot | CoreInequality:
     """对某个年末快照（``AnnualResult``）计算全部不平等指标。"""
     rows = tuple(result.households)
     if not rows:
@@ -133,6 +142,18 @@ def compute_inequality(
     income_gini_posttax = weighted_gini(posttax, weights)
     wealth_gini = weighted_gini(wealth, weights)
 
+    if core_only:
+        # 与完整模式相同的累加顺序，省去成本与高级分组统计。
+        incomes = dict.fromkeys(GROUPS, 0.0)
+        taxes = dict.fromkeys(GROUPS, 0.0)
+        for row, weight in zip(rows, weights):
+            key = group_of[row.household.id]
+            incomes[key] += weight * row.income
+            taxes[key] += weight * row.tax
+        rates_by_group = tuple(_ratio(taxes[g], incomes[g], "ratio",
+            "该组初次分配收入非正，有效税率不可用") for g in GROUPS)
+        return CoreInequality(income_gini_pretax, income_gini_posttax, wealth_gini, rates_by_group)
+
     negative_wealth = any(value < 0 for value in wealth)
     wealth_reason = (
         "存在负净财富，暂未确定其占比处理方式"
@@ -150,14 +171,18 @@ def compute_inequality(
     group_households = {group: 0.0 for group in GROUPS}
     group_population = {group: 0.0 for group in GROUPS}
     tax_basis_available = rates is not None and thresholds is not None
+    if tax_basis_available:
+        reference_tax(0, rates, thresholds)
+        from .simulation import _annual_tax
+        tax_due = _annual_tax(thresholds, rates)
     for row, weight in zip(rows, weights):
         group = group_of[row.household.id]
         group_income[group] += weight * row.income
         group_wealth[group] += weight * row.wealth
         group_tax[group] += weight * row.tax
         group_donation[group] += weight * row.donation
-        if tax_basis_available:
-            saving = tax_saving(row.income, row.donation, rates, thresholds)
+        if tax_basis_available and row.donation:
+            saving = tax_due(row.income) - tax_due(max(0, row.income-row.donation))
             group_cost[group] += weight * (row.donation - saving)
         group_households[group] += weight
         group_population[group] += weight * row.household.people

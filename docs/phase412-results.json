@@ -1,0 +1,220 @@
+{
+  "before": {
+    "core": [
+      {
+        "size": 3000,
+        "years": 50,
+        "job": "single",
+        "first_s": 1.085341,
+        "median_s": 0.972317,
+        "mean_s": 0.996685,
+        "min_s": 0.932398,
+        "max_s": 1.085341,
+        "repeat": 3,
+        "times_s": [
+          1.085341,
+          0.932398,
+          0.972317
+        ],
+        "peak_rss_mib": 81.27
+      },
+      {
+        "size": 3000,
+        "years": 50,
+        "job": "compare",
+        "first_s": 1.911505,
+        "median_s": 1.674045,
+        "mean_s": 1.744099,
+        "min_s": 1.646748,
+        "max_s": 1.911505,
+        "repeat": 3,
+        "times_s": [
+          1.911505,
+          1.674045,
+          1.646748
+        ],
+        "peak_rss_mib": 119.54
+      },
+      {
+        "size": 3000,
+        "years": 50,
+        "job": "interaction",
+        "first_s": 5.719551,
+        "median_s": 5.781244,
+        "mean_s": 5.88395,
+        "min_s": 5.719551,
+        "max_s": 6.151055,
+        "repeat": 3,
+        "times_s": [
+          5.719551,
+          5.781244,
+          6.151055
+        ],
+        "peak_rss_mib": 197.92
+      }
+    ],
+    "http": {
+      "level": "summary",
+      "size": 3000,
+      "years": 50,
+      "repeat": 3,
+      "python": "3.14.6",
+      "startup_to_health_seconds": 4.72671,
+      "cold_first_request": {
+        "seconds": 5.565908,
+        "bytes": 1994806,
+        "cache": "off",
+        "frames": 51,
+        "outputLevel": "summary"
+      },
+      "cache_disabled_requests_seconds": [
+        5.565908,
+        5.384936,
+        5.674388,
+        5.365303
+      ],
+      "cache_disabled_median_seconds": 5.384936,
+      "first_cache_fill": {
+        "seconds": 5.454206,
+        "bytes": 1994807,
+        "cache": "miss",
+        "frames": 51,
+        "outputLevel": "summary"
+      },
+      "cache_hit_requests": [
+        {
+          "seconds": 0.061141,
+          "bytes": 1994806,
+          "cache": "hit",
+          "frames": 51,
+          "outputLevel": "summary"
+        },
+        {
+          "seconds": 0.042403,
+          "bytes": 1994806,
+          "cache": "hit",
+          "frames": 51,
+          "outputLevel": "summary"
+        },
+        {
+          "seconds": 0.085755,
+          "bytes": 1994806,
+          "cache": "hit",
+          "frames": 51,
+          "outputLevel": "summary"
+        }
+      ],
+      "cache_hit_median_seconds": 0.061141,
+      "response_bytes": 1994807
+    }
+  },
+  "after": {
+    "core": [
+      {
+        "size": 3000,
+        "years": 50,
+        "job": "single",
+        "first_s": 0.845196,
+        "median_s": 0.881836,
+        "mean_s": 0.87178,
+        "min_s": 0.845196,
+        "max_s": 0.888307,
+        "repeat": 3,
+        "times_s": [
+          0.845196,
+          0.888307,
+          0.881836
+        ],
+        "peak_rss_mib": 83.2
+      },
+      {
+        "size": 3000,
+        "years": 50,
+        "job": "compare",
+        "first_s": 1.645961,
+        "median_s": 1.579641,
+        "mean_s": 1.583345,
+        "min_s": 1.524434,
+        "max_s": 1.645961,
+        "repeat": 3,
+        "times_s": [
+          1.645961,
+          1.524434,
+          1.579641
+        ],
+        "peak_rss_mib": 122.84
+      },
+      {
+        "size": 3000,
+        "years": 50,
+        "job": "interaction",
+        "first_s": 5.378583,
+        "median_s": 5.418755,
+        "mean_s": 5.412303,
+        "min_s": 5.378583,
+        "max_s": 5.43957,
+        "repeat": 3,
+        "times_s": [
+          5.378583,
+          5.43957,
+          5.418755
+        ],
+        "peak_rss_mib": 204.86
+      }
+    ],
+    "http": {
+      "level": "summary",
+      "size": 3000,
+      "years": 50,
+      "repeat": 3,
+      "python": "3.14.6",
+      "startup_to_health_seconds": 2.403661,
+      "cold_first_request": {
+        "seconds": 4.098951,
+        "bytes": 1995192,
+        "cache": "off",
+        "frames": 51,
+        "outputLevel": "summary"
+      },
+      "cache_disabled_requests_seconds": [
+        4.098951,
+        4.370501,
+        4.311154,
+        4.103244
+      ],
+      "cache_disabled_median_seconds": 4.311154,
+      "first_cache_fill": {
+        "seconds": 3.815855,
+        "bytes": 1995193,
+        "cache": "miss",
+        "frames": 51,
+        "outputLevel": "summary"
+      },
+      "cache_hit_requests": [
+        {
+          "seconds": 0.063881,
+          "bytes": 1995192,
+          "cache": "hit",
+          "frames": 51,
+          "outputLevel": "summary"
+        },
+        {
+          "seconds": 0.026676,
+          "bytes": 1995192,
+          "cache": "hit",
+          "frames": 51,
+          "outputLevel": "summary"
+        },
+        {
+          "seconds": 0.039669,
+          "bytes": 1995192,
+          "cache": "hit",
+          "frames": 51,
+          "outputLevel": "summary"
+        }
+      ],
+      "cache_hit_median_seconds": 0.039669,
+      "response_bytes": 1995193
+    }
+  }
+}

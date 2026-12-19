@@ -275,11 +275,17 @@ def build_group_history(
         first_deviations, config, thresholds=_thresholds_for(config, 0),
     )]
     previous = first
+    from dataclasses import replace
     for expected_year, result in enumerate(results, start=1):
         if result.year != expected_year:
             raise ValueError("annual results must be consecutive and start at year 1")
         households = tuple(row.household for row in result.households)
-        if {household.id for household in households} != initial_ids:
+        if config.mode=="fixed_initial" and len(households)==len(initial_households) and all(
+            h.id==start.id and h.weight==start.weight and h.group==start.group
+            for h,start in zip(households,initial_households)):
+            history.append(replace(history[0],year=expected_year))
+            continue
+        if len(households)!=len(initial_ids) or {household.id for household in households} != initial_ids:
             raise ValueError("household ids must remain stable across snapshots")
         if config.update_timing == "initial_only":
             current, targets = previous, first_targets

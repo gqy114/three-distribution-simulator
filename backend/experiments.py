@@ -20,7 +20,8 @@ from .interaction_analysis import snapshot_metrics
 from .simulation import (
     Accounts,
     Scenario,
-    policy_path,
+    _policy_path,
+    _check_shared_inputs,
     validate_scenario,
 )
 from .statistics import Metric
@@ -191,15 +192,21 @@ def run_experiments(households, accounts, baseline, specs, *, intervention_year,
     prepared = [
         (spec, _prepare(spec, baseline, intervention_year)) for spec in specs
     ]
+    prefix = ()
+    common = min((info["intervention_year"] for _,info in prepared), default=0)
+    shared_metrics = []
+    if common:
+        _check_shared_inputs(sample, accounts, baseline, baseline, common)
+        prefix = _policy_path(sample, accounts, baseline, baseline, 0, stop=common)
+        shared_metrics = [snapshot_metrics(row, baseline, resolved_group_of) for row in prefix]
     results = []
     for spec, info in prepared:
         policy = info["policy"]
         experiment_year = info["intervention_year"]
-        path = policy_path(
-            sample, Accounts(accounts.medical, accounts.government, accounts.charity),
-            baseline, policy, intervention_year=experiment_year)
-        year_metrics = []
-        for result in path:
+        _check_shared_inputs(sample, accounts, baseline, policy, experiment_year)
+        path = _policy_path(sample, accounts, baseline, policy, experiment_year, prefix)
+        year_metrics = list(shared_metrics)
+        for result in path[common:]:
             effective = baseline if result.year <= experiment_year else policy
             year_metrics.append(snapshot_metrics(result, effective, resolved_group_of))
         terminal: dict[str, Metric] = {}

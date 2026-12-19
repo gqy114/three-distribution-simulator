@@ -1,5 +1,7 @@
 """Weighted snapshot statistics without changing simulation state or rules."""
 
+from operator import attrgetter
+from typing import NamedTuple
 from dataclasses import dataclass, replace
 from math import fsum, isclose, isfinite
 from typing import Mapping
@@ -85,8 +87,8 @@ class AnnualStatistics:
     groups: tuple[GroupStatistics, ...]
 
 
-@dataclass(frozen=True)
-class _Observation:
+class _Observation(NamedTuple):
+    """预加权金额，两个统计层级复用乘积并分别按原顺序求和。"""
     household: HouseholdAgent
     group: str
     savings: float
@@ -159,16 +161,19 @@ def _observations(
             income = consumption = tax = donation = medical = charity = None
         assets = savings + fixed_assets
         debt = assets - wealth
-        values = (household.weight, savings, fixed_assets, debt, wealth)
-        if any(not isfinite(value) for value in values) or household.weight <= 0:
+        w = household.weight
+        if not (w > 0 and isfinite(w) and isfinite(savings) and isfinite(fixed_assets)
+                and isfinite(debt) and isfinite(wealth)):
             raise ValueError(f"invalid snapshot values for household {household.id!r}")
-        flow_values = (income, consumption, tax, donation, medical, charity)
-        if any(value is not None and not isfinite(value) for value in flow_values):
-            raise ValueError(f"non-finite annual flow for household {household.id!r}")
-        out.append(_Observation(
-            household, group, savings, fixed_assets, debt, wealth, income, consumption,
-            tax, donation, medical, charity,
-        ))
+        if isinstance(row, HouseholdYear):
+            if not (isfinite(income) and isfinite(consumption) and isfinite(tax)
+                    and isfinite(donation) and isfinite(medical) and isfinite(charity)):
+                raise ValueError(f"non-finite annual flow for household {household.id!r}")
+            flows = (income*w, consumption*w, tax*w, donation*w, medical*w, charity*w)
+        else:
+            flows = (0.0,)*6
+        out.append(_Observation(household, group, savings*w, fixed_assets*w, debt*w,
+                                wealth*w, *flows))
     return tuple(out)
 
 
@@ -187,8 +192,7 @@ def aggregate_snapshot(
 
     def weighted_sum(items: tuple[_Observation, ...], field: str, unit: str) -> Metric:
         return _sum_metric(
-            [getattr(item, field) * item.household.weight for item in items
-             if getattr(item, field) is not None],
+            map(attrgetter(field), items),
             unit,
         )
 
@@ -216,8 +220,11 @@ def aggregate_snapshot(
     charity = flow_metric(observations, "charity", "CNY/year")
 
     groups = []
+    buckets = {group:[] for group in GROUPS}
+    for item in observations:
+        buckets[item.group].append(item)
     for group in GROUPS:
-        items = tuple(item for item in observations if item.group == group)
+        items = buckets[group]
         group_households = _sum_metric(
             [item.household.weight for item in items], "household"
         )
@@ -306,7 +313,7 @@ def aggregate_snapshot(
         ]
     visualizable = wealth.value > 0 and nonnegative_wealth
     reason = None if visualizable else (
-        "总净财富非正" if wealth.value <= 0 else "存在负净财富组，不能绘制为正值构成图"
+        "总净财富非正（为零）" if wealth.value == 0 else "总净财富非正（为负）" if wealth.value < 0 else "存在负净财富组，不能绘制为正值构成图"
     )
     if not visualizable:
         groups = [
