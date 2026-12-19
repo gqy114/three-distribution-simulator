@@ -29,4 +29,23 @@
 - groups[].assets 和 netWealthWan 分别为总资产与净财富，单位万元。wealthShare 使用净财富分母。householdShare 以户为分母，populationShare 以人数为分母。未定义比率不可用于绘图。GDP 明确不可用。
 - incomeTotal、taxTotal、donationTotal、medicalTransferTotal、charityTransferTotal、disposableIncome、debt、netWealth 等指标以各自 unit 为准。可支配资源已扣捐赠，含实际现金转移。专项和公益余额见 funding，年末 y 取下标 y−1。专项未按统计组分摊。第0年不提供年度不平等分析，之后 inequality 含税前、税后资源和净财富基尼。无效指标用 available=false、value=null 和 reason 表示。
 - interpretation 比较同年同统计组，绝对变化为政策减基准，占比和税率用百分点。不计算相对增长，不评价优劣。tracking 按情景及 ID 索引，存量元，flows 元/户/年，第0年 flows 为 null。difference 为同户数值差，组别见各自轨迹。
-- 每个进程只接受一个计算任务，最多100万户年路径量。90秒后停止等待，后台线程仍持有计算名额直至退出。可继续查询健康状态。无持久队列。错误结构为 {"error":{"code":"BUSY","message":"正在计算其他实验，请稍后重试"}}。413 SIZE_LIMIT 或 WORK_LIMIT，415 JSON_REQUIRED，422 INVALID_INPUT 或 INVALID_MODEL，429 BUSY，504 TIMEOUT，500 INTERNAL。
+- 每个进程只接受一个计算任务，最多100万户年路径量。90秒后停止等待，后台线程仍持有计算名额直至退出。可继续查询健康状态。无持久队列。错误结构为 {"error":{"code":"BUSY","message":"正在计算其他实验，请稍后重试"}}。413 SIZE_LIMIT 或 WORK_LIMIT，415 JSON_REQUIRED，422 按下表区分，429 BUSY，504 TIMEOUT，500 INTERNAL。
+
+## 4.1 增量契约
+
+保留 contractVersion 1.0 与默认 full。mode 控制普通或专业界面，独立的 output_level 控制数据。summary 适用单路径和比较，保留两路径年度组值、专项账户及三项基尼，省略 charts 副本与高级指标，比较保留 current_group 户均收入、户均净财富及净财富占比效果、末年解读。full 可显式 include_replay=true 导出比较请求配置，另提供 households 后检查样本与账户摘要。逐户捐赠表和初始收入映射可能含匿名编号，复现文件仅供本地保管。常规 metadata 不导出逐户表。
+
+health.parameterCapabilities 与 parameters.capabilities、比较响应 capabilities 同源。supportedParameters 包含 UI 别名，提交 policy 只取 policyFields。以 OpenAPI 校验字段形状，条件限制如下。
+
+| 类别 | 可用入口 |
+|---|---|
+| POLICY | strength → intensity，tax_rates → rates，tax_thresholds → thresholds，另有 tax_threshold_schedule、medical_standard、medical_surplus、charity。比较基准标准限1500。动态税档传完整年度表。 |
+| MODEL | amount → baseline.donation_yuan，baseline.spending_fraction、baseline.wealth_basis 及统计配置重建双路径。 |
+| INITIALIZATION | households、seed、accounts、initial_incomes、years、baseline.debt_half_width 重建实验。 |
+| READ_ONLY | 确认的固定增长率、收益率、专项比例等。单选规则须按 Schema 传固定值。 |
+
+scenario 对应顶层 template，intervention 对应顶层 intervention_year。timing 的 changes 为空，topLevel 指明切换点，requiresPolicy 要求另传非空 policy。对比组可用 policy={}。交互分栏按 secondary 和 third 能力列表。
+
+错误含 error.{code,field,message,details}。422 细分 INVALID_TAX_RATE_RANGE、INVALID_TAX_RATE_ORDER、INVALID_THRESHOLDS、INVALID_YEAR、INVALID_HOUSEHOLD_COUNT、MISSING_PARAMETER、UNSUPPORTED_POLICY、INVALID_DEBT、INVALID_CONSUMPTION、INVALID_GROUPING、INVALID_EXPERIMENT、UNAVAILABLE_RESULT、INVALID_INPUT。
+
+效果导出版本1.1。aggregate_results.json 的 policyEffects.byYear[].metrics 与 policy_effects.csv 共用行。value 仅作旧干预水平别名，使用 baseline、intervention、absoluteChange（原单位）、relativeChange（正基准小数，否则读 relativeReason）、percentagePointChange（仅份额）。effect 的占比差为 percentage_point，旧 pp 改用此标识。API 同名差值规则，指标名称由组字段及年份定位。标准包 experiment_config.json 用于基准复跑，需摘要匹配样本；自定义分组与回调另行提供。详见[接入说明](FRONTEND_PHASE4_HANDOFF.md)。

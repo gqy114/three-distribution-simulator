@@ -27,11 +27,11 @@ def changes(before, after, share):
     if relative is not None and not isfinite(relative):
         relative = None
         reason = "相对变化超出表示范围"
-    return dict(
-        absoluteChange=delta,
-        relativeChange=relative,
-        relativeReason=reason,
-        percentagePointChange=delta * PERCENT_SCALE
+    return {
+        "absoluteChange": delta,
+        "relativeChange": relative,
+        "relativeReason": reason,
+        "percentagePointChange": delta * PERCENT_SCALE
         if share and delta is not None
         else None,
-    )
+    }

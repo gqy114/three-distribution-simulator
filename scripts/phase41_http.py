@@ -106,14 +106,14 @@ def main():
             runs = [call(flag) for flag in [False] * 4 + [True] * 4]
             print(
                 json.dumps(
-                    dict(
-                        level=level,
-                        peakMiB=peak(),
-                        stages=timings,
-                        requests=runs,
-                        median=statistics.median(x[0] for x in runs[1:4]),
-                        hit=statistics.median(x[0] for x in runs[5:]),
-                    )
+                    {
+                        "level": level,
+                        "peakMiB": peak(),
+                        "stages": timings,
+                        "requests": runs,
+                        "median": statistics.median(x[0] for x in runs[1:4]),
+                        "hit": statistics.median(x[0] for x in runs[5:]),
+                    }
                 ),
                 flush=True,
             )

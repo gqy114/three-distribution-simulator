@@ -48,9 +48,10 @@ class Revision(unittest.TestCase):
 
     def test_interaction_openings(self):
         h, a, b = self.h, self.a, self.b
-        changeset = dict(
-            secondary_changes={"medical_standard": 3000}, third_changes={"intensity": 0}
-        )
+        changeset = {
+            "secondary_changes": {"medical_standard": 3000},
+            "third_changes": {"intensity": 0},
+        }
         paths = interaction_paths(h, a, b, intervention_year=0, **changeset)
         policies = build_interaction_scenarios(b, **changeset)
 
@@ -218,27 +219,27 @@ class Revision(unittest.TestCase):
     def test_errors(self):
         for change, code in [
             (
-                dict(policy={"rates": [0.05, 0.05, 0.2, 0.3, 0.35]}),
+                {"policy": {"rates": [0.05, 0.05, 0.2, 0.3, 0.35]}},
                 "INVALID_TAX_RATE_ORDER",
             ),
             (
-                dict(policy={"rates": [0.05, 0.1, 0.2, 0.3, 0.45]}),
+                {"policy": {"rates": [0.05, 0.1, 0.2, 0.3, 0.45]}},
                 "INVALID_TAX_RATE_RANGE",
             ),
-            (dict(policy={"thresholds": [1, 1, 2, 3]}), "INVALID_THRESHOLDS"),
-            (dict(intervention_year=2), "INVALID_YEAR"),
-            (dict(households=[]), "INVALID_HOUSEHOLD_COUNT"),
-            (dict(baseline={}), "MISSING_PARAMETER"),
-            (dict(grouping={}), "INVALID_GROUPING"),
+            ({"policy": {"thresholds": [1, 1, 2, 3]}}, "INVALID_THRESHOLDS"),
+            ({"intervention_year": 2}, "INVALID_YEAR"),
+            ({"households": []}, "INVALID_HOUSEHOLD_COUNT"),
+            ({"baseline": {}}, "MISSING_PARAMETER"),
+            ({"grouping": {}}, "INVALID_GROUPING"),
             (
-                dict(households=[dict(self.data["households"][0], epsilon=0.2)]),
+                {"households": [dict(self.data["households"][0], epsilon=0.2)]},
                 "INVALID_DEBT",
             ),
             (
-                dict(baseline=dict(self.data["baseline"], spending_fraction=1.1)),
+                {"baseline": dict(self.data["baseline"], spending_fraction=1.1)},
                 "INVALID_CONSUMPTION",
             ),
-            (dict(template="timing", policy={}), "INVALID_EXPERIMENT"),
+            ({"template": "timing", "policy": {}}, "INVALID_EXPERIMENT"),
         ]:
             issue = self.post(422, **change)["error"]
             self.assertEqual(issue["code"], code)
