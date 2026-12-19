@@ -38,13 +38,19 @@ def detect_phase41(python, repo, env):
         " from backend.simulation import AnnualResult\n"
         " from backend.requests import Run\n"
         " fields={f.name for f in dataclasses.fields(AnnualResult)}\n"
-        " print(int({'opening_sample','opening_accounts','applied_rules'} <= fields and 'output_level' in Run.model_fields))\n"
+        " phase41 = {'opening_sample','opening_accounts','applied_rules'} <= fields and 'output_level' in Run.model_fields\n"
+        " phase412 = phase41 and 'donor_bases' in fields\n"
+        " print(int(phase412), int(phase41))\n"
         "except Exception:\n"
-        " print(0)\n"
+        " print(0, 0)\n"
     )
     completed = subprocess.run([python, "-B", "-c", code], cwd=repo, env=env,
                                capture_output=True, text=True)
-    return completed.stdout.strip().splitlines()[-1:] == ["1"]
+    parts = completed.stdout.strip().splitlines()[-1:]
+    if not parts:
+        return False, False
+    nums = parts[0].split()
+    return (len(nums) > 0 and nums[0] == "1", len(nums) > 1 and nums[1] == "1")
 
 
 def parse(output):
@@ -90,21 +96,38 @@ def main():
     env.setdefault("TEMP", tmp)
     env.setdefault("TMP", tmp)
     env.setdefault("TMPDIR", tmp)
-    phase41 = detect_phase41(args.python, str(repo), env)
+    phase412, phase41 = detect_phase41(args.python, str(repo), env)
     base = run_suite(args.python, str(repo), env, BASE_TEST)
     phase = run_suite(args.python, str(repo), env, PHASE41_TEST)
-    if phase41:
+    if phase412:
         ok = (
             base["status"] == "OK" and base["expected_failures"] == 0
             and base["unexpected_successes"] == 0
-            and phase["ran"] == 13 and phase["status"] == "OK"
+            and phase["ran"] == 14 and phase["status"] == "OK"
+            and phase["expected_failures"] == 0
             and phase["skipped"] == 0 and phase["unexpected_successes"] == 0
         )
-        # expected failures are open P41 findings and must be reported explicitly
         summary = {
-            "repo": str(repo), "phase": "phase4.1", "ok": ok,
+            "repo": str(repo), "phase": "phase4.1.2", "ok": ok,
             "base": base, "phase41": phase,
             "open_findings_as_expected_failures": phase["expected_failures"],
+            "note": "11db25a+: all P41-01/02/03 regressions are ordinary passes; zero skips allowed.",
+        }
+    elif phase41:
+        # Intermediate fe1751b: original four counterexamples stay expected failures;
+        # only the new cross-output cache test is explicitly skipped.
+        ok = (
+            base["status"] == "OK" and base["expected_failures"] == 0
+            and base["unexpected_successes"] == 0
+            and phase["ran"] == 14 and phase["status"] == "OK"
+            and phase["expected_failures"] == 4
+            and phase["skipped"] == 1 and phase["unexpected_successes"] == 0
+        )
+        summary = {
+            "repo": str(repo), "phase": "phase4.1.1", "ok": ok,
+            "base": base, "phase41": phase,
+            "open_findings_as_expected_failures": phase["expected_failures"],
+            "note": "fe1751b legacy Phase 4.1: four P41 counterexamples still reproduce; 11db25a cache test explicitly skipped.",
         }
     else:
         ok = (

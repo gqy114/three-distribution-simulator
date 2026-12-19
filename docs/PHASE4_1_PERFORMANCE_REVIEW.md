@@ -74,3 +74,20 @@
 6. **前端**：异步加载、取消旧请求、缓存命中展示“计算中”、避免重复请求；真实课堂设备/网络另测。
 
 **结论**：PR9-PERF-01 = **PARTIALLY_FIXED**。改进真实且被独立测量确认（interaction/batch/stats/json 约 -27%～-30%，compare 约 -6%），但 single ≤1s（1.066s）与 summary HTTP ≤3s（5.312s）仍未达；缓存命中≤500ms 达标。是否将剩余差距作为合并阻断或由负责人接受，需明示。
+
+## 7. 11db25a 独立复测（2026-12-19 晚，小范围）
+
+对象：旧 `fe1751b` vs 新 `11db25a`；固定 fixture、3000 户 50 年、engine 3 次中位且计时/内存分进程，HTTP 独立 uvicorn、完整响应读取；先 engine 后 HTTP，顺序执行不并行。原始数据：`docs/phase4_1_1-engine-benchmark.json`、`phase4_1_1-http-benchmark.json`。
+
+| Engine 负载 | 旧 fe1751b 中位 s | 新 11db25a 中位 s | 变化 | 新峰值 MiB |
+| --- | ---: | ---: | ---: | ---: |
+| single | 1.0235 | **0.8670** | -15.3% | 82.24 |
+| compare | 1.6514 | **1.5415** | -6.7% | 121.61 |
+| interaction | 5.4532 | **5.4055** | -0.9% | 203.68 |
+| batch | 2.9669 | 2.9712 | +0.1%（噪声） | 122.20 |
+| stats | 0.8880 | **0.4871** | -45.1% | 84.71 |
+| json（比较+序列化） | 3.6760 | **2.8933** | -21.3% | 138.01 |
+
+- Codex 自报新值：single 0.882、compare 1.580、interaction 5.419、summary HTTP 关闭缓存 4.311、命中 0.040s；与 DSH 趋势一致，DSH 绝对值略低/受机器状态影响；旧版绝对值与 Codex 旧值也有差异，跨机不可直接比较。
+- HTTP（DSH）：summary off 中位 5.1415→**4.0117s**（-22.0%）、full 4.9967→**4.3582s**（-12.8%）；summary 冷首 5.167→4.052s、full 5.159→4.426s；summary 缓存命中 50.3→51.1ms、full 73.8→42.0ms；响应 bytes summary 1,994,807→1,995,193、full 4,163,656→4,164,042；full 服务峰值 180.02→183.27 MiB；summary 峰值测量 4.16 MiB 明显异常，不可作为真实进程峰值（Codex 也报告 4.83 MiB 不可靠）。新增 `donor_bases` 使核心峰值增加约 2–6 MiB。
+- **目标判定（新 11db25a）**：single 0.867s **达成≤1s**；compare 1.541s **达成≤2s**；interaction 5.406s **达成≤10s**；summary 完整 HTTP **4.012s 仍 >3s 未达**；cache hit 42–51ms **达成≤500ms**。P41-05 的“完整计算后裁剪/缓存键失配”已修复，remaining 仅为 summary 3s 目标（负责人尚未豁免）及进一步计算成本。PR9-PERF-01 维持 **PARTIALLY_FIXED**；本轮未修改生产代码。

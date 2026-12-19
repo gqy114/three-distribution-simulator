@@ -55,3 +55,25 @@
 - 历史遗留：AUD-06（P3，NOT_FIXED 文档边界）、MAP-01/03/05/06/07 尚有前端/负责人待办；PR9-PERF-01（P1）PARTIALLY_FIXED。
 - 已关闭（独立验证）：AUD-02/03/04/05/07、PR9-01/02/03/04、PR9-06 归并；部分关闭：AUD-01、PR9-05、MAP-02/04、PR9-PERF-01。
 - 所有 `expectedFailure` 均为**未关闭**新发现，不计入“通过”；旧版/旧 main 上四个历史 expectedFailure 与新版 4 个新 expectedFailure 在最终测试统计中分别列明。
+
+## 五、11db25a 小范围复审状态更新（2026-12-19 晚）
+
+**对象**：PR #9 `fe1751b → 11db25a`；独立验证：`tests/test_phase4_audit_phase41.py` 在旧 fe1751b 仍 4 expectedFailure + 1 显式 skip，在新 11db25a **14/14 普通通过（0 expectedFailure/0 skip/0 unexpected success）**；base 15/15；Codex 149 通过；verify 58/58；快照 56,801 共同数值最大差 0.0、非数值仅 `meta.repo`、新增字段 1,200（含 `donor_bases`）；真实 HTTP + 前端临时副本 9 个税率/门槛控件键全部 wired；3000×50 engine/HTTP 独立复测见 `docs/PHASE4_1_1_REVERIFY.md`。
+
+| 编号 | 上轮状态 | 11db25a 状态 | 关闭证据 / 剩余 |
+| --- | --- | --- | --- |
+| P41-01 | NEW_FINDING(P2) | **VERIFIED_FIXED** | 外部路径逐年重放核对 household/accounts/balance_error/donor_bases；旧反例 expectedFailure 仍复现，新测试普通通过；行重排接受 |
+| P41-02 | NEW_FINDING(P2) | **VERIFIED_FIXED** | `applied_rules=None`/缺期初元数据拒绝；不再 `is not None` 跳过 |
+| P41-03 | NEW_FINDING(P1) | **VERIFIED_FIXED** | `tax0..tax4`/`tax0Limit..tax3Limit` aliases/supportedParameters；真实 HTTP 下前端 `isParameterWired` 全 true；税率/门槛改变结果；契约文档 4.1.2 |
+| P41-04 | NEW_FINDING(P2) | **VERIFIED_FIXED** | `simulateBaselineEditable=true`/`baselineEditable=false`；simulate 200、compare 422；文档明确单路径敏感性例外 |
+| P41-05 | NEW_FINDING(P2) | **VERIFIED_FIXED**（原缺陷） | summary 按需构建；基准缓存键排除 output_level 并补默认；跨等级隔离测试通过；summary 时间下降约 22%，3s 目标未达仍由 PR9-PERF-01 跟踪 |
+| P41-06 | NEW_FINDING(P2) | **VERIFIED_FIXED** | aggregate/CSV 含 `currentGroupExported=false`、`groupingWarning`、`effectGrouping`；initial/external_fixed 均测试 |
+| P41-07 | NEW_FINDING(P3) | **VERIFIED_FIXED** | `docs/BACKEND_DATA_CONTRACT.md:137` 改为 `percentage_point`，迁移说明与 API 一致 |
+| P41-08 | NEW_FINDING(P3) | **VERIFIED_FIXED** | 独立计数 compare/analyze 均 baseline 3 / policy 2（诊断零额外调用）；仍识别 year2 donation 变化 |
+| PR9-PERF-01 | PARTIALLY_FIXED(P1) | **PARTIALLY_FIXED** | DSH 3000×50 新中位：single 0.867s（≤1s 达成）、compare 1.541s（≤2 达成）、interaction 5.406s（≤10 达成）、batch 2.971s、stats 0.487s、json 2.893s；HTTP summary 4.012s（>3s 未达）、full 4.358s；cache hit 51/42ms（≤500ms 达成）；峰值内存因 donor_bases 增加约 2–6 MiB |
+| AUD-01 | PARTIALLY_FIXED(P2) | **VERIFIED_FIXED**（残留 P41-01/02 已关闭） | 原期初反例 + 新 metadata 篡改/缺 applied_rules 全部拒绝 |
+| AUD-06 | NOT_FIXED(P3) | **NOT_FIXED**（文档边界） | 未改旧参考内核；仍不作完整收入 oracle |
+| MAP-01/02/03/05/06/07 | 见上 | 未变（前端未改） | 仍待前端/负责人/老师；MAP-04 的税率能力键部分随 P41-03 关闭，正式入口仍未接 API |
+
+- 新发现计数：**P0 0；P1 0（P41-03 已关闭；仅余历史 PR9-PERF-01 P1 性能条件）；P2 0；P3 0**。旧 main/AUD-06/前端 MAP 待办保持原归属。
+- 旧 `fe1751b` 证据仍可复现（4 expectedFailure + 1 skip），但**不把旧版 expectedFailure/跳过算作通过**；11db25a 上全部普通通过。

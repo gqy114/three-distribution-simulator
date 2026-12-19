@@ -45,3 +45,12 @@
 - **新发现**：P41-01/02 交互 metadata 篡改/省略 applied_rules 绕过（P2）；P41-03 前端 tax0/tax0Limit 能力键不匹配（P1）；P41-04 baseline medical_standard 元数据与 simulate 行为歧义（P2）；P41-05 summary 完整计算+缓存伪 miss（P2）；P41-06 动态分组导出无 current_group（P2）；P41-07 BACKEND_DATA_CONTRACT 旧 pp（P3）；P41-08 诊断重复调用回调（P3）。P0=0、P1=1、P2=5、P3=2。
 - **文档/同步**：新增 `docs/PHASE4_1_INDEPENDENT_REVIEW.md`、`PHASE4_1_ISSUE_TRACKER.md`、`PHASE4_1_PERFORMANCE_REVIEW.md`、`PHASE4_1_INTEGRATION_REVIEW.md` 与证据 JSON；更新 `ECONOMIC_MODEL_AUDIT.md`、`FRONTEND_BACKEND_MAPPING.md`、`PROJECT_INDEX.md`、`CURRENT_STATE.md`、`NEXT_TASKS.md`、`TECHNICAL_DECISIONS.md`、`CHANGELOG.md`；Dropbox 同步（保留历史，本地写入与云端确认分开记录于 `DSH_OPERATIONS_LOG.md`）；未上传源码/凭据/完整逐户样本。
 - **合并建议**：PR #9 **APPROVE_WITH_CONDITIONS**（条件见 `PHASE4_1_INDEPENDENT_REVIEW.md` 第十一节；建议顺序 PR #9 → PR #10）；PR #10 **APPROVE_WITH_CONDITIONS**（本轮推送后由负责人决定）；未执行合并/关闭/推 main。
+
+## 2026-12-19 晚（11db25a 小范围复审）
+
+- **对象**：PR #9 `fe1751b → 11db25a`（1 commit / 19 files）；新独立 worktree `phase4-codex-verify-412`；main `ae6dfea` 未变；Codex 未改 Dropbox，由 DSH 同步；未修改生产源码/经济规则/前端。
+- **P41-01～03 四反例**：旧 fe1751b 仍复现 4 expectedFailure（+1 跨等级缓存测试显式 skip）；11db25a 四个反例全部普通通过（14/14，0 expectedFailure/0 skip）；外部路径重放核对年度逐户/账户/balance_error/donor_bases，缺 applied_rules 拒绝，行重排接受；真实 HTTP 与临时前端副本证实 `tax0..tax4`/`tax0Limit..tax3Limit` 9 键全部 wired。
+- **回调/导出/缓存**：compare/analyze 回调计数均 3/2（诊断零额外调用）；aggregate/CSV 均含 `effectGrouping`/`currentGroupExported=false`/`groupingWarning`（initial/external_fixed）；summary miss→full hit(charts)→summary hit(无 charts)→full hit，`output_level` 从基准缓存键移除并补齐默认字段，跨等级响应隔离通过。
+- **数值/测试**：Codex 149 通过；base 15/15；Phase4.1 14/14；verify 58/58；快照 56,801 共同数值最大差 0.0（新增 donor_bases 等 1,200 字段；非数值仅 repo 路径）；旧 main PR10 全量 155 = 137 通过+14 显式跳过+4 expectedFailure；组合 11db25a+审查分支 **178 项通过**（0 skip/0 expectedFailure）、runner/verify 通过；compileall 通过。P41-01～08 全部 VERIFIED_FIXED；P0=0，无新 P1/P2/P3。
+- **性能独立复测（3000×50，中位）**：旧→新 single 1.0235→0.8670s（≤1s 达成）、compare 1.6514→1.5415s（≤2s 达成）、interaction 5.4532→5.4055s（≤10s 达成）、batch 2.9669→2.9712s、stats 0.8880→0.4871s、json 3.6760→2.8933s；HTTP summary off 5.1415→4.0117s（仍>3s 未达）、full 4.9967→4.3582s；cache hit 51/42ms（≤500ms 达成）；峰值内存因 donor_bases 增约 2–6 MiB；summary HTTP 峰值测量 4.16MiB 不可靠（与 Codex 4.83 同类）。PR9-PERF-01 仍 PARTIALLY_FIXED。
+- **文档/合并建议**：新增 `docs/PHASE4_1_1_REVERIFY.md` 与 `docs/phase4_1_1-*.json` 证据；更新 tracker/perf/integration 与根交接；PR #9 **APPROVE_WITH_CONDITIONS**（仅余 summary≤3s/负责人明确接受；建议 PR #9→PR #10）；PR #10 本轮提交后建议 APPROVE_WITH_CONDITIONS（CI/组合树通过后）；Dropbox 由 DSH 单向同步并保留历史；未合并/关闭/推 main。

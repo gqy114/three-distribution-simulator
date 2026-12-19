@@ -1,0 +1,226 @@
+{
+  "old_summary": {
+    "repo": "C:\\Users\\juneg\\Documents\\Codex\\2026-12-08\\three-distribution-simulator-git-codex-1\\phase4-codex-verify-41",
+    "level": "summary",
+    "size": 3000,
+    "years": 50,
+    "repeat": 3,
+    "python": "3.14.6",
+    "startup_to_health_seconds": 1.785515,
+    "cold_first_request": {
+      "seconds": 5.167123,
+      "bytes": 1994806,
+      "cache": "off",
+      "frames": 51,
+      "outputLevel": "summary"
+    },
+    "cache_disabled_requests_seconds": [
+      5.167123,
+      5.141482,
+      5.276564,
+      5.108865
+    ],
+    "cache_disabled_median_seconds": 5.141482,
+    "first_cache_fill": {
+      "seconds": 5.152174,
+      "bytes": 1994807,
+      "cache": "miss",
+      "frames": 51,
+      "outputLevel": "summary"
+    },
+    "cache_hit_requests": [
+      {
+        "seconds": 0.026009,
+        "bytes": 1994806,
+        "cache": "hit",
+        "frames": 51,
+        "outputLevel": "summary"
+      },
+      {
+        "seconds": 0.050285,
+        "bytes": 1994806,
+        "cache": "hit",
+        "frames": 51,
+        "outputLevel": "summary"
+      },
+      {
+        "seconds": 0.070514,
+        "bytes": 1994806,
+        "cache": "hit",
+        "frames": 51,
+        "outputLevel": "summary"
+      }
+    ],
+    "cache_hit_median_seconds": 0.050285,
+    "response_bytes": 1994807,
+    "server_peak_mib": 4.16
+  },
+  "old_full": {
+    "repo": "C:\\Users\\juneg\\Documents\\Codex\\2026-12-08\\three-distribution-simulator-git-codex-1\\phase4-codex-verify-41",
+    "level": "full",
+    "size": 3000,
+    "years": 50,
+    "repeat": 3,
+    "python": "3.14.6",
+    "startup_to_health_seconds": 2.401839,
+    "cold_first_request": {
+      "seconds": 5.158656,
+      "bytes": 4163655,
+      "cache": "off",
+      "frames": 51,
+      "outputLevel": "full"
+    },
+    "cache_disabled_requests_seconds": [
+      5.158656,
+      4.991912,
+      4.996705,
+      5.005789
+    ],
+    "cache_disabled_median_seconds": 4.996705,
+    "first_cache_fill": {
+      "seconds": 5.180637,
+      "bytes": 4163656,
+      "cache": "miss",
+      "frames": 51,
+      "outputLevel": "full"
+    },
+    "cache_hit_requests": [
+      {
+        "seconds": 0.074608,
+        "bytes": 4163655,
+        "cache": "hit",
+        "frames": 51,
+        "outputLevel": "full"
+      },
+      {
+        "seconds": 0.073808,
+        "bytes": 4163655,
+        "cache": "hit",
+        "frames": 51,
+        "outputLevel": "full"
+      },
+      {
+        "seconds": 0.069313,
+        "bytes": 4163655,
+        "cache": "hit",
+        "frames": 51,
+        "outputLevel": "full"
+      }
+    ],
+    "cache_hit_median_seconds": 0.073808,
+    "response_bytes": 4163656,
+    "server_peak_mib": 180.02
+  },
+  "new_summary": {
+    "repo": "C:\\Users\\juneg\\Documents\\Codex\\2026-12-08\\three-distribution-simulator-git-codex-1\\phase4-codex-verify-412",
+    "level": "summary",
+    "size": 3000,
+    "years": 50,
+    "repeat": 3,
+    "python": "3.14.6",
+    "startup_to_health_seconds": 2.339698,
+    "cold_first_request": {
+      "seconds": 4.051572,
+      "bytes": 1995192,
+      "cache": "off",
+      "frames": 51,
+      "outputLevel": "summary"
+    },
+    "cache_disabled_requests_seconds": [
+      4.051572,
+      3.946369,
+      4.159514,
+      4.011746
+    ],
+    "cache_disabled_median_seconds": 4.011746,
+    "first_cache_fill": {
+      "seconds": 4.233765,
+      "bytes": 1995193,
+      "cache": "miss",
+      "frames": 51,
+      "outputLevel": "summary"
+    },
+    "cache_hit_requests": [
+      {
+        "seconds": 0.046457,
+        "bytes": 1995192,
+        "cache": "hit",
+        "frames": 51,
+        "outputLevel": "summary"
+      },
+      {
+        "seconds": 0.051098,
+        "bytes": 1995192,
+        "cache": "hit",
+        "frames": 51,
+        "outputLevel": "summary"
+      },
+      {
+        "seconds": 0.059988,
+        "bytes": 1995192,
+        "cache": "hit",
+        "frames": 51,
+        "outputLevel": "summary"
+      }
+    ],
+    "cache_hit_median_seconds": 0.051098,
+    "response_bytes": 1995193,
+    "server_peak_mib": 4.16
+  },
+  "new_full": {
+    "repo": "C:\\Users\\juneg\\Documents\\Codex\\2026-12-08\\three-distribution-simulator-git-codex-1\\phase4-codex-verify-412",
+    "level": "full",
+    "size": 3000,
+    "years": 50,
+    "repeat": 3,
+    "python": "3.14.6",
+    "startup_to_health_seconds": 2.359935,
+    "cold_first_request": {
+      "seconds": 4.425506,
+      "bytes": 4164041,
+      "cache": "off",
+      "frames": 51,
+      "outputLevel": "full"
+    },
+    "cache_disabled_requests_seconds": [
+      4.425506,
+      4.440261,
+      4.358205,
+      4.246327
+    ],
+    "cache_disabled_median_seconds": 4.358205,
+    "first_cache_fill": {
+      "seconds": 4.428993,
+      "bytes": 4164042,
+      "cache": "miss",
+      "frames": 51,
+      "outputLevel": "full"
+    },
+    "cache_hit_requests": [
+      {
+        "seconds": 0.050653,
+        "bytes": 4164041,
+        "cache": "hit",
+        "frames": 51,
+        "outputLevel": "full"
+      },
+      {
+        "seconds": 0.042041,
+        "bytes": 4164041,
+        "cache": "hit",
+        "frames": 51,
+        "outputLevel": "full"
+      },
+      {
+        "seconds": 0.024968,
+        "bytes": 4164041,
+        "cache": "hit",
+        "frames": 51,
+        "outputLevel": "full"
+      }
+    ],
+    "cache_hit_median_seconds": 0.042041,
+    "response_bytes": 4164042,
+    "server_peak_mib": 183.27
+  }
+}

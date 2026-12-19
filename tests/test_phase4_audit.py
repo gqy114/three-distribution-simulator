@@ -37,6 +37,7 @@ from backend.interaction_analysis import (
     analyze_interaction,
     build_interaction_scenarios,
     interaction_from_paths,
+    interaction_paths,
 )
 from backend.serialization import serialize_comparison
 from backend.simulation import (
@@ -81,6 +82,12 @@ def _detect_phase41():
 
 
 PHASE41 = _detect_phase41()
+try:
+    PHASE412 = PHASE41 and "donor_bases" in {
+        field.name for field in dataclasses.fields(AnnualResult)
+    }
+except Exception:
+    PHASE412 = False
 
 
 def historical_finding(func):
@@ -990,48 +997,84 @@ class Phase4AuditModelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             tax_thresholds_for(sched_scenario, 0)
 
-        # --- interaction: synthetic paths verify E = Z23 - Z2 - Z3 + Z0 with known numbers
-        low_h = HouseholdAgent("low", "low", 1, 1.0, 10000.0, 0, 0, 0.0)
-        high_h = HouseholdAgent("high", "high", 1, 1.0, 100000.0, 0, 0, 0.0)
-        rows = []
-        for scenario_name, values in (
-            ("S0", (100.0, 300.0, 10.0, 20.0)),
-            ("S2", (200.0, 300.0, 20.0, 20.0)),
-            ("S3", (150.0, 250.0, 10.0, 30.0)),
-            ("S23", (260.0, 280.0, 20.0, 30.0)),
-        ):
-            tax_low, tax_high, med_low, don_high = values
-            rows.append((scenario_name, make_annual_result(
-                1,
-                (
-                    HouseholdYear(low_h, 12000.0, 10000.0, tax_low, 0.0, med_low, 0.0, 1000.0),
-                    HouseholdYear(high_h, 120000.0, 100000.0, tax_high, don_high, 0.0, 0.0, 5000.0),
-                ),
-                Accounts(0, 0, 0), 0.0,
-                opening_sample=(low_h, high_h), opening_accounts=Accounts(0, 0, 0),
-            )))
-        paths = {name: (result,) for name, result in rows}
-        baseline_dummy = Scenario(1, make_rules(), RATES, 1.0, DonationPolicy("constant_amount", {"amount": 0.0}))
-        policies = {"S0": baseline_dummy, "S2": baseline_dummy, "S3": baseline_dummy, "S23": baseline_dummy}
-        report = interaction_from_paths(paths, baseline=baseline_dummy, policies=policies,
-                                        intervention_year=0)
-        year = report.years[0]
-        terms = {term.key: term for term in year.terms}
-        # total:government_tax = tax_low*1 + tax_high*1
-        expected = {"S0": 400.0, "S2": 500.0, "S3": 400.0, "S23": 540.0}
-        term = terms["total:government_tax"]
-        self.assertAlmostEqual(term.baseline.value, expected["S0"], places=9)
-        self.assertAlmostEqual(term.e_secondary.value, expected["S2"] - expected["S0"], places=9)
-        self.assertAlmostEqual(term.e_third.value, expected["S3"] - expected["S0"], places=9)
-        self.assertAlmostEqual(term.e_joint.value, expected["S23"] - expected["S0"], places=9)
-        self.assertAlmostEqual(term.interaction.value,
-                               expected["S23"] - expected["S2"] - expected["S3"] + expected["S0"], places=9)
-        # share terms use percentage points
-        share_term = terms["low:net_wealth_share"]
-        self.assertEqual(share_term.difference_unit, "percentage_point")
-        self.assertAlmostEqual(share_term.interaction.value,
-                               (share_term.e_joint.value - share_term.e_secondary.value
-                                - share_term.e_third.value + 0.0), places=7)
+        # --- interaction: E = Z23 - Z2 - Z3 + Z0 with independent values
+        if not PHASE412:
+            # Legacy synthetic paths: valid on old backends before replay enforcement.
+            low_h = HouseholdAgent("low", "low", 1, 1.0, 10000.0, 0, 0, 0.0)
+            high_h = HouseholdAgent("high", "high", 1, 1.0, 100000.0, 0, 0, 0.0)
+            rows = []
+            for scenario_name, values in (
+                ("S0", (100.0, 300.0, 10.0, 20.0)),
+                ("S2", (200.0, 300.0, 20.0, 20.0)),
+                ("S3", (150.0, 250.0, 10.0, 30.0)),
+                ("S23", (260.0, 280.0, 20.0, 30.0)),
+            ):
+                tax_low, tax_high, med_low, don_high = values
+                rows.append((scenario_name, make_annual_result(
+                    1,
+                    (
+                        HouseholdYear(low_h, 12000.0, 10000.0, tax_low, 0.0, med_low, 0.0, 1000.0),
+                        HouseholdYear(high_h, 120000.0, 100000.0, tax_high, don_high, 0.0, 0.0, 5000.0),
+                    ),
+                    Accounts(0, 0, 0), 0.0,
+                    opening_sample=(low_h, high_h), opening_accounts=Accounts(0, 0, 0),
+                )))
+            paths = {name: (result,) for name, result in rows}
+            baseline_dummy = Scenario(1, make_rules(), RATES, 1.0, DonationPolicy("constant_amount", {"amount": 0.0}))
+            policies = {"S0": baseline_dummy, "S2": baseline_dummy, "S3": baseline_dummy, "S23": baseline_dummy}
+            report = interaction_from_paths(paths, baseline=baseline_dummy, policies=policies,
+                                            intervention_year=0)
+            year = report.years[0]
+            terms = {term.key: term for term in year.terms}
+            expected = {"S0": 400.0, "S2": 500.0, "S3": 400.0, "S23": 540.0}
+            term = terms["total:government_tax"]
+            self.assertAlmostEqual(term.baseline.value, expected["S0"], places=9)
+            self.assertAlmostEqual(term.e_secondary.value, expected["S2"] - expected["S0"], places=9)
+            self.assertAlmostEqual(term.e_third.value, expected["S3"] - expected["S0"], places=9)
+            self.assertAlmostEqual(term.e_joint.value, expected["S23"] - expected["S0"], places=9)
+            self.assertAlmostEqual(term.interaction.value,
+                                   expected["S23"] - expected["S2"] - expected["S3"] + expected["S0"], places=9)
+            share_term = terms["low:net_wealth_share"]
+            self.assertEqual(share_term.difference_unit, "percentage_point")
+            self.assertAlmostEqual(share_term.interaction.value,
+                                   (share_term.e_joint.value - share_term.e_secondary.value
+                                    - share_term.e_third.value + 0.0), places=7)
+        else:
+            # Phase 4.1.2+ replay: use real replayable paths, then independently
+            # recompute E from weighted household rows (no production metric helper).
+            secondary = {"medical_standard": 2000.0}
+            third = {"intensity": 2.0}
+            baseline_dummy = baseline
+            policies = build_interaction_scenarios(
+                baseline, secondary_changes=secondary, third_changes=third)
+            paths = interaction_paths(
+                sample, accounts, baseline, intervention_year=0,
+                secondary_changes=secondary, third_changes=third)
+            report = interaction_from_paths(
+                paths, baseline=baseline, policies=policies, intervention_year=0)
+            terms = {term.key: term for term in report.years[0].terms}
+            expected = {"S0": 0.0, "S2": 0.0, "S3": 0.0, "S23": 0.0}
+            for name, path in paths.items():
+                result = path[0]
+                expected[name] = math.fsum(r.household.weight * r.tax for r in result.households)
+            term = terms["total:government_tax"]
+            self.assertAlmostEqual(
+                term.interaction.value,
+                expected["S23"] - expected["S2"] - expected["S3"] + expected["S0"], places=8)
+            self.assertEqual(term.interaction.unit, "CNY/year")
+            shares = {"S0": 0.0, "S2": 0.0, "S3": 0.0, "S23": 0.0}
+            for name, path in paths.items():
+                result = path[0]
+                total = math.fsum(r.household.weight * r.wealth for r in result.households)
+                low = math.fsum(r.household.weight * r.wealth for r in result.households
+                                if r.household.group == "low")
+                shares[name] = low / total
+            share_term = terms["low:net_wealth_share"]
+            self.assertEqual(share_term.difference_unit, "percentage_point")
+            self.assertAlmostEqual(
+                share_term.interaction.value,
+                (shares["S23"] - shares["S2"] - shares["S3"] + shares["S0"]) * 100.0, places=7)
+            # replay accepts reordered rows and rejects pre-policy mismatch later in this test
         # pre-intervention years and unchanged interactions; validation rejects cross-parameter changes
         real = analyze_interaction(sample, accounts, baseline, intervention_year=2,
                                    secondary_changes={"rates": (0.10, 0.15, 0.25, 0.35, 0.40)},

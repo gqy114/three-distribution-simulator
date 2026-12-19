@@ -69,3 +69,10 @@ main 前端 `main.tsx:7` 仍是 `<App />`，未注入 `loadSimulation`（MAP-01 
    - 导出动态分组若要显示 current_group，需与 Codex 对齐 P41-06。
 4. **仍会阻断三张图真实展示/课堂验收的问题**：MAP-01（正式入口仍 demo，直接阻断正式三图真实数据）；MAP-02 前端未读取帧级社保字段/组级不可用；P41-03 税率/门槛控件能力键不匹配；MAP-03 图一口径未确认；MAP-05 空份额整页失败。P41-04 基准标准元数据歧义、P41-06 动态导出缺口属于契约/导出风险。
 5. **当前不具备课堂演示条件**：前端正式入口未接真实 API；真实浏览器/投影/三种视口/深浅主题/断网与不可用态未验收；老师未确认经济规则（图一口径、税档门槛等）；性能目标 single≤1s、summary≤3s 未达；请勿把适配器测试当作课堂页面验收。
+
+## 7. 11db25a 小范围复审追加（2026-12-19 晚）
+
+- **P41-03 已关闭（P1 → VERIFIED_FIXED）**：真实 HTTP `/api/parameters`/响应 `capabilities` 含 `tax0..tax4` 与 `tax0Limit..tax3Limit`（aliases 指向 `rates.0..4`、`thresholds.0..3`）；在独立临时前端副本用真实 HTTP 文件夹具运行 TypeScript：`taxRateCapabilityKey(0..4)` 与 `taxLimitCapabilityKey(0..3)` 经 `isParameterWired` 全部 true（临时测试 1/1 通过）；实际修改 policy rates/thresholds 后真实 HTTP 干预税收改变。`FRONTEND_BACKEND_FIELD_CONTRACT`/`API_CONTRACT` 4.1.2/`FRONTEND_PHASE4_HANDOFF` 已补充税率/门槛键与单位说明。
+- **P41-04 已关闭（P2 → VERIFIED_FIXED）**：元数据同时给 `baselineEditable=false` 与 `simulateBaselineEditable=true`，文档明确比较/批量/交互基准限 1500、单路径 simulate 允许敏感性输入；真实 HTTP `/api/simulate` 基准 2000 返回 200，`/api/compare` 返回 422 `INVALID_EXPERIMENT`。
+- **真实 HTTP 输出与现有适配器**：11db25a 3 户（含空组）×50 年 summary（1,973,142 bytes）/full（4,165,550 bytes）51 帧；临时前端副本用新的真实 HTTP 夹具运行：full 现有+Phase4.1 临时适配测试 **54/54 通过**（11 文件）；summary 默认环境 **53 通过 + 1 跳过**（仅 full charts 集成用例跳过）；`phase412Controls.test.ts` 通过。仍属临时副本适配器测试，不是正式页面/课堂验收。
+- **仍未变以实现阻断**：`frontend/src/main.tsx:7` 正式入口仍 `<App />`（MAP-01），未改前端；前端帧级 `socialSecurityFund/Use` 未按新字段接入（MAP-02）；图一口径待确认（MAP-03）；`wealthShare:null` 降级策略未定（MAP-05）；demo 人口字段（MAP-06）；动态税档展示（MAP-07）。上述为前端协作者/负责人/老师后续事项，不由 PR #9 后端解决；**尚不能课堂演示**（真实浏览器/投影/设备未验收）。

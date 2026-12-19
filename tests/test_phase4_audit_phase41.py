@@ -10,6 +10,7 @@ open defects, never waived assertions.
 
 import copy
 import csv
+import dataclasses
 import json
 import math
 import tempfile
@@ -42,6 +43,7 @@ try:
     from backend.service import VERSION
     from backend.simulation import (
         Accounts,
+        AnnualResult,
         HouseholdAgent,
         Scenario,
         compare,
@@ -58,6 +60,20 @@ GROUPS = ("low", "lower_mid", "mid", "upper_mid", "high")
 RATES = (0.05, 0.10, 0.20, 0.30, 0.35)
 THRESHOLDS = (30000.0, 60000.0, 100000.0, 200000.0)
 EXAMPLE = None
+
+try:
+    HAS_412 = HAS_PHASE41 and "donor_bases" in {
+        field.name for field in dataclasses.fields(AnnualResult)
+    }
+except Exception:
+    HAS_412 = False
+
+
+def resolved_in_412(func):
+    """P41-01/02/03 are ordinary regressions on 11db25a+; on legacy fe1751b
+    the original counterexamples remain expected failures so old evidence can
+    still be reproduced."""
+    return func if HAS_412 else unittest.expectedFailure(func)
 
 
 def load_example():
@@ -282,9 +298,9 @@ class Phase41AuditTests(unittest.TestCase):
             interaction_from_paths(paths, baseline=b,
                                    policies=dict(policies, S23=b), intervention_year=1)
 
-    @unittest.expectedFailure
+    @resolved_in_412
     def test_p41_01_interaction_metadata_tamper_bypass(self):
-        """Open P41-01: same opening/applied metadata may accompany tampered results."""
+        """P41-01 regression: same opening/applied metadata may not accompany tampered results."""
         h, a, b, policies, paths = self.interaction_fixture()
         # Snapshot 1 is pre-policy (intervention_year=1); tamper an affected snapshot (year 2)
         s2 = paths["S2"][1]
@@ -303,10 +319,28 @@ class Phase41AuditTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             interaction_from_paths(dict(paths, S2=(paths["S2"][0], tampered, paths["S2"][2])),
                                    baseline=b, policies=policies, intervention_year=1)
+        # donor base and ledger error are part of the replay comparison as well
+        self.assertTrue(s2.donor_bases)
+        tampered_bases = replace(s2, donor_bases=tuple(
+            (hid, amount + 1.0) for hid, amount in s2.donor_bases))
+        with self.assertRaises(ValueError):
+            interaction_from_paths(
+                dict(paths, S2=(paths["S2"][0], tampered_bases, paths["S2"][2])),
+                baseline=b, policies=policies, intervention_year=1)
+        tampered_error = replace(s2, balance_error=s2.balance_error + 0.01)
+        with self.assertRaises(ValueError):
+            interaction_from_paths(
+                dict(paths, S2=(paths["S2"][0], tampered_error, paths["S2"][2])),
+                baseline=b, policies=policies, intervention_year=1)
+        # row reordering remains accepted by stable household id
+        reordered = {name: tuple(replace(r, households=tuple(reversed(r.households)))
+                                 for r in path) for name, path in paths.items()}
+        self.assertEqual(interaction_from_paths(
+            reordered, baseline=b, policies=policies, intervention_year=1).years[1].year, 2)
 
-    @unittest.expectedFailure
+    @resolved_in_412
     def test_p41_02_interaction_missing_applied_rules_accepted(self):
-        """Open P41-02: applied_rules is optional; stripping it bypasses rule checks."""
+        """P41-02 regression: applied_rules is mandatory and missing metadata is rejected."""
         h, a, b, policies, paths = self.interaction_fixture()
         missing = {
             name: tuple(replace(r, applied_rules=None) for r in path)
@@ -315,9 +349,9 @@ class Phase41AuditTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             interaction_from_paths(missing, baseline=b, policies=policies, intervention_year=1)
 
-    @unittest.expectedFailure
+    @resolved_in_412
     def test_p41_02b_interaction_tampered_donation_accepted(self):
-        """Open P41-01/02: changing donation in S3 year result is not caught by metadata."""
+        """P41-02 regression: changing donation in an affected S3 year is rejected."""
         h, a, b, policies, paths = self.interaction_fixture()
         s3 = paths["S3"][1]
         tampered = replace(s3, households=tuple(
@@ -421,9 +455,15 @@ class Phase41AuditTests(unittest.TestCase):
         p2 = replace(b2, donation_amount=policy_cb)
         rows = self.param_changes(self.diagnose(b2, p2, years=3))
         self.assertTrue(rows)
-        # callbacks are invoked by both simulation and diagnostics (pure-callback contract)
-        self.assertGreater(calls["baseline"], 3)
-        self.assertGreater(calls["policy"], 3)
+        if HAS_412:
+            # baseline path calls the callback for each of 3 years; the policy path
+            # reuses the baseline prefix for year 1 and calls it for years 2–3. Diagnostics
+            # must add zero calls by reading the recorded donor_bases.
+            self.assertEqual(calls, {"baseline": 3, "policy": 2})
+        else:
+            # legacy fe1751b: diagnostics re-invoked callbacks (fixed in 11db25a)
+            self.assertGreater(calls["baseline"], 3)
+            self.assertGreater(calls["policy"], 3)
 
     # ------------------------------------------------------------------
     # 5.3 / 5.4 export, API and replay consistency
@@ -581,14 +621,75 @@ class Phase41AuditTests(unittest.TestCase):
         self.assertEqual(summary["capabilities"], full["capabilities"])
         self.assertEqual(summary["cache"], "off")
 
-    @unittest.expectedFailure
+    @resolved_in_412
     def test_p41_03_frontend_tax_capability_keys(self):
-        """Open P41-03: frontend asks for tax0/tax0Limit but backend capabilities omit them."""
+        """P41-03 regression: frontend tax0..4/tax0Limit..3Limit keys are supported."""
         meta = self.client.get("/api/parameters").json()
         supported = set(meta["capabilities"]["supportedParameters"])
+        aliases = meta["capabilities"]["aliases"]
         for key in ("tax0", "tax1", "tax2", "tax3", "tax4", "tax0Limit", "tax1Limit",
                     "tax2Limit", "tax3Limit"):
             self.assertIn(key, supported)
+        self.assertEqual(aliases["tax0"], "rates.0")
+        self.assertEqual(aliases["tax4"], "rates.4")
+        self.assertEqual(aliases["tax0Limit"], "thresholds.0")
+        self.assertEqual(aliases["tax3Limit"], "thresholds.3")
+        # capability keys correspond to actual controls whose values change results
+        for control, index in (("tax0", 0), ("tax4", 4)):
+            values = list(self.data["baseline"]["rates"])
+            values[index] = values[index] - 0.01
+            changed = self.run_post(self.payload(years=2, policy={"rates": values}))
+            baseline = self.run_post(self.payload(years=2))
+            self.assertNotEqual(changed["intervention"][2]["tax"],
+                                baseline["intervention"][2]["tax"])
+        for control, index, new_value in (("tax0Limit", 0, 31000.0),
+                                          ("tax3Limit", 3, 150001.0)):
+            values = list(self.data["baseline"]["thresholds"])
+            values[index] = new_value
+            changed = self.run_post(self.payload(years=2, policy={"thresholds": values}))
+            baseline = self.run_post(self.payload(years=2))
+            self.assertNotEqual(changed["intervention"][2]["tax"],
+                                baseline["intervention"][2]["tax"])
+
+    @unittest.skipUnless(HAS_412, "11db25a+ cross-output baseline cache reuse required")
+    def test_cross_output_level_cache_isolation(self):
+        cache.paths.clear()
+        cache.responses.clear()
+        # same baseline, different output levels: baseline path reused, responses isolated
+        summary1 = self.run_post(self.payload(cache=True, output_level="summary"))
+        self.assertEqual(summary1["cache"], "miss")
+        self.assertNotIn("charts", summary1["baseline"][0])
+        full1 = self.run_post(self.payload(cache=True, output_level="full"))
+        self.assertEqual(full1["cache"], "hit")
+        self.assertIn("charts", full1["baseline"][0])
+        summary2 = self.run_post(self.payload(cache=True, output_level="summary"))
+        self.assertEqual(summary2["cache"], "hit")
+        self.assertNotIn("charts", summary2["baseline"][0])
+        full2 = self.run_post(self.payload(cache=True, output_level="full"))
+        self.assertEqual(full2["cache"], "hit")
+        self.assertIn("charts", full2["baseline"][0])
+        # common economic values remain identical on both display levels
+        for scenario in ("baseline", "intervention"):
+            for ys, yf in zip(summary1[scenario], full1[scenario]):
+                for key in ("totalAssets", "totalNetWealthWan", "totalHouseholds", "tax", "donation",
+                            "medicalTransfer", "charityTransfer", "socialSecurityFund",
+                            "socialSecurityUse", "medicalBalance", "groups"):
+                    self.assertEqual(ys[key], yf[key], (scenario, ys["year"], key))
+        self.assertEqual(summary1["baseline"], summary2["baseline"])
+        self.assertEqual(full1["baseline"], full2["baseline"])
+        self.assertNotEqual(summary1["policyEffects"], full1["policyEffects"])
+        # omitted default and explicit default normalize to the same baseline cache key
+        cache.paths.clear()
+        cache.responses.clear()
+        omitted = self.run_post(self.payload(cache=True))
+        explicit = self.run_post(self.payload(cache=True, output_level="full"))
+        self.assertEqual(omitted["cache"], "miss")
+        self.assertEqual(explicit["cache"], "hit")
+        self.assertIn("charts", explicit["baseline"][0])
+        # changing output level must not prevent baseline invalidation on baseline changes
+        changed = self.run_post(self.payload(cache=True, output_level="summary", seed=43))
+        self.assertEqual(changed["cache"], "miss")
+        self.assertNotIn("charts", changed["baseline"][0])
 
     # ------------------------------------------------------------------
     # 10.2 response cache correctness and completeness
@@ -811,11 +912,19 @@ class Phase41AuditTests(unittest.TestCase):
             bad = self.payload(years=2)
             bad["baseline"] = dict(bad["baseline"], **{field: value})
             self.error("compare", bad)
-        # baseline.medical_standard is marked baselineEditable=false; /api/simulate behavior recorded
+        # P41-04: baseline.medical_standard is fixed for compare but single-path
+        # simulation has an explicit, separately declared sensitivity exception.
+        med_meta = items["baseline.medical_standard"]
+        self.assertFalse(med_meta["baselineEditable"])
         sim_base = self.base_payload(years=2)
         sim_base["baseline"] = dict(sim_base["baseline"], medical_standard=2000.0)
         sim_alt = self.client.post("/api/simulate", json=sim_base)
-        self.assertIn(sim_alt.status_code, (200, 422))
+        self.assertEqual(sim_alt.status_code, 200)
+        if HAS_412:
+            self.assertTrue(med_meta["simulateBaselineEditable"])
+        err = self.error("compare", self.payload(years=2, baseline=dict(
+            self.data["baseline"], medical_standard=2000.0)))
+        self.assertEqual(err["code"], "INVALID_EXPERIMENT")
 
         # OpenAPI schema and metadata must agree on policy vs model assumptions
         spec = self.client.get("/openapi.json").json()
@@ -1033,8 +1142,36 @@ class Phase41AuditTests(unittest.TestCase):
             )
             aggregate = json.loads(paths["aggregate_results.json"].read_bytes())
             self.assertEqual(aggregate["metadata"]["grouping"]["mode"], "fixed_threshold")
-            # Documented current export scope: initial groups only; current_group is API-only.
+            # Documented warning scope: initial groups only; current_group is API-only.
             self.assertEqual(aggregate["effectGrouping"], "initial")
+            if HAS_412:
+                self.assertIs(aggregate["currentGroupExported"], False)
+                self.assertTrue(aggregate["groupingWarning"])
+                self.assertIn("current_group", aggregate["groupingWarning"])
+                with paths["policy_effects.csv"].open(encoding="utf-8-sig", newline="") as stream:
+                    rows = list(csv.DictReader(stream))
+                self.assertTrue(rows)
+                for row in rows:
+                    self.assertEqual(row["effectGrouping"], "initial")
+                    self.assertEqual(row["currentGroupExported"], "false")
+                    self.assertTrue(row["groupingWarning"])
+                # explicit fixed membership is labelled external_fixed with the same warning
+                group_of = {h.id: h.group for h in self.h}
+                with tempfile.TemporaryDirectory() as directory2:
+                    paths2 = export_experiment_bundle(
+                        directory2, record=rec, households=self.h, accounts=self.a,
+                        policy=replace(b, intensity=2.0), intervention_year=1,
+                        specs=[], group_of=group_of,
+                        secondary_changes={}, third_changes={"intensity": 2.0},
+                    )
+                    aggregate2 = json.loads(paths2["aggregate_results.json"].read_bytes())
+                    self.assertEqual(aggregate2["effectGrouping"], "external_fixed")
+                    self.assertIs(aggregate2["currentGroupExported"], False)
+                    self.assertTrue(aggregate2["groupingWarning"])
+                    with paths2["policy_effects.csv"].open(encoding="utf-8-sig", newline="") as stream:
+                        rows2 = list(csv.DictReader(stream))
+                    self.assertTrue(rows2)
+                    self.assertTrue(all(r["effectGrouping"] == "external_fixed" for r in rows2))
 
 
 _DELETE = object()
