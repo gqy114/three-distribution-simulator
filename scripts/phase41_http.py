@@ -24,7 +24,10 @@ def main():
     from scripts.phase4_bench import fixture, peak
 
     level = sys.argv[2]
-    data = json.loads((root / "examples/phase4-test.json").read_bytes())
+    fixture_name = (
+        "phase42-test.json" if "--candidate" in sys.argv else "phase4-test.json"
+    )
+    data = json.loads((root / "examples" / fixture_name).read_bytes())
     data.update(
         years=50,
         intervention_year=15,

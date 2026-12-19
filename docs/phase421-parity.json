@@ -1,0 +1,72 @@
+{
+  "negative": {
+    "numbers": 2,
+    "maxAbsolute": 0,
+    "maxRelative": 0
+  },
+  "legacy": {
+    "numbers": 3141,
+    "maxAbsolute": 0,
+    "maxRelative": 0
+  },
+  "candidate": {
+    "numbers": 3369,
+    "maxAbsolute": 0,
+    "maxRelative": 0
+  },
+  "full": {
+    "numbers": 8684,
+    "maxAbsolute": 0,
+    "maxRelative": 0
+  },
+  "floor": {
+    "numbers": 3379,
+    "maxAbsolute": 0,
+    "maxRelative": 0
+  },
+  "short": {
+    "numbers": 3399,
+    "maxAbsolute": 0,
+    "maxRelative": 0
+  },
+  "no_low": {
+    "numbers": 3229,
+    "maxAbsolute": 0,
+    "maxRelative": 0
+  },
+  "cross": {
+    "numbers": 3380,
+    "maxAbsolute": 0,
+    "maxRelative": 0
+  },
+  "interaction": {
+    "numbers": 811,
+    "maxAbsolute": 0,
+    "maxRelative": 0
+  },
+  "batch": {
+    "numbers": 32,
+    "maxAbsolute": 0,
+    "maxRelative": 0
+  },
+  "schedule": {
+    "numbers": 3369,
+    "maxAbsolute": 0,
+    "maxRelative": 0
+  },
+  "threshold": {
+    "numbers": 3487,
+    "maxAbsolute": 0,
+    "maxRelative": 0
+  },
+  "snap3": {
+    "numbers": 57401,
+    "maxAbsolute": 0,
+    "maxRelative": 0
+  },
+  "snap42end": {
+    "numbers": 57473,
+    "maxAbsolute": 0,
+    "maxRelative": 0
+  }
+}

@@ -65,6 +65,7 @@ class FundingDetails:
     charity_household_transfers: Metric
     charity_other_supported_expenses: Metric
     charity_closing_balance: Metric
+    eligible_weight: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -161,12 +162,22 @@ def government_and_charity_details(
     if eligibility_group not in GROUPS:
         raise ValueError(f"invalid eligibility group: {eligibility_group}")
     rows = result.households
-    tax_total = fsum(row.household.weight * row.tax for row in rows)
-    donation_total = fsum(row.household.weight * row.donation for row in rows)
-    medical_paid = fsum(row.household.weight * row.medical for row in rows)
-    charity_paid = fsum(row.household.weight * row.charity for row in rows)
-    eligible = tuple(row for row in rows if row.household.group == eligibility_group)
-    eligible_weight = fsum(row.household.weight for row in eligible)
+    from .vector import Columns,total
+    if isinstance(rows,Columns):
+        tax_total, donation_total,medical_paid,charity_paid=map(rows.sum,("tax","donation","medical","charity"))
+        eligible_weight=total(rows.sample.weight[rows.sample.groups[eligibility_group]])
+        receiving=rows.fields["medical"]>0
+        recipient_count=int(receiving.sum())
+        recipient_weight=total(rows.sample.weight[receiving])
+    else:
+        tax_total = fsum(row.household.weight * row.tax for row in rows)
+        donation_total = fsum(row.household.weight * row.donation for row in rows)
+        medical_paid = fsum(row.household.weight * row.medical for row in rows)
+        charity_paid = fsum(row.household.weight * row.charity for row in rows)
+        eligible = tuple(row for row in rows if row.household.group == eligibility_group)
+        eligible_weight = fsum(row.household.weight for row in eligible)
+        recipient_count=sum(row.medical>0 for row in rows)
+        recipient_weight=fsum(row.household.weight for row in rows if row.medical>0)
     demand = medical_standard * eligible_weight if medical_standard is not None else None
     new_allocation = 0.10 * tax_total
     available = opening_accounts.medical + new_allocation
@@ -191,8 +202,8 @@ def government_and_charity_details(
         Metric(demand, "CNY/year") if demand is not None else
         Metric.unavailable("CNY/year", "当前规则未配置社保医保标准"),
         Metric(medical_paid, "CNY/year"),
-        sum(row.medical > 0 for row in rows),
-        Metric(fsum(row.household.weight for row in rows if row.medical > 0), "household"),
+        recipient_count,
+        Metric(recipient_weight,"household"),
         Metric(shortfall, "CNY/year") if shortfall is not None else
         Metric.unavailable("CNY/year", "当前规则未配置社保医保标准"),
         Metric(result.accounts.medical, "CNY"),
@@ -202,6 +213,7 @@ def government_and_charity_details(
         Metric(charity_paid, "CNY/year"),
         Metric(0.0, "CNY/year"),
         Metric(result.accounts.charity, "CNY"),
+        eligible_weight,
     )
 
 
@@ -226,10 +238,14 @@ def _changed_parameters(baseline, policy, year, before, after):
 
 
 def _sum_field(result: AnnualResult, field: str) -> float:
+    from .vector import Columns
+    if isinstance(result.households,Columns):return result.households.sum(field)
     return fsum(row.household.weight * getattr(row, field) for row in result.households)
 
 
 def _field_unchanged(before: AnnualResult, after: AnnualResult, field: str) -> bool:
+    from .vector import Columns
+    if isinstance(before.households,Columns):return before.households.unchanged(after.households,field)
     before_rows = {row.household.id: row for row in before.households}
     after_rows = {row.household.id: row for row in after.households}
     if set(before_rows) != set(after_rows):
@@ -257,8 +273,13 @@ def _income_enters_changed_rate_band(result: AnnualResult, baseline: Scenario, p
     }
     if not changed:
         return True
+    from .vector import Columns
+    if isinstance(result.households,Columns):
+        f=result.households.fields
+        lower=(0,*thresholds)[min(changed)]
+        return bool(((f.get("pre_base",f["income"])-f["donation"])>lower).any())
     for row in result.households:
-        taxable_base = max(0.0, row.income - row.donation)
+        taxable_base = max(0.0, getattr(row,"pre_base",row.income) - row.donation)
         lower = 0.0
         for index in range(5):
             upper = thresholds[index] if index < 4 else float("inf")
@@ -286,6 +307,7 @@ def _diagnose(
     donors = sum(household.group == "high" for household in initial_households)
     recipients = sum(household.group == "low" for household in initial_households)
     first_effect_year = intervention_year + 1
+    eligible_weight=fsum(h.weight for h in initial_households if h.group=="low")
     for before, after in zip(baseline_results, intervention_results):
         year = after.year
         if year <= intervention_year:
@@ -311,9 +333,6 @@ def _diagnose(
             ))
 
         opening = initial_accounts if year == 1 else intervention_results[year - 2].accounts
-        eligible_weight = fsum(
-            row.household.weight for row in after.households if row.household.group == "low"
-        )
         budget = opening.medical + 0.10 * _sum_field(after, "tax")
         demand = (
             policy.rules.medical_standard * eligible_weight
@@ -457,13 +476,19 @@ def analyze_policy(
                 base_result, base_opening,
                 medical_standard=baseline.rules.medical_standard,
             )
-            policy_detail = government_and_charity_details(
-                policy_result, policy_opening,
-                medical_standard=(
-                    baseline.rules.medical_standard
-                    if policy_result.year <= intervention_year
-                    else policy.rules.medical_standard
-                ),
+            policy_detail = (
+                base_detail
+                if policy_result is base_result
+                and policy_result.year <= intervention_year
+                else government_and_charity_details(
+                    policy_result,
+                    policy_opening,
+                    medical_standard=(
+                        baseline.rules.medical_standard
+                        if policy_result.year <= intervention_year
+                        else policy.rules.medical_standard
+                    ),
+                )
             )
             base_funding.append(base_detail)
             policy_funding.append(policy_detail)

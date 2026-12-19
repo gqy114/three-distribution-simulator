@@ -195,3 +195,7 @@ CSV 使用以下唯一表头；JSON 使用顶层对象数组。两种格式均�
 - 第三阶段新增的统计与实验接口（不平等指标、交互效应、批量实验、保存/导出、时点对比）
   不改变本契约的字段语义，详见 [政策实验指南](POLICY_EXPERIMENTS.md) 与
   [第三阶段报告](BACKEND_PHASE3_REPORT.md)。
+
+## Phase 4.2.1
+
+[联调契约](PHASE4_2_1_FRONTEND_HANDOFF.md)列出条件必填项与 11 个组级行为字段。候选年度从第 1 年开始提供 groups[].behavior。先检查 behaviorAvailable，缺失时查看 behaviorReason。推荐值只展示。
