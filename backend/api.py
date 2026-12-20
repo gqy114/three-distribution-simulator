@@ -3,8 +3,10 @@
 import asyncio
 import json
 import logging
-from concurrent.futures import ThreadPoolExecutor
-from threading import BoundedSemaphore
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
+from hashlib import sha256
+from threading import BoundedSemaphore, Event, RLock
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -15,6 +17,7 @@ from .errors import Invalid, classify, validate_request
 from .parameters import PARAMETERS, TEMPLATES, capabilities
 from .requests import Batch, Comparison, Interaction, Run
 from .service import VERSION, Baselines, calculate
+from .simulation import cancel_event
 
 app = FastAPI(title="三次分配教学仿真", version=VERSION)
 app.add_middleware(
@@ -86,7 +89,72 @@ def encode(req):
     return raw
 
 
-async def execute(req, download=False):
+@dataclass
+class Flight:
+    job: Future
+    cancel: Event
+    listeners: int = 1
+
+
+_lock = RLock()
+_active = {}
+TIMEOUT_SECONDS = 90
+
+
+def _compute(req, flag):
+    token = cancel_event.set(flag)
+    try:
+        return encode(req)
+    finally:
+        cancel_event.reset(token)
+
+
+def _join(req):
+    # 共享的只有不可变响应字节。跨事件循环也只允许一个线程访问缓存。
+    key = (type(req), sha256(req.model_dump_json(exclude_unset=True).encode()).digest())
+    with _lock:
+        flight = _active.get(key)
+        if flight and not flight.cancel.is_set() and flight.listeners < 4:
+            flight.listeners += 1
+            return flight
+        if not slot.acquire(False):
+            return None
+        flag = Event()
+        try:
+            flight = Flight(pool.submit(_compute, req, flag), flag)
+        except Exception:
+            slot.release()
+            raise
+        _active[key] = flight
+
+        def done(_):
+            with _lock:
+                _active.pop(key, None)
+                slot.release()
+
+        flight.job.add_done_callback(done)
+        return flight
+
+
+async def _wait_for_result(flight, request):
+    future = asyncio.wrap_future(flight.job)
+    # 调用方超时或断连不能取消其他等待者的结果，也不能释放仍在运行的名额。
+    try:
+        while not future.done():
+            await asyncio.wait([future], timeout=0.1)
+            if (
+                not future.done()
+                and request is not None
+                and await request.is_disconnected()
+            ):
+                raise ConnectionAbortedError
+        return future.result()
+    finally:
+        if not future.done():
+            future.add_done_callback(lambda f: None if f.cancelled() else f.exception())
+
+
+async def execute(req, download=False, request=None):
     paths = (
         len(req.experiments)
         if isinstance(req, Batch)
@@ -98,12 +166,15 @@ async def execute(req, download=False):
     )
     if len(req.households) * max(req.years, 1) * paths > 1_000_000:
         return error(413, "WORK_LIMIT", "请减少实验数、家庭数或年份")
-    if not slot.acquire(False):
+    flight = _join(req)
+    if flight is None:
         return error(429, "BUSY", "正在计算其他实验，请稍后重试")
-    job = pool.submit(encode, req)
-    job.add_done_callback(lambda _: slot.release())
     try:
-        raw = await asyncio.wait_for(asyncio.wrap_future(job), timeout=90)
+        raw = await asyncio.wait_for(
+            _wait_for_result(flight, request), timeout=TIMEOUT_SECONDS
+        )
+    except ConnectionAbortedError:
+        return error(499, "DISCONNECTED", "请求已断开")
     except TimeoutError:
         return error(504, "TIMEOUT", "计算超时，请缩小实验规模")
     except Invalid as exc:
@@ -122,6 +193,11 @@ async def execute(req, download=False):
     except Exception:
         logging.getLogger(__name__).exception("simulation failed")
         return error(500, "INTERNAL", "计算失败，请联系维护人员")
+    finally:
+        with _lock:
+            flight.listeners -= 1
+            if not flight.listeners and not flight.job.done():
+                flight.cancel.set()
     headers = {"Cache-Control": "no-store"}
     if download:
         headers["Content-Disposition"] = 'attachment; filename="comparison.json"'
@@ -148,28 +224,28 @@ def health():
 
 
 @app.post("/api/simulate")
-async def single(req: Run):
-    return await execute(req)
+async def single(req: Run, request: Request):
+    return await execute(req, request=request)
 
 
 @app.post("/api/compare")
-async def comparison(req: Comparison):
-    return await execute(req)
+async def comparison(req: Comparison, request: Request):
+    return await execute(req, request=request)
 
 
 @app.post("/api/experiments")
-async def experiments(req: Batch):
-    return await execute(req)
+async def experiments(req: Batch, request: Request):
+    return await execute(req, request=request)
 
 
 @app.post("/api/interaction")
-async def interaction(req: Interaction):
-    return await execute(req)
+async def interaction(req: Interaction, request: Request):
+    return await execute(req, request=request)
 
 
 @app.post("/api/export")
-async def export(req: Comparison):
-    return await execute(req, download=True)
+async def export(req: Comparison, request: Request):
+    return await execute(req, download=True, request=request)
 
 
 @app.get("/api/parameters")
@@ -180,6 +256,11 @@ def parameters():
         "templates": TEMPLATES,
         "reset": {"policy": {}, "template": "reset"},
         "examples": [
-            {"source": "examples/phase4-test.json", "confirmationStatus": "仅测试"}
+            {"source": "examples/phase4-test.json", "confirmationStatus": "仅测试"},
+            {"source": "examples/phase42-test.json", "confirmationStatus": "TEST_ONLY"},
+            {
+                "source": "examples/phase421-request.json",
+                "confirmationStatus": "TEST_ONLY",
+            },
         ],
     }

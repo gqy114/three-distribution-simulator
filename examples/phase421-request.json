@@ -1,0 +1,115 @@
+{
+  "years": 1,
+  "seed": 42,
+  "households": [
+    {
+      "id": "0",
+      "group": "low",
+      "people": 1,
+      "weight": 1.0,
+      "labor0": 36394,
+      "savings": 1251,
+      "fixed_assets": 55006,
+      "epsilon": 0.0
+    },
+    {
+      "id": "1",
+      "group": "lower_mid",
+      "people": 2,
+      "weight": 1.0,
+      "labor0": 62232,
+      "savings": 36824,
+      "fixed_assets": 135340,
+      "epsilon": 0.0
+    },
+    {
+      "id": "2",
+      "group": "mid",
+      "people": 3,
+      "weight": 1.0,
+      "labor0": 98922,
+      "savings": 4347,
+      "fixed_assets": 84384,
+      "epsilon": 0.0
+    },
+    {
+      "id": "3",
+      "group": "upper_mid",
+      "people": 4,
+      "weight": 1.0,
+      "labor0": 120298,
+      "savings": 10932,
+      "fixed_assets": 101071,
+      "epsilon": 0.0
+    },
+    {
+      "id": "4",
+      "group": "high",
+      "people": 1,
+      "weight": 1.0,
+      "labor0": 150265,
+      "savings": 9942,
+      "fixed_assets": 129977,
+      "epsilon": 0.0
+    }
+  ],
+  "accounts": {
+    "medical": 0,
+    "government": 0,
+    "charity": 0
+  },
+  "baseline": {
+    "thresholds": [
+      36000,
+      144000,
+      300000,
+      420000
+    ],
+    "wealth_basis": "net_wealth",
+    "debt_half_width": 0,
+    "tax_base": "labor_capital",
+    "deduction": "same_year_no_carry",
+    "tax_schedule": "five_bracket",
+    "medical_standard": 1500,
+    "medical_scope": "low",
+    "medical_surplus": "carry",
+    "charity": "cash_equal_low",
+    "spending_fraction": {
+      "low": 0.9,
+      "lower_mid": 0.8,
+      "mid": 0.7,
+      "upper_mid": 0.6,
+      "high": 0.5
+    },
+    "donation_funding": "liquid_before_deduction",
+    "rates": [
+      0.05,
+      0.1,
+      0.2,
+      0.3,
+      0.35
+    ],
+    "intensity": 1.0,
+    "candidate": {
+      "exemption": 60000,
+      "exemption_unit": "household_year",
+      "exemption_growth": 0,
+      "capital_tax_rate": 0.2,
+      "minimum_consumption": 50000,
+      "allow_savings_drawdown": true,
+      "priority": "donation_first",
+      "deduction_basis": "labor",
+      "donation_base_rate": 0.05
+    }
+  },
+  "grouping": {
+    "mode": "fixed_initial",
+    "income_measure": "annual_income",
+    "update_timing": "each_snapshot"
+  },
+  "policy": {
+    "intensity": 2
+  },
+  "intervention_year": 0,
+  "output_level": "summary"
+}

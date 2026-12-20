@@ -1,5 +1,13 @@
 # 当前项目状态
 
+## 2026-12-20 · Phase 5.1
+
+Codex 在 feature/phase42-economic-model 的 4db35e5 上完成 Phase 5.1 本地验证，发布版本和 CI 结果见 [PR #11](https://github.com/gqy114/three-distribution-simulator/pull/11)。main 为 ae6dfea（#5 至 #8 已合入）。#9、#10、#11、#12 均开放，#11 目标是 #9 分支。DSH 于 2026-12-20 对 4db35e5 给出 APPROVE WITH COMMENTS，后端无新 P0/P1，尚未验收正式前端入口与零净财富降级。
+
+仓库 195/195，另跑独立测试 48/49，唯一失败为 P11-08 旧断言要求独立 net_wealth 返回 422，当前契约为 200。三组数值对照最大误差 0。3000 户 × 50 年 summary 真实 HTTP 关闭缓存两轮中位 2.242 和 1.600 秒，full 为 7.101 和 6.503 秒。见[联调手册](docs/PHASE5_FRONTEND_INTEGRATION.md)。本轮修订待 DSH 增量复审和负责人批准，经济候选仍待老师确认。
+
+## 此前记录（按当时版本保留）
+
 2026-12-15 已按 PR #5 → PR #2 → PR #3 的顺序整理分支并合入后端核心：
 
 - PR #5 已合入当前 `codex/ui-prototype` 分支，新增家庭、账户、年度结果、情景配置、`simulate()`、`compare()` 和后端守恒校验。
@@ -15,3 +23,15 @@
 2026-12-17 PR #5、PR #6 已合并入 main；PR #7（后端统计、动态分组、政策分析与序列化契约）解决交接文档冲突后合并；PR #8（第三阶段任务 7–14）已合并入 main。合并后后端 unittest 126 项通过。前端 Metric 适配、净财富口径与人口纺锤随 PR #6 合入。真实 HTTP 联调、浏览器截图、教室投影与教师参数确认仍未完成。
 
 2026-12-17 已将《经济规则确认表_八项核心口径》整理合并为 `docs/ECONOMIC_RULE_CONFIRMATION.md`：包含给老师的八项确认表、与当前仓库实现的逐项核对、评估意见；并在 `docs/OPEN_QUESTIONS.md` 与 `docs/MODEL_ASSUMPTIONS.md` 增加引用。该表仍为待老师确认的讨论稿，未据此修改代码或已确认经济规则。
+
+## 2026-12-19 · Phase 4.2 候选扩展
+
+Codex · 待审查。独立分支基于 #9 的 11db25a，五项候选及 169 项本地测试见[交付报告](docs/PHASE4_2_REPORT.md)。未进入 main，性能仍有差距。
+
+## Phase 4.2 复审修订（待审查）
+
+Codex · 待审查。PR #11 已按 PR #12 的两轮反馈更新。历史快照与测试见[最终复测](docs/PHASE4_2_FINAL_REVIEW.md)。性能目标尚未全部满足，未合并。
+
+## Phase 4.2.1
+
+Codex 在 PR #11 的 1ca4581、7632e3e 修订后端接口和性能。仓库 185 项通过，独立测试 48 项通过、1 项旧契约失败。候选五项性能中位数达标，冷调用与峰值内存见专项报告。待 DSH 复审和负责人批准，未合并。

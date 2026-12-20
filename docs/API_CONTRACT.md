@@ -1,4 +1,6 @@
-# 本地教学服务契约 · phase4.1
+# 本地教学服务契约 · Phase 5.1
+
+> Phase 5.1 沿用契约 1.0。课堂显式请求 summary，省略仍返回 full。候选行为从第 1 年开始提供，summary 有帧汇总和 11 项组级指标。 详见[前端接入手册](PHASE5_FRONTEND_INTEGRATION.md)。
 
 启动后 GET /openapi.json 输出可生成客户端的请求 Schema，/docs 提供交互表单。响应在[原聚合契约](BACKEND_DATA_CONTRACT.md)上增补。参见[虚拟输入](../examples/phase4-test.json)与[引擎实际响应](../examples/phase4-response.json)。均为教学测试，非统计数据。
 
@@ -29,7 +31,7 @@
 - groups[].assets 和 netWealthWan 分别为总资产与净财富，单位万元。wealthShare 使用净财富分母。householdShare 以户为分母，populationShare 以人数为分母。未定义比率不可用于绘图。GDP 明确不可用。
 - incomeTotal、taxTotal、donationTotal、medicalTransferTotal、charityTransferTotal、disposableIncome、debt、netWealth 等指标以各自 unit 为准。可支配资源已扣捐赠，含实际现金转移。专项和公益余额见 funding，年末 y 取下标 y−1。专项未按统计组分摊。第0年不提供年度不平等分析，之后 inequality 含税前、税后资源和净财富基尼。无效指标用 available=false、value=null 和 reason 表示。
 - interpretation 比较同年同统计组，绝对变化为政策减基准，占比和税率用百分点。不计算相对增长，不评价优劣。tracking 按情景及 ID 索引，存量元，flows 元/户/年，第0年 flows 为 null。difference 为同户数值差，组别见各自轨迹。
-- 每个进程只接受一个计算任务，最多100万户年路径量。90秒后停止等待，后台线程仍持有计算名额直至退出。可继续查询健康状态。无持久队列。错误结构为 {"error":{"code":"BUSY","message":"正在计算其他实验，请稍后重试"}}。413 SIZE_LIMIT 或 WORK_LIMIT，415 JSON_REQUIRED，422 按下表区分，429 BUSY，504 TIMEOUT，500 INTERNAL。
+- 每个进程只接受一个计算任务，最多 4 个相同请求共享，最后等待者断连或超时触发协作取消，最多100万户年路径量。90秒后停止等待，后台线程仍持有计算名额直至退出。可继续查询健康状态。无持久队列。错误结构为 {"error":{"code":"BUSY","message":"正在计算其他实验，请稍后重试"}}。413 SIZE_LIMIT 或 WORK_LIMIT，415 JSON_REQUIRED，422 按下表区分，429 BUSY，504 TIMEOUT，500 INTERNAL。
 
 ## 4.1 增量契约
 
@@ -57,3 +59,23 @@ scenario 对应顶层 template，intervention 对应顶层 intervention_year。t
 - cache 表示基准路径是否命中，summary 与 full 可共用基准；完整响应按请求隔离。展示等级变化时不要沿用上一份响应。摘要省略高级统计、初始组效果和 charts 副本。
 - 静态导出包及政策效果 CSV 用 effectGrouping 标明 initial 或 external_fixed，currentGroupExported=false 和 groupingWarning 表明没有年度动态分组。逐年展示组取比较接口 policyEffects.current_group。占比差使用 percentage_point。
 - 外部交互路径必须含期初家庭、账户和逐年 applied_rules，旧版缺项应从输入重跑。外部路径按稳定编号重放核对。捐赠回调必须确定且无副作用；重放会重新计算，诊断只读当年实际记录的基数，不单独调用回调。
+
+## 2026-12-19 · Phase 4.2 候选扩展
+
+契约仍为 1.0。参见[可提交的 compare 请求](../examples/phase42-test.json)与[公式](PHASE4_2_ECONOMIC_MODEL.md)。省略 baseline.candidate 继续原行为。候选参数依启用机制条件必填，参见下文。动态率与 baseline.donation_yuan 必须二选一。baseline.tax_base 可选 primary_income、labor_capital、labor_only。扩展仅支持 five_bracket。以上模型字段不能放在 policy。
+
+GET /api/parameters 增加 ruleStatus、affects 和部分 recommended、recommendationStatus。状态指规则来源，用户输入不自动获得该状态。metadata.ruleSet 区分 legacy 与 candidate，settings 记录实际配置，modelVersion 为 phase4.2。候选从第 1 年起在帧的 behavior 输出目标、实际消费、补消费、缺口户权重、耗尽户权重、储蓄变化、捐赠及分税明细。两种输出均有 groups[].behavior，full 提供更多细项 与 tracking 路径的 flows。金额按各 Metric 单位读取，追踪流量为元。funding 各年度的 government.paymentCoverage 为实发/应发，government 与 charity 均返回 perEligibleHousehold，分母为零看 available 和 reason。
+
+## Phase 4.2 复审修订（待审查）
+
+模型版本 phase4.2，implementationVersion 为 phase4.2.1-r2。wealth_basis 的 net_wealth、gross_assets、fixed_assets 可以单独选择，不要求 baseline.candidate。只有收益口径扩展时 ruleSet 仍为 legacy，实际生效基数看 metadata.wealthBasis。net 会返回 metadata.warnings。无扩展时 tax_base 只读为 primary_income，candidateOverride 明确分税权限，不能通过 policy 改写。候选条件看 requiredWhen。仅 exemption_indexed=true 要求 exemption_growth，固定额可省略年率，勿传 null。校验失败查看 error.field 及中文 message。
+
+recommended 只作显示，autoApplyRecommendation=false，referenceOnly.kind 区分示例、范围及选项。严禁用推荐值填充请求缺项。按 capabilities.candidateBehavior 选择统计层级。summary 给年度帧与组级核心 behavior，full 提供组级扩展。新候选存档将配置摘要与样本摘要分开，旧 1.0 格式仍可加载。配置摘要检查意外编辑，不用于证明来源。
+
+## Phase 4.2.1
+
+[联调契约](PHASE4_2_1_FRONTEND_HANDOFF.md)列出条件必填项与 11 个组级行为字段。候选年度从第 1 年开始提供 groups[].behavior。先检查 behaviorAvailable，缺失时查看 behaviorReason。推荐值只展示。
+
+## Phase 5.1 错误定位
+
+422 仍为 error.code、field、message 和 details。字段路径带作用域及数组下标，如 policy.rates.2。逐户表只指向表名，不回显用户编号。新增 INVALID_DONATION_AMOUNT、INVALID_DONATION_INTENSITY、INVALID_MEDICAL_STANDARD 和税率类型 INVALID_PARAMETER_TYPE。合法数字的范围与顺序仍分别用 INVALID_TAX_RATE_RANGE、INVALID_TAX_RATE_ORDER。

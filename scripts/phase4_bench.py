@@ -59,8 +59,15 @@ def fixture(n, years):
     return sample, Accounts(0, 0, 0), base
 
 
-def jobs(n, years, name):
+def jobs(n, years, name, candidate=False):
     h, a, b = fixture(n, years)
+    if candidate:
+        from scripts.phase42_experiments import cases
+        from backend.requests import Settings
+
+        b = Settings.model_validate(
+            cases()["teacher_recommended_candidate"]["baseline"]
+        ).scenario(years, h)
     p = replace(b, intensity=2.0)
     k = {"intervention_year": years * 3 // 10}
     g = GroupingConfig("fixed_initial", "annual_income", "each_snapshot")
@@ -108,9 +115,10 @@ if __name__ == "__main__":
     parser.add_argument("--jobs", default="single,compare,interaction,batch,stats,json")
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--worker", action="store_true")
+    parser.add_argument("--candidate", action="store_true")
     args = parser.parse_args()
     if args.worker:
-        job = jobs(int(args.sizes), int(args.years), args.jobs)
+        job = jobs(int(args.sizes), int(args.years), args.jobs, args.candidate)
         times = []
         for _ in range(args.repeat):
             start = time.perf_counter()
@@ -138,6 +146,7 @@ if __name__ == "__main__":
                                     "-m",
                                     "scripts.phase4_bench",
                                     "--worker",
+                                    *(["--candidate"] if args.candidate else []),
                                     "--sizes",
                                     n,
                                     "--years",

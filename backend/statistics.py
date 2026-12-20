@@ -1,7 +1,6 @@
 """Weighted snapshot statistics without changing simulation state or rules."""
 
-from operator import attrgetter
-from typing import NamedTuple
+from operator import itemgetter
 from dataclasses import dataclass, replace
 from math import fsum, isclose, isfinite
 from typing import Mapping
@@ -87,20 +86,26 @@ class AnnualStatistics:
     groups: tuple[GroupStatistics, ...]
 
 
-class _Observation(NamedTuple):
-    """预加权金额，两个统计层级复用乘积并分别按原顺序求和。"""
-    household: HouseholdAgent
-    group: str
-    savings: float
-    fixed_assets: float
-    debt: float
-    net_wealth: float
-    income: float | None
-    consumption: float | None
-    tax: float | None
-    donation: float | None
-    medical: float | None
-    charity: float | None
+# 按原始顺序保存加权数值。全体和各组分别精确求和，不对组和二次舍入。
+_COLUMNS = {
+    name: i
+    for i, name in enumerate(
+        (
+            "weight",
+            "population",
+            "savings",
+            "fixed_assets",
+            "debt",
+            "net_wealth",
+            "income",
+            "consumption",
+            "tax",
+            "donation",
+            "medical",
+            "charity",
+        )
+    )
+}
 
 
 def _sum_metric(values: list[float], unit: str) -> Metric:
@@ -129,7 +134,7 @@ def _observations(
     rows: tuple[HouseholdAgent | HouseholdYear, ...],
     debt_half_width: float,
     group_assignments: Mapping[str, str] | None,
-) -> tuple[_Observation, ...]:
+):
     if type(year) is not int or not 0 <= year <= 50:
         raise ValueError("year must be an integer from 0 to 50")
     households = tuple(row.household if isinstance(row, HouseholdYear) else row for row in rows)
@@ -140,6 +145,7 @@ def _observations(
         raise ValueError("group assignments must match snapshot household ids")
 
     out = []
+    buckets = {group: [] for group in GROUPS}
     for row in rows:
         household = row.household if isinstance(row, HouseholdYear) else row
         group = group_assignments[household.id] if group_assignments is not None else household.group
@@ -169,12 +175,25 @@ def _observations(
             if not (isfinite(income) and isfinite(consumption) and isfinite(tax)
                     and isfinite(donation) and isfinite(medical) and isfinite(charity)):
                 raise ValueError(f"non-finite annual flow for household {household.id!r}")
-            flows = (income*w, consumption*w, tax*w, donation*w, medical*w, charity*w)
         else:
-            flows = (0.0,)*6
-        out.append(_Observation(household, group, savings*w, fixed_assets*w, debt*w,
-                                wealth*w, *flows))
-    return tuple(out)
+            income = consumption = tax = donation = medical = charity = 0.0
+        values = (
+            w,
+            w * household.people,
+            savings * w,
+            fixed_assets * w,
+            debt * w,
+            wealth * w,
+            income * w,
+            consumption * w,
+            tax * w,
+            donation * w,
+            medical * w,
+            charity * w,
+        )
+        out.append(values)
+        buckets[group].append(values)
+    return out, buckets
 
 
 def aggregate_snapshot(
@@ -187,26 +206,24 @@ def aggregate_snapshot(
     """Aggregate one initial or year-end snapshot; year-zero flows stay unavailable."""
     if not isfinite(debt_half_width) or not 0 <= debt_half_width < 0.30:
         raise ValueError("debt_half_width must be explicitly configured in [0, 0.30)")
-    observations = _observations(year, tuple(rows), debt_half_width, group_assignments)
-    count = len(observations)
+    from .vector import Columns
+    if isinstance(rows,Columns):
+        observations,buckets,values=rows.observations()
+        def weighted_sum(items,field,unit):
+            return _sum_metric(values[field][items].tolist(),unit)
+    else:
+        observations,buckets=_observations(year,tuple(rows),debt_half_width,group_assignments)
+        def weighted_sum(items,field,unit):
+            return _sum_metric(map(itemgetter(_COLUMNS[field]),items),unit)
+    count=len(observations)
 
-    def weighted_sum(items: tuple[_Observation, ...], field: str, unit: str) -> Metric:
-        return _sum_metric(
-            map(attrgetter(field), items),
-            unit,
-        )
-
-    def flow_metric(items: tuple[_Observation, ...], field: str, unit: str) -> Metric:
+    def flow_metric(items, field: str, unit: str) -> Metric:
         if year == 0:
             return Metric.unavailable(unit, "第0年为初始快照，年度流量尚未发生")
         return weighted_sum(items, field, unit)
 
-    weighted_households = _sum_metric(
-        [item.household.weight for item in observations], "household"
-    )
-    population = _sum_metric(
-        [item.household.weight * item.household.people for item in observations], "person"
-    )
+    weighted_households = weighted_sum(observations, "weight", "household")
+    population = weighted_sum(observations, "population", "person")
     savings = weighted_sum(observations, "savings", "CNY")
     fixed_assets = weighted_sum(observations, "fixed_assets", "CNY")
     assets = _sum_metric([savings.value, fixed_assets.value], "CNY")
@@ -220,17 +237,10 @@ def aggregate_snapshot(
     charity = flow_metric(observations, "charity", "CNY/year")
 
     groups = []
-    buckets = {group:[] for group in GROUPS}
-    for item in observations:
-        buckets[item.group].append(item)
     for group in GROUPS:
         items = buckets[group]
-        group_households = _sum_metric(
-            [item.household.weight for item in items], "household"
-        )
-        group_population = _sum_metric(
-            [item.household.weight * item.household.people for item in items], "person"
-        )
+        group_households = weighted_sum(items, "weight", "household")
+        group_population = weighted_sum(items, "population", "person")
         group_wealth = weighted_sum(items, "net_wealth", "CNY")
         group_savings = weighted_sum(items, "savings", "CNY")
         group_fixed_assets = weighted_sum(items, "fixed_assets", "CNY")

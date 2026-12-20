@@ -1,4 +1,4 @@
-# 仅用于声明项目元数据与测试入口；领域层与参考内核只依赖 Python 标准库。
+# 仅用于声明项目元数据与测试入口；批量路径使用 NumPy，参考内核仍仅依赖标准库。
 # 运行测试：python -B -m unittest discover -s tests -v
 [build-system]
 requires = ["setuptools>=68"]
@@ -10,7 +10,7 @@ version = "0.1.0"
 description = "面向思政课堂的三次分配教学仿真平台：领域层与参考内核"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = ["numpy>=2.3,<3"]
 
 [tool.setuptools.packages.find]
 include = ["backend*", "reference*"]

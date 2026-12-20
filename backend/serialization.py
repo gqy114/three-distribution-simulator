@@ -247,6 +247,17 @@ def _policy_effects_payload(analysis: PolicyAnalysis, summary=False) -> dict[str
 
 
 def _funding_payload(details: FundingDetails) -> dict[str, Any]:
+    eligible = details.eligible_weight
+    required = details.medical_demand.value
+    paid = details.medical_actual_payment.value
+
+    def average(total):
+        return _metric(
+            Metric(total / eligible, "CNY/household/year")
+            if eligible
+            else Metric.unavailable("CNY/household/year", "无符合资格的低收入家庭")
+        )
+
     return {
         "year": details.year,
         "government": {
@@ -255,16 +266,25 @@ def _funding_payload(details: FundingDetails) -> dict[str, Any]:
             "medicalOpeningBalance": _metric(details.medical_opening_balance),
             "medicalAvailableFunds": _metric(details.medical_available_funds),
             "medicalDemand": _metric(details.medical_demand),
+            "perEligibleHousehold": average(paid),
+            "paymentCoverage": _metric(
+                Metric(paid / required, "ratio")
+                if required
+                else Metric.unavailable("ratio", "应发金额为零或未配置")
+            ),
             "medicalActualPayment": _metric(details.medical_actual_payment),
             "medicalRecipientHouseholds": details.medical_recipient_households,
             "medicalRecipientWeight": _metric(details.medical_recipient_weight),
             "medicalShortfall": _metric(details.medical_shortfall),
             "medicalClosingBalance": _metric(details.medical_closing_balance),
-            "otherGovernmentClosingBalance": _metric(details.other_government_closing_balance),
+            "otherGovernmentClosingBalance": _metric(
+                details.other_government_closing_balance
+            ),
         },
         "charity": {
             "openingBalance": _metric(details.charity_opening_balance),
             "newDonations": _metric(details.charity_donations),
+            "perEligibleHousehold": average(details.charity_household_transfers.value),
             "householdTransfers": _metric(details.charity_household_transfers),
             "otherSupportedExpenses": _metric(details.charity_other_supported_expenses),
             "closingBalance": _metric(details.charity_closing_balance),

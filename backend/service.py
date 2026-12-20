@@ -22,8 +22,9 @@ from .serialization import (
 from .simulation import _check_shared_inputs, _policy_path, simulate
 from .statistics import Metric, statistics_timeline
 from .teaching import differences, interpret, observe
+from .vector import Columns, expand
 
-VERSION = "phase4.1.2"
+VERSION = "phase4.2.1-r2"
 
 
 class Baselines:
@@ -60,8 +61,17 @@ class Baselines:
             self.responses.popitem(last=False)
 
     def get(self, request, sample, accounts, baseline):
+        def baseline_path():
+            if request.grouping.mode == "fixed_initial" and (
+                request.cache or request.output_level == "summary"
+            ):
+                return _policy_path(
+                    sample, accounts, baseline, baseline, 0, packed=True
+                )
+            return simulate(sample, accounts, baseline)
+
         if not request.cache:
-            return simulate(sample, accounts, baseline), "off"
+            return baseline_path(), "off"
         fields = set(Run.model_fields) - {"mode", "cache", "track", "output_level"}
         data = request.model_dump(include=fields)
         key = sha256(
@@ -70,7 +80,7 @@ class Baselines:
         if key in self.paths:
             self.paths.move_to_end(key)
             return self.paths[key], "hit"
-        path = simulate(sample, accounts, baseline)
+        path = baseline_path()
         # 保守按每户年 768 字节另加原始样本空间计费，双条目合计预算 256 MiB。
         if len(sample) * (baseline.years + 1) * 768 > 256 * 1024**2:
             return path, "off"
@@ -83,7 +93,11 @@ class Baselines:
             + len(sample) * (baseline.years + 1) * 768
             > 256 * 1024**2
         ):
-            self.paths.popitem(last=False)
+            evicted, _ = self.paths.popitem(last=False)
+            # 淘汰基准时同步释放它的不可变响应，防止死条目挤占字节预算。
+            for response_key in list(self.responses):
+                if self.responses[response_key][0] == evicted:
+                    del self.responses[response_key]
         self.paths[key] = path
         return path, "miss"
 
@@ -147,7 +161,10 @@ def calculate(req, cache):
             results = run_experiments(
                 sample, opening, base, specs, intervention_year=year
             )
-            return {"experiments": [asdict(x) for x in results]}
+            return {
+                "metadata": model_metadata(req),
+                "experiments": [asdict(x) for x in results],
+            }
         report = analyze_interaction(
             sample,
             opening,
@@ -157,6 +174,7 @@ def calculate(req, cache):
             third_changes=req.third.domain(),
         )
         result = asdict(report)
+        result["metadata"] = model_metadata(req)
         result["interpretation"] = [
             {
                 "year": y.year,
@@ -192,8 +210,14 @@ def calculate(req, cache):
         _check_shared_inputs(sample, opening, base, policy, year)
     histories = []
     path, status = cache.get(req, sample, opening, base)
+    packed = bool(path and isinstance(path[0].households, Columns))
+    if packed and (req.output_level != "summary" or req.track):
+        path = expand(path)
+        packed = False
     if isinstance(req, Comparison):
-        changed = _policy_path(sample, opening, base, policy, year, path[:year])
+        changed = _policy_path(
+            sample, opening, base, policy, year, path[:year], packed=packed
+        )
         result = comparison_from_paths(
             sample,
             opening,
@@ -258,7 +282,7 @@ def calculate(req, cache):
     result["outputLevel"] = req.output_level
     result["metadata"] = {
         **sample_metadata(sample),
-        "modelVersion": VERSION,
+        **model_metadata(req),
         "contractVersion": CONTRACT_VERSION,
         "sampleChecksum": sample_checksum(sample, opening),
         "householdCount": len(sample),
@@ -267,7 +291,6 @@ def calculate(req, cache):
         "grouping": req.grouping.model_dump(exclude_none=True),
         "statistics": "当年展示组，初始组判资格，期末净财富，初次收入为年度流量",
         "interventionYear": getattr(req, "intervention_year", None),
-        "settings": public_settings(req),
     }
     for name, ledger in result["funding"].items():
         frames = result[name]
@@ -282,9 +305,37 @@ def calculate(req, cache):
     return result
 
 
+def model_metadata(req):
+    basis = req.baseline.wealth_basis
+    return {
+        "wealthBasis": basis,
+        "warnings": [
+            "历史 net 使用有符号净财富，负值会产生负收益。普通实验请选择 net_wealth。"
+        ]
+        if basis == "net"
+        else [],
+        "modelVersion": "phase4.2",
+        "implementationVersion": VERSION,
+        "settings": public_settings(req),
+        "ruleSet": "candidate" if req.baseline.candidate else "legacy",
+        "ruleSource": "docs/PHASE4_2_RULE_STATUS.md",
+        "candidateStatus": "TEAM_PROPOSAL" if req.baseline.candidate else None,
+        "parameterValues": "实验输入，不构成正式参数确认",
+    }
+
+
 def public_settings(req):
     data = req.model_dump(
-        include={"baseline", "policy", "accounts", "template"}, exclude_unset=True
+        include={
+            "baseline",
+            "policy",
+            "accounts",
+            "template",
+            "secondary",
+            "third",
+            "experiments",
+        },
+        exclude_unset=True,
     )
     if isinstance(data["baseline"].get("donation_yuan"), dict):
         data["baseline"]["donation_yuan"] = {"requiresExternalTable": True}
