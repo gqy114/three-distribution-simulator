@@ -5,6 +5,8 @@
 > 状态：open、non-draft、**MERGEABLE / mergeState CLEAN**；CI `unittest` + `frontend-contract-integration` 均 pass（run 50481738915）；**未合并**。  
 > 独立 worktree：`phase42-codex-verify`（detached `7183195`）；未触碰 Codex 工作区。
 
+> **2026-12-20 补记（历史状态，勿作为最新结论）：** 本报告对应 `7183195`，其 `REQUEST_CHANGES` 结论已被同日 DSH 对 PR #11 `4db35e5` 的修复后复审取代。最新结论为 **APPROVE WITH COMMENTS**，证据见 Dropbox 项目目录 `DSH_PR11_POST_FIX_REVIEW_20261220.md`；本文件保留原始审查正文，供追踪 P11-01～P11-05 历史，不删除或改写历史判断。P11-02/P11-03/P11-04/P11-05 已在 `4db35e5` 关闭；P11-01 以中位门槛关闭，仍有 full HTTP/内存 P2 评论。2026-12-20 晚进一步对 Phase 5.1 `7c40bda` 做增量复审，结论同为 **APPROVE WITH COMMENTS**，证据见 `DSH_PHASE51_INCREMENTAL_REVIEW_20261220.md`；新测试与旧契约的兼容分支见本目录 `tests/test_phase42_p1p2.py`。
+
 ## 1. 结论（先行）
 
 - **不建议现在合并**。核心经济计算（分列税、跨档扣除、消费/捐赠不重复占用储蓄、20 年部门守恒）在独立用例中通过；但 **3000 户 × 50 年性能明显回退并超出目标**，且存在 2 项 P2 契约/权限问题。

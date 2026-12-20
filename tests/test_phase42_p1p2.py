@@ -3,10 +3,12 @@
 P1: savings competition, split labour/capital tax + cross-bracket donation,
     long-run sector conservation.
 P2: archive restore, cache isolation, parameter status isolation,
-    summary/full contract, wealth-basis permission.
+    summary/full contract, independent wealth-basis contract.
 
 Expected values are hand-written in this file; no production formula is used
-as the oracle. On main/PR #9 the whole class skips explicitly.
+as the oracle. On main/PR #9 the whole class skips explicitly. P11-02's
+version-aware test runs the old 422 contract on 7183195 and the independent
+200 contract on PR #11 4db35e5; the isolation test only runs on the latter.
 """
 
 import json
@@ -16,21 +18,37 @@ from dataclasses import replace
 from pathlib import Path
 
 import backend as backend_pkg
+
 EXAMPLE = (Path(backend_pkg.__file__).resolve().parents[1]
            / "examples/phase42-test.json")
 
 try:
-    from backend.candidate import Candidate
+    from backend.candidate import Candidate, property_income
     from backend.experiment_store import (
         DonationPolicy, capture_experiment, load_experiment, save_experiment,
     )
-    from backend.requests import Comparison
+    from backend.parameters import PARAMETERS
     from backend.simulation import (
-        Accounts, CandidateRules, HouseholdAgent, Scenario, simulate,
+        Accounts, CandidateRules, HouseholdAgent, Rules, Scenario, simulate,
     )
     HAS = True
 except Exception:
     HAS = False
+
+# P11-02 was fixed in PR #11 4db35e5: wealth_basis no longer requires a
+# candidate.  Detect the contract from the declared metadata rather than from
+# the endpoint under test, so a new-contract regression cannot silently take
+# the old-version branch.
+NEW_WEALTH_BASIS = False
+if HAS:
+    _wealth_item = next(
+        (item for item in PARAMETERS if item.get("key") == "baseline.wealth_basis"),
+        None,
+    )
+    NEW_WEALTH_BASIS = bool(
+        _wealth_item is not None
+        and _wealth_item.get("requiresCandidate") is False
+    )
 
 RATES = (0.05, 0.10, 0.20, 0.30, 0.35)
 THRESHOLDS = (36000.0, 144000.0, 300000.0, 420000.0)
@@ -76,6 +94,86 @@ def sample():
         HouseholdAgent("low", "low", 1, 1.0, 20000.0, 0.0, 0.0, 0.0),
         HouseholdAgent("mid", "mid", 1, 1.0, 120000.0, 20000.0, 80000.0, 0.0),
         HouseholdAgent("high", "high", 1, 1.0, 250000.0, 50000.0, 100000.0, 0.0),
+    )
+
+
+WEALTH_GROUPS = ("low", "lower_mid", "mid", "upper_mid", "high")
+
+
+def wealth_sample():
+    """Five unit-weight households; middle three carry 30% of fixed assets."""
+    return tuple(
+        HouseholdAgent(str(i), group, 1, 1.0, 100000.0, 10000.0, 20000.0, 0.0)
+        for i, group in enumerate(WEALTH_GROUPS)
+    )
+
+
+def wealth_body(basis="net_wealth"):
+    """No-candidate comparison request with donation disabled."""
+    return {
+        "years": 2,
+        "seed": 42,
+        "households": [
+            {
+                "id": str(i),
+                "group": group,
+                "people": 1,
+                "weight": 1.0,
+                "labor0": 100000.0,
+                "savings": 10000.0,
+                "fixed_assets": 20000.0,
+                "epsilon": 0.0,
+            }
+            for i, group in enumerate(WEALTH_GROUPS)
+        ],
+        "accounts": {"medical": 0.0, "government": 0.0, "charity": 0.0},
+        "baseline": {
+            "thresholds": list(THRESHOLDS),
+            "wealth_basis": basis,
+            "debt_half_width": 0.1,
+            "tax_base": "primary_income",
+            "deduction": "same_year_no_carry",
+            "tax_schedule": "five_bracket",
+            "medical_standard": 1500.0,
+            "medical_scope": "low",
+            "medical_surplus": "carry",
+            "charity": "reserve",
+            "spending_fraction": 0.6,
+            "donation_funding": "liquid_before_deduction",
+            "rates": list(RATES),
+            "intensity": 1.0,
+            "donation_yuan": 0.0,
+        },
+        "grouping": {
+            "mode": "fixed_initial",
+            "income_measure": "annual_income",
+            "update_timing": "each_snapshot",
+        },
+        "policy": {"intensity": 2.0},
+        "intervention_year": 1,
+        "output_level": "summary",
+        "cache": False,
+    }
+
+
+def expected_property(basis, group):
+    """Independent 2% property-income formula for the wealth fixture."""
+    debt = 6000.0 if group in ("lower_mid", "mid", "upper_mid") else 0.0
+    if basis == "net_wealth":
+        return 0.02 * max(0.0, 30000.0 - debt)
+    if basis == "net":
+        return 0.02 * (30000.0 - debt)
+    if basis in ("assets", "gross_assets"):
+        return 0.02 * 30000.0
+    if basis == "fixed_assets":
+        return 0.02 * 20000.0
+    raise AssertionError("unknown basis " + basis)
+
+
+def expected_tax(basis):
+    return sum(
+        oracle_tax(100000.0 + expected_property(basis, group))
+        for group in WEALTH_GROUPS
     )
 
 
@@ -204,7 +302,7 @@ class PR11P1P2Tests(unittest.TestCase):
         changed = client.post("/api/compare", json=changed_payload).json()
         changed["cache"] = changed.get("cache")
         self.assertEqual(changed["cache"], "miss")
-        legacy = post("summary", cache=True)
+        post("summary", cache=True)
         # candidate removed -> a different baseline key; must not hit candidate cache
         legacy_payload = json.loads(json.dumps(example))
         legacy_payload["baseline"].pop("candidate")
@@ -268,23 +366,114 @@ class PR11P1P2Tests(unittest.TestCase):
         self.assertNotIn("charts", s["baseline"][1])
         self.assertIn("charts", f["baseline"][1])
 
-    def test_p11_08_wealth_basis_requires_candidate(self):
+    def test_p11_08_wealth_basis_contract(self):
+        """P11-02: basis is independent from candidate on the new contract.
+
+        On 7183195 the same request is still rejected: that historical
+        behaviour remains asserted separately so a new-contract regression
+        cannot be mistaken for the old contract.
+        """
         from fastapi.testclient import TestClient
         from backend.api import app
-        example = json.loads(EXAMPLE.read_text(encoding="utf-8"))
-        example.update(years=2, intervention_year=1)
+
         client = TestClient(app)
-        no_candidate = json.loads(json.dumps(example))
-        no_candidate["baseline"].pop("candidate")
-        no_candidate["baseline"]["donation_yuan"] = 500
-        no_candidate["baseline"]["tax_base"] = "primary_income"
-        no_candidate["baseline"]["wealth_basis"] = "net_wealth"
-        r = client.post("/api/compare", json=no_candidate)
-        self.assertEqual(r.status_code, 422, r.text[:300])
-        legacy = json.loads(json.dumps(no_candidate))
-        legacy["baseline"]["wealth_basis"] = "net"
-        r = client.post("/api/compare", json=legacy)
-        self.assertEqual(r.status_code, 200, r.text[:300])
+        new_bases = ("net_wealth", "gross_assets", "fixed_assets")
+        old_bases = ("net", "assets")
+        if NEW_WEALTH_BASIS:
+            for basis in new_bases + old_bases:
+                r = client.post("/api/compare", json=wealth_body(basis))
+                self.assertEqual(r.status_code, 200, (basis, r.text[:300]))
+                payload = r.json()
+                self.assertEqual(payload["metadata"]["wealthBasis"], basis)
+                self.assertEqual(
+                    bool(payload["metadata"].get("warnings")), basis == "net",
+                    (basis, payload["metadata"].get("warnings")),
+                )
+                self.assertEqual(payload["metadata"]["ruleSet"], "legacy")
+                frame = payload["baseline"][1]
+                self.assertFalse(frame["behaviorAvailable"], basis)
+                self.assertNotIn("behavior", frame, basis)
+                observed = [g["propertyIncome"]["value"] for g in frame["groups"]]
+                expected = [expected_property(basis, g) for g in WEALTH_GROUPS]
+                for got, want in zip(observed, expected):
+                    self.assertAlmostEqual(got, want, places=8, msg=(basis, observed, expected))
+                self.assertAlmostEqual(
+                    frame["tax"]["value"], expected_tax(basis), places=8,
+                    msg=(basis, frame["tax"]["value"], expected_tax(basis)),
+                )
+                # No candidate-only fields leak into the frame/group payload.
+                for group in frame["groups"]:
+                    self.assertNotIn("behavior", group, basis)
+                    self.assertNotIn("targetConsumption", group, basis)
+                    self.assertNotIn("capitalTax", group, basis)
+        else:
+            for basis in new_bases:
+                r = client.post("/api/compare", json=wealth_body(basis))
+                self.assertEqual(r.status_code, 422, (basis, r.text[:300]))
+            for basis in old_bases:
+                r = client.post("/api/compare", json=wealth_body(basis))
+                self.assertEqual(r.status_code, 200, (basis, r.text[:300]))
+                frame = r.json()["baseline"][1]
+                observed = [g["propertyIncome"]["value"] for g in frame["groups"]]
+                expected = [expected_property(basis, g) for g in WEALTH_GROUPS]
+                for got, want in zip(observed, expected):
+                    self.assertAlmostEqual(got, want, places=8, msg=(basis, observed, expected))
+
+        bad = wealth_body("net_wealth")
+        bad["baseline"]["wealth_basis"] = "bad"
+        self.assertEqual(client.post("/api/compare", json=bad).status_code, 422)
+
+        # Function-level negative net wealth: net stays signed; net_wealth truncates.
+        self.assertEqual(property_income(0.0, 0.0, 100.0, "net"), -2.0)
+        self.assertEqual(property_income(0.0, 0.0, 100.0, "net_wealth"), 0.0)
+
+    @unittest.skipUnless(
+        NEW_WEALTH_BASIS, "independent wealth basis contract not present")
+    def test_p11_09_no_candidate_mechanics(self):
+        """P11-02 isolation: no candidate, split tax, floor or drawdown."""
+        households = wealth_sample()
+        for basis in ("net_wealth", "net", "assets", "gross_assets", "fixed_assets"):
+            rules = Rules(
+                thresholds=THRESHOLDS,
+                wealth_basis=basis,
+                debt_half_width=0.1,
+                tax_base="primary_income",
+                deduction="same_year_no_carry",
+                tax_schedule="five_bracket",
+                medical_standard=1500.0,
+                medical_scope="low",
+                medical_surplus="carry",
+                charity="reserve",
+                spending_fraction=0.6,
+                donation_funding="liquid_before_deduction",
+            )
+            scenario = Scenario(
+                1, rules, RATES, 1.0,
+                DonationPolicy("constant_amount", {"amount": 0.0}),
+            )
+            rows = simulate(households, Accounts(0, 0, 0), scenario)[0].households
+            for household, row in zip(households, rows, strict=True):
+                self.assertEqual(type(row).__name__, "HouseholdYear", basis)
+                self.assertFalse(hasattr(row, "target"), basis)
+                self.assertFalse(hasattr(row, "capital_tax"), basis)
+                self.assertFalse(hasattr(row, "drawdown"), basis)
+                prop = expected_property(basis, household.group)
+                self.assertAlmostEqual(row.income, 100000.0 + prop, places=8, msg=basis)
+                self.assertAlmostEqual(
+                    row.tax, oracle_tax(row.income), places=8,
+                    msg=(basis, row.income, row.tax),
+                )
+                self.assertAlmostEqual(row.donation, 0.0, places=8)
+                resources = row.income - row.tax + row.medical + row.charity
+                self.assertAlmostEqual(
+                    row.consumption, 0.6 * max(0.0, resources), places=8,
+                    msg=(basis, row.consumption, resources),
+                )
+                self.assertAlmostEqual(
+                    row.household.savings,
+                    household.savings + resources - row.consumption, places=8,
+                )
+                self.assertGreaterEqual(row.household.savings, 0.0)
 
 
 if __name__ == "__main__":
