@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CLASSROOM_DEFAULTS, demoWorldFrames } from "./data";
 import type { WorldFrames } from "./data";
 import { HouseholdChart, WealthChart } from "./DistributionCharts";
@@ -11,6 +11,8 @@ vi.mock("./visuals", () => ({
   palette: { console: {} },
   useCanvas: () => ({ current: null }),
 }));
+
+afterEach(cleanup);
 
 const interaction = {
   active: 0,
@@ -34,6 +36,23 @@ function withPopulation(worlds: WorldFrames): WorldFrames {
   return {
     baseline: worlds.baseline.map(addPopulation),
     intervention: worlds.intervention.map(addPopulation),
+  };
+}
+
+function withoutPopulation(worlds: WorldFrames): WorldFrames {
+  const stripPopulation = (frame: WorldFrames["baseline"][number]) => ({
+    ...frame,
+    groups: frame.groups.map(group => ({
+      ...group,
+      population: null,
+      populationShare: null,
+      populationAvailable: false,
+      populationShareAvailable: false,
+    })),
+  });
+  return {
+    baseline: worlds.baseline.map(stripPopulation),
+    intervention: worlds.intervention.map(stripPopulation),
   };
 }
 
@@ -64,7 +83,7 @@ describe("收入阶层纺锤", () => {
   it("没有人口字段时显示不可用，不回退家庭户数占比", () => {
     render(
       <HouseholdChart
-        worlds={demoWorldFrames(CLASSROOM_DEFAULTS)}
+        worlds={withoutPopulation(demoWorldFrames(CLASSROOM_DEFAULTS))}
         year={20}
         progress={0}
         layout="side"
@@ -112,5 +131,60 @@ describe("财富蛋糕口径", () => {
 
     expect(screen.getAllByText("0.1 亿元").length).toBeGreaterThan(0);
     expect(screen.queryByText("1.1 亿元")).toBeNull();
+  });
+
+  it("零净财富年份只暂停依赖占比的饼图，金额仍可读取且下一年恢复", () => {
+    const reason = "该年家庭净财富总量为零，净财富占比不可定义";
+    const base = withNetWealth(demoWorldFrames(CLASSROOM_DEFAULTS));
+    const zeroNetYear = (frame: WorldFrames["baseline"][number], year: number) => year === 20
+      ? {
+          ...frame,
+          totalNetWealthWan: 0,
+          wealthSharesVisualizable: false,
+          wealthSharesReason: reason,
+          groups: frame.groups.map(group => ({
+            ...group,
+            netWealthWan: 0,
+            wealthShare: null,
+            wealthShareAvailable: false,
+            wealthShareReason: reason,
+          })),
+        }
+      : frame;
+    const worlds = {
+      baseline: base.baseline.map(zeroNetYear),
+      intervention: base.intervention.map(zeroNetYear),
+    };
+    const { container, rerender } = render(
+      <WealthChart
+        worlds={worlds}
+        year={20}
+        progress={0}
+        layout="overlay"
+        theme="console"
+        interaction={interaction}
+      />,
+    );
+
+    expect(screen.getByRole("status").textContent).toContain("财富分配图暂不可用");
+    expect(screen.getByRole("status").textContent).toContain(reason);
+    expect(container.querySelector("canvas.cake")).toBeNull();
+    expect(screen.queryByText("0.0%")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "金额" }));
+    expect(screen.getAllByText("0.0 亿元")).toHaveLength(5);
+
+    rerender(
+      <WealthChart
+        worlds={worlds}
+        year={21}
+        progress={0}
+        layout="overlay"
+        theme="console"
+        interaction={interaction}
+      />,
+    );
+    expect(screen.queryByText(/财富分配图暂不可用/)).toBeNull();
+    expect(container.querySelector("canvas.cake")).not.toBeNull();
   });
 });

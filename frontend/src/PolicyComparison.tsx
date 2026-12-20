@@ -47,7 +47,7 @@ function DifferenceCell({ difference, unit, reducedMotion }: {
   unit: "百分点" | "万元";
   reducedMotion: boolean;
 }) {
-  if (!difference) return <span className="pe-delta" data-direction="0">—</span>;
+  if (!difference) return <span className="pe-delta" data-direction="0">不可用</span>;
   if (difference.direction === 0) return <span className="pe-delta" data-direction="0">无差异</span>;
   const positive = difference.direction > 0;
   const magnitude = differenceMagnitude(difference, unit);
@@ -87,23 +87,54 @@ function EffectSparkline({ frames, metric, label, year, intervention }: {
   const step = descriptor.kind === "totalAssets"
     ? DATA_CAPABILITY_CONFIG.totalAssetsDisplayStep
     : DATA_CAPABILITY_CONFIG.shareDisplayStep;
-  const maxAbs = Math.max(step, ...values.map(value => Math.abs(value)));
+  const numericValues = values.filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+  const maxAbs = Math.max(step, ...numericValues.map(value => Math.abs(value)));
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const xAt = (index: number) => index / LAST_YEAR * width;
   const yAt = (value: number) => SPARK_ZERO - value / maxAbs * SPARK_AMPLITUDE;
-  const linePath = values.map((value, index) =>
-    (index === 0 ? "M" : "L") + xAt(index).toFixed(1) + "," + yAt(value).toFixed(1)).join(" ");
-  const areaPath = "M0," + SPARK_ZERO + " "
-    + values.map((value, index) => "L" + xAt(index).toFixed(1) + "," + yAt(value).toFixed(1)).join(" ")
-    + " L" + width.toFixed(1) + "," + SPARK_ZERO + " Z";
-  const currentDifference = quantizeDifference(values[year], 0, step);
-  const deltaText = currentDifference.direction === 0
-    ? "无差异"
-    : (currentDifference.direction > 0 ? "高出 " : "低出 ") + differenceMagnitude(currentDifference, descriptor.unit);
+  const lineParts: string[] = [];
+  const areaParts: string[] = [];
+  let segment: Array<[number, number]> = [];
+  let previousAvailable = false;
+  const finishSegment = () => {
+    if (segment.length === 0) return;
+    const first = segment[0];
+    const last = segment[segment.length - 1];
+    areaParts.push("M" + first[0].toFixed(1) + "," + SPARK_ZERO
+      + " " + segment.map(point => "L" + point[0].toFixed(1) + "," + point[1].toFixed(1)).join(" ")
+      + " L" + last[0].toFixed(1) + "," + SPARK_ZERO + " Z");
+    segment = [];
+  };
+  values.forEach((value, index) => {
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      previousAvailable = false;
+      finishSegment();
+      return;
+    }
+    const x = xAt(index);
+    const y = yAt(value);
+    lineParts.push((previousAvailable ? "L" : "M") + x.toFixed(1) + "," + y.toFixed(1));
+    previousAvailable = true;
+    segment.push([x, y]);
+  });
+  finishSegment();
+  const linePath = lineParts.join(" ");
+  const areaPath = areaParts.join(" ");
+  const currentValue = values[year];
+  const currentDifference = typeof currentValue === "number" && Number.isFinite(currentValue)
+    ? quantizeDifference(currentValue, 0, step)
+    : null;
+  const deltaText = currentDifference === null
+    ? "不可用"
+    : currentDifference.direction === 0
+      ? "无差异"
+      : (currentDifference.direction > 0 ? "高出 " : "低出 ") + differenceMagnitude(currentDifference, descriptor.unit);
   return (
     <div className="pe-spark" ref={wrapRef}>
       <p className="pe-spark-caption">政策效果随时间 · {label}<span>单位：{descriptor.unit}</span></p>
-      {width > 0 &&
+      {numericValues.length === 0
+        ? <p className="chart-unavailable" role="status">所选指标在当前模拟中不可用，未以 0 代替。</p>
+        : width > 0 &&
         <svg width={width} height={SPARK_HEIGHT} role="img"
           aria-label={"政策效果随时间折线，" + label + "，横轴第 0 年到第 50 年，第 " + year + " 年" + deltaText}>
           <defs>
@@ -118,7 +149,8 @@ function EffectSparkline({ frames, metric, label, year, intervention }: {
             <path d={linePath} clipPath={"url(#" + uid + "neg)"} className="pe-spark-line" data-direction="-1" />
             <line x1={xAt(intervention)} y1={0} x2={xAt(intervention)} y2={SPARK_PLOT_BOTTOM} className="pe-spark-policy" />
             <line x1={xAt(year)} y1={0} x2={xAt(year)} y2={SPARK_PLOT_BOTTOM} className="pe-spark-cursor" />
-            <circle cx={xAt(year)} cy={yAt(values[year])} r={3.5} className="pe-spark-dot" />
+            {typeof currentValue === "number" && Number.isFinite(currentValue)
+              && <circle cx={xAt(year)} cy={yAt(currentValue)} r={3.5} className="pe-spark-dot" />}
           </svg>
           <text x={2} y={SPARK_HEIGHT - 3} className="pe-spark-axis">第 0 年</text>
           <text x={width - 2} y={SPARK_HEIGHT - 3} textAnchor="end" className="pe-spark-axis">第 50 年</text>
@@ -215,8 +247,8 @@ export function PolicyComparison({ frames, year, intervention, basis, onBasis, o
                       }
                     }}>
                     <th scope="row">{item.label}</th>
-                    <td>{referenceValue === null ? "—" : <RollingNumber value={referenceValue} format={formatValue} reducedMotion={reducedMotion} />}</td>
-                    <td><RollingNumber value={currentValue} format={formatValue} reducedMotion={reducedMotion} /></td>
+                    <td>{referenceValue === null ? "不可用" : <RollingNumber value={referenceValue} format={formatValue} reducedMotion={reducedMotion} />}</td>
+                    <td>{currentValue === null ? "不可用" : <RollingNumber value={currentValue} format={formatValue} reducedMotion={reducedMotion} />}</td>
                     <td><DifferenceCell difference={difference} unit={item.unit} reducedMotion={reducedMotion} /></td>
                   </tr>
                 );

@@ -205,14 +205,31 @@ describe("后端 Metric 对象、财富口径与人口字段", () => {
       .toThrow("netWealthWan");
   });
 
-  it("财富占比不可用时拒绝且不以 0 代替", () => {
-    const fallback = vi.fn(() => frames);
+  it("接受合法 null 财富占比，保留 51 帧与不可用原因，并在后续有效年份恢复", () => {
+    const reason = "该帧家庭净财富总量为零，净财富占比不可定义";
     const unavailable = frames.intervention.map((item, year) => year === 20
-      ? addRawFields(item, { wealthShare: null })
+      ? {
+          ...item,
+          wealthSharesVisualizable: false,
+          wealthSharesReason: reason,
+          groups: item.groups.map(group => ({
+            ...group,
+            wealthShare: null,
+            wealthShareAvailable: false,
+            wealthShareReason: reason,
+          })),
+        }
       : item);
-    expect(() => adaptBackendTimeline(payload({ ...frames, intervention: unavailable }), 15, fallback, true))
-      .toThrow("净财富占比不可用");
-    expect(fallback).not.toHaveBeenCalled();
+    const result = adaptBackendTimeline(payload({ ...frames, intervention: unavailable }), 15);
+    if (!result.frames) throw new Error("后端适配结果不应为空");
+    expect(result.frames.intervention).toHaveLength(51);
+    const zeroNetFrame = result.frames.intervention[20];
+    expect(zeroNetFrame.wealthSharesVisualizable).toBe(false);
+    expect(zeroNetFrame.wealthSharesReason).toBe(reason);
+    expect(zeroNetFrame.groups.every(group => group.wealthShare === null)).toBe(true);
+    expect(zeroNetFrame.groups[0].wealthShareAvailable).toBe(false);
+    expect(zeroNetFrame.groups[0].wealthShareReason).toBe(reason);
+    expect(typeof result.frames.intervention[21].groups[0].wealthShare).toBe("number");
   });
 
   it("人口字段透传可用值与显式不可用状态，不用户数替代", () => {
@@ -243,5 +260,96 @@ describe("后端 Metric 对象、财富口径与人口字段", () => {
     expect(empty.populationShare).toBeNull();
     expect(empty.populationShareAvailable).toBe(false);
     expect(empty.households).toBe(frames.intervention[20].groups[0].households);
+  });
+});
+
+describe("帧级 Metric 与年度资金流", () => {
+  const frames = demoWorldFrames(CLASSROOM_DEFAULTS);
+  const metric = (value: number | null, unit: string, available = true, reason: string | null = null) => ({
+    value,
+    unit,
+    available,
+    reason,
+  });
+
+  it("读取社保医保帧级字段，不可用保留 null 与原始原因", () => {
+    const intervention = frames.intervention.map((frame, year) => year === 20
+      ? {
+          ...frame,
+          socialSecurityFund: metric(120000, "CNY/year"),
+          socialSecurityUse: metric(null, "CNY/year", false, "本期无实际给付"),
+          medicalBalance: metric(34567, "CNY"),
+        }
+      : frame) as unknown as YearFrame[];
+    const result = adaptBackendTimeline(payload({ ...frames, intervention }), 15);
+    if (!result.frames) throw new Error("后端适配结果不应为空");
+    const frame = result.frames.intervention[20];
+
+    expect(frame.socialSecurityFund).toBe(12);
+    expect(frame.socialSecurityUse).toBeNull();
+    expect(frame.socialSecurityUse).not.toBe(0);
+    expect(frame.medicalBalance).toBeCloseTo(3.4567);
+    expect(frame.metrics?.socialSecurityUse).toEqual(metric(null, "CNY/year", false, "本期无实际给付"));
+  });
+
+  it("读取两套第 1 至 50 年资金流，按单位换算且不伪造第 0 年", () => {
+    const money = (value: number, unit: "CNY" | "CNY/year" | "CNY/household/year" = "CNY/year") =>
+      metric(value, unit);
+    const series = Array.from({ length: 50 }, (_, index) => ({
+      year: index + 1,
+      government: {
+        taxTotal: money(120000),
+        newMedicalAllocation: money(10000),
+        perEligibleHousehold: money(1500, "CNY/household/year"),
+        paymentCoverage: metric(index === 0 ? 0.8 : 1, "ratio"),
+        medicalActualPayment: money(30000),
+        medicalClosingBalance: money(30000, "CNY"),
+      },
+      charity: {
+        openingBalance: money(40000, "CNY"),
+        newDonations: money(20000),
+        householdTransfers: money(15000),
+        otherSupportedExpenses: money(5000),
+        closingBalance: money(40000, "CNY"),
+      },
+    }));
+    const interventionSeries = series.map(entry => ({
+      ...entry,
+      government: { ...entry.government, taxTotal: money(240000) },
+    }));
+    const result = adaptBackendTimeline({
+      ...payload(frames),
+      funding: { baseline: series, intervention: interventionSeries },
+      outputLevel: "summary",
+    }, 15);
+    if (!result.funding) throw new Error("资金流不应为空");
+
+    expect(result.outputLevel).toBe("summary");
+    expect(result.funding.baseline).toHaveLength(50);
+    expect(result.funding.intervention).toHaveLength(50);
+    expect(result.funding.baseline[0].year).toBe(1);
+    expect(result.funding.baseline[49].year).toBe(50);
+    expect(result.funding.baseline[0].government).toMatchObject({
+      taxTotal: 12,
+      newMedicalAllocation: 1,
+      perEligibleHousehold: 0.15,
+      paymentCoverage: 0.8,
+      medicalActualPayment: 3,
+      medicalClosingBalance: 3,
+    });
+    expect(result.funding.baseline[0].charity).toMatchObject({
+      openingBalance: 4,
+      newDonations: 2,
+      householdTransfers: 1.5,
+      otherSupportedExpenses: 0.5,
+      closingBalance: 4,
+    });
+    expect(result.funding.intervention[0].government.taxTotal).toBe(24);
+    expect(result.funding.baseline[0].government.medicalRecipientHouseholds).toBeNull();
+  });
+
+  it("响应未提供 funding 时保持 undefined，不生成全零资金流", () => {
+    const result = adaptBackendTimeline(payload(frames), 15);
+    expect(result.funding).toBeUndefined();
   });
 });

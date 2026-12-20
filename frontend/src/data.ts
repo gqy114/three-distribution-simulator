@@ -35,7 +35,10 @@ export interface GroupFrame extends ConductionFields {
   color: string;
   ink: string;
   assets: number;
-  wealthShare: number;
+  /** 净财富占比；后端声明财富结构不适合可视化时为 null，不得以 0 代替。 */
+  wealthShare: number | null;
+  wealthShareAvailable?: boolean;
+  wealthShareReason?: string | null;
   households: number;
   householdShare: number;
   /** 净财富（万元），后端与财富占比同口径；仅后端数据提供 */
@@ -55,7 +58,52 @@ export interface YearFrame {
   totalHouseholds: number;
   totalNetWealthWan?: number | null;
   wealthBasis?: "gross_assets" | "net_wealth";
+  wealthSharesVisualizable?: boolean;
+  wealthSharesReason?: string | null;
+  /** 帧级年度流量/余额，前端统一换算为万元。 */
+  socialSecurityFund?: number | null;
+  socialSecurityUse?: number | null;
+  medicalBalance?: number | null;
+  /** 后端原始 Metric 对象，保留单位与不可用原因。 */
+  metrics?: Record<string, BackendMetric>;
   groups: GroupFrame[];
+}
+
+export interface GovernmentFunding {
+  taxTotal: number | null;
+  newMedicalAllocation: number | null;
+  medicalOpeningBalance: number | null;
+  medicalAvailableFunds: number | null;
+  medicalDemand: number | null;
+  perEligibleHousehold: number | null;
+  paymentCoverage: number | null;
+  medicalActualPayment: number | null;
+  medicalRecipientHouseholds: number | null;
+  medicalRecipientWeight: number | null;
+  medicalShortfall: number | null;
+  medicalClosingBalance: number | null;
+  otherGovernmentClosingBalance: number | null;
+}
+
+export interface CharityFunding {
+  openingBalance: number | null;
+  newDonations: number | null;
+  perEligibleHousehold: number | null;
+  householdTransfers: number | null;
+  otherSupportedExpenses: number | null;
+  closingBalance: number | null;
+}
+
+/** 年度资金流，数组下标 i 对应第 i+1 年；第 0 年没有年度资金流。 */
+export interface FundingFlow {
+  year: number;
+  government: GovernmentFunding;
+  charity: CharityFunding;
+}
+
+export interface FundingSeries {
+  baseline: FundingFlow[];
+  intervention: FundingFlow[];
 }
 
 export const GROUPS = [
@@ -95,6 +143,9 @@ export function availableClassQuestions(totalAssetsVaries: boolean): ClassroomQu
 export { LAST_YEAR } from "./domain/timeline";
 export const CLASSROOM_DEFAULTS: ClassroomSettings = { scenario: "donation", strength: 50, amount: 5000, intervention: 15 };
 
+// 演示人口夹具只服务开发预览，明确不是正式人口统计。人口数与户数分开计算。
+export const DEMO_PERSONS_PER_HOUSEHOLD = [2.6, 2.4, 2.2, 2, 1.6] as const;
+
 // 离线教学曲线仅供图表演示。正式情景读取后端结算结果。
 export function demoTimeline(settings: ClassroomSettings): YearFrame[] {
   const initialAssets = [1200, 3300, 6900, 7200, 11400];
@@ -122,14 +173,29 @@ export function demoTimeline(settings: ClassroomSettings): YearFrame[] {
     ];
     households.push(3000 - households.reduce((sum, value) => sum + value, 0));
     const totalAssets = assets.reduce((sum, value) => sum + value, 0);
+    const populations = households.map((count, index) => count * DEMO_PERSONS_PER_HOUSEHOLD[index]);
+    const totalPopulation = populations.reduce((sum, value) => sum + value, 0);
     const groups = GROUPS.map((group, index) => ({
       ...group,
       assets: assets[index],
       wealthShare: assets[index] / totalAssets,
+      wealthShareAvailable: true,
+      wealthShareReason: null,
       households: households[index],
       householdShare: households[index] / 3000,
+      population: populations[index],
+      populationShare: populations[index] / totalPopulation,
+      populationAvailable: true,
+      populationShareAvailable: true,
     }));
-    return { year, totalAssets, totalHouseholds: 3000, groups };
+    return {
+      year,
+      totalAssets,
+      totalHouseholds: 3000,
+      wealthSharesVisualizable: true,
+      wealthSharesReason: null,
+      groups,
+    };
   });
 }
 
@@ -177,15 +243,43 @@ export function metricValue(frame: YearFrame, metric: EffectMetric) {
   return entry.kind === "wealth" ? group.wealthShare : group.householdShare;
 }
 
-export function metricRawDifference(current: YearFrame, reference: YearFrame, metric: EffectMetric) {
+export function metricRawDifference(current: YearFrame, reference: YearFrame, metric: EffectMetric): number | null {
   const entry = EFFECT_METRICS.find(item => item.id === metric)!;
-  const raw = metricValue(current, metric) - metricValue(reference, metric);
+  const currentValue = metricValue(current, metric);
+  const referenceValue = metricValue(reference, metric);
+  if (currentValue === null || referenceValue === null) return null;
+  const raw = currentValue - referenceValue;
   return entry.kind === "totalAssets" ? raw : raw * 100;
 }
 
-export function effectPoints(frames: WorldFrames, metric: EffectMetric): number[] {
+export function effectPoints(frames: WorldFrames, metric: EffectMetric): Array<number | null> {
   return frames.intervention.map((frame, index) => metricRawDifference(frame, frames.baseline[index], metric));
 }
 
 export const money = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 0 });
 export const percent = new Intl.NumberFormat("zh-CN", { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+export function formatShare(value: number | null | undefined, unavailable = "不可用") {
+  return typeof value === "number" && Number.isFinite(value) ? percent.format(value) : unavailable;
+}
+
+export function wealthShareUnavailableReason(frame: YearFrame, group?: GroupFrame | null) {
+  if (frame.wealthSharesVisualizable === false) {
+    return frame.wealthSharesReason || "后端声明当前帧的净财富占比不可视化";
+  }
+  if (frame.wealthSharesReason && frame.groups.every(entry => entry.wealthShare === null)) {
+    return frame.wealthSharesReason;
+  }
+  if (group && (group.wealthShare === null || group.wealthShareAvailable === false)) {
+    return group.wealthShareReason || frame.wealthSharesReason || "该组净财富占比不可用";
+  }
+  return null;
+}
+
+export function hasVisualizableWealthShares(frame: YearFrame) {
+  return frame.groups.every(group =>
+    typeof group.wealthShare === "number"
+    && Number.isFinite(group.wealthShare)
+    && group.wealthShareAvailable !== false,
+  );
+}

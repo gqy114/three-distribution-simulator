@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { CLASSROOM_DEFAULTS, demoWorldFrames, metricValue, percent } from "../data";
+import { CLASSROOM_DEFAULTS, demoWorldFrames, formatShare, metricValue } from "../data";
 import { PolicyComparison } from "../PolicyComparison";
 import { clampTimelinePosition, crossesPolicyBoundary, isAffected, NO_POLICY_EFFECT, observationYear, referenceYear, snapshotProgress } from "./timeline";
 
@@ -41,7 +41,7 @@ describe("年末快照与政策边界", () => {
     expect(renderToStaticMarkup(<PolicyComparison {...props} year={intervention} />)).toContain(NO_POLICY_EFFECT);
     const markup = renderToStaticMarkup(<PolicyComparison {...props} year={20} />);
     expect(markup).toContain("实施时 · 第 " + intervention + " 年末");
-    const value = percent.format(metricValue(frames.intervention[referenceYear(intervention)], "lowWealth"));
+    const value = formatShare(metricValue(frames.intervention[referenceYear(intervention)], "lowWealth"));
     expect(markup).toContain('<td><span class="pe-rolling">' + value + "</span></td>");
   });
 });

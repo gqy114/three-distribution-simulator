@@ -1,7 +1,6 @@
 import { clampTimelinePosition, crossesPolicyBoundary, policyTimingHint, snapshotProgress } from "./domain/timeline";
 import { detectWorldCapabilities } from "./domain/dataCapabilities";
 import type { SimulationDataset } from "./domain/dataCapabilities";
-import { adaptBackendTimeline } from "./domain/backendTimeline";
 import { detectChangedConductionNodes } from "./domain/conduction";
 import type { ConductionNodeId } from "./domain/conduction";
 import { FRONTEND_FALLBACK_PARAMETER_CAPABILITIES, isParameterWired } from "./domain/parameterCapabilities";
@@ -14,6 +13,8 @@ import {
   taxRateCapabilityKey,
 } from "./domain/taxBrackets";
 import type { SimulationInput, TaxBracket } from "./domain/taxBrackets";
+import { useBackendSimulation } from "./domain/useBackendSimulation";
+import type { SimulationLoader } from "./domain/useBackendSimulation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { CustomParameterBadge } from "./CustomParameterBadge";
@@ -23,7 +24,7 @@ import { FlowDiagram } from "./FlowDiagram";
 import { Mechanism } from "./Mechanism";
 import { PolicyComparison } from "./PolicyComparison";
 import { TrendChart } from "./TrendChart";
-import { CLASSROOM_DEFAULTS, CLASS_QUESTIONS, LAST_YEAR, SCENARIOS, STAGES, availableClassQuestions, demoWorldFrames, percent } from "./data";
+import { CLASSROOM_DEFAULTS, CLASS_QUESTIONS, LAST_YEAR, SCENARIOS, STAGES, availableClassQuestions, demoWorldFrames, formatShare } from "./data";
 import type { ChartMode, ClassroomSettings, CompareView, Theme, WorldFrames } from "./data";
 import { DataSourceBadge } from "./DataSourceBadge";
 import { Settings } from "./Settings";
@@ -39,7 +40,7 @@ const POLICY_STEPS = [
   { id: "donation", label: "公益捐赠" },
 ];
 
-export type SimulationLoader = (input: SimulationInput, signal: AbortSignal) => Promise<unknown>;
+export type { SimulationLoader } from "./domain/useBackendSimulation";
 
 interface AppProps {
   /** 可注入的后端传输层。返回值必须先经未知数据校验，再由适配器转换成页面数据。 */
@@ -123,10 +124,12 @@ function ClassroomControls({ settings, onChange, onReset, onProfessional, resetC
 }
 
 export function App({ loadSimulation }: AppProps = {}) {
-  const [simulationInput, setSimulationInput] = useState<SimulationInput>(() =>
-    createSimulationInput(CLASSROOM_DEFAULTS, DEFAULT_TAX_BRACKETS));
-  const classroom = simulationInput.classroom;
-  const taxBrackets = simulationInput.taxBrackets;
+  const [classroom, setClassroom] = useState<ClassroomSettings>(() => ({ ...CLASSROOM_DEFAULTS }));
+  const [taxBrackets, setTaxBrackets] = useState<TaxBracket[]>(() => cloneTaxBrackets(DEFAULT_TAX_BRACKETS));
+  const simulationInput = useMemo(
+    () => createSimulationInput(classroom, taxBrackets),
+    [classroom, taxBrackets],
+  );
   const [view, setView] = useState<"trend" | "flow">("trend");
   const [requestedLayout, setRequestedLayout] = useState<CompareView>("side");
   const [basis, setBasis] = useState<"baseline" | "before">("baseline");
@@ -177,63 +180,23 @@ export function App({ loadSimulation }: AppProps = {}) {
     const timer = setTimeout(() => setPulse(null), 1000);
     return () => clearTimeout(timer);
   }, [pulse]);
-  // 离线教学曲线只用于开发展示或显式开发回退，不读取税率推算税额。
+  const backend = useBackendSimulation(loadSimulation, simulationInput);
+  // 离线教学曲线只用于开发展示，不读取税率推算税额，也不在正式入口回退。
   const demoSimulation = useMemo<SimulationDataset>(() => ({
     frames: demoWorldFrames(classroom),
     source: "demo",
     parameterCapabilities: FRONTEND_FALLBACK_PARAMETER_CAPABILITIES,
   }), [classroom]);
-  const [loadedSimulation, setLoadedSimulation] = useState<SimulationDataset | null>(null);
-  const unavailableSimulation: SimulationDataset = useMemo(() => ({
-    frames: null,
-    source: "unavailable",
-    parameterCapabilities: FRONTEND_FALLBACK_PARAMETER_CAPABILITIES,
-  }), []);
   const simulation = loadSimulation
-    ? (loadedSimulation ?? unavailableSimulation)
-    : demoSimulation;
-  const worlds = simulation.frames ?? demoWorldFrames(classroom);
-  const parameterCapabilities = simulation.parameterCapabilities;
+    ? backend.dataset
+    : import.meta.env.DEV ? demoSimulation : null;
+  const placeholderWorlds = useMemo<WorldFrames>(() => ({ baseline: [], intervention: [] }), []);
+  const worlds = simulation?.frames ?? placeholderWorlds;
+  const parameterCapabilities = simulation?.parameterCapabilities ?? FRONTEND_FALLBACK_PARAMETER_CAPABILITIES;
   const capabilities = useMemo(() => detectWorldCapabilities(worlds), [worlds]);
   const questionOptions = useMemo(() => availableClassQuestions(capabilities.totalAssetsVaries), [capabilities.totalAssetsVaries]);
   const activeQuestion = questionOptions.some(item => item.id === question) ? question : "lowWealth";
-  const frames = worlds.intervention;
-  const frame = frames[year];
   const intervention = classroom.scenario === "baseline" ? null : classroom.intervention;
-  useEffect(() => {
-    if (!loadSimulation) {
-      setLoadedSimulation(null);
-      return;
-    }
-    const controller = new AbortController();
-    let ignored = false;
-    const input = createSimulationInput(simulationInput.classroom, simulationInput.taxBrackets);
-    void loadSimulation(input, controller.signal)
-      .then(payload => {
-        if (ignored) return;
-        const dataset = adaptBackendTimeline(
-          payload,
-          intervention,
-          () => demoWorldFrames(input.classroom),
-          import.meta.env.DEV,
-        );
-        setLoadedSimulation(dataset);
-      })
-      .catch((error: unknown) => {
-        if (ignored || controller.signal.aborted) return;
-        const message = error instanceof Error ? error.message : String(error);
-        if (import.meta.env.DEV) console.error("后端仿真载荷校验失败：" + message);
-        setLoadedSimulation({
-          frames: null,
-          source: "unavailable",
-          parameterCapabilities: FRONTEND_FALLBACK_PARAMETER_CAPABILITIES,
-        });
-      });
-    return () => {
-      ignored = true;
-      controller.abort();
-    };
-  }, [intervention, loadSimulation, simulationInput]);
   const activeQuestionText = intervention === null
     ? "当前选择基准情景，政策始终维持干预前规则。选择 B 或 C 后，可观察政策干预情景与基准情景的差别。"
     : activeQuestion === "lowWealth"
@@ -255,10 +218,10 @@ export function App({ loadSimulation }: AppProps = {}) {
   };
   const selectedGroup = interaction.active ?? 0;
   useEffect(() => {
-    const nextWorlds = simulation.frames;
+    const nextWorlds = simulation?.frames ?? null;
     let timer: number | undefined;
     if (nextWorlds && awaitingTaxUpdate.current && previousWorlds.current && previousWorlds.current !== nextWorlds) {
-      const changed = simulation.source === "backend"
+      const changed = simulation?.source === "backend"
         ? detectChangedConductionNodes(previousWorlds.current, nextWorlds, year, selectedGroup)
         : [];
       setChainHighlights(changed);
@@ -294,7 +257,7 @@ export function App({ loadSimulation }: AppProps = {}) {
     }
     if (notes.length > 0) setAdjustment(notes.join("，"));
     previousSettings.current = settings;
-    setSimulationInput(current => ({ ...current, classroom: settings }));
+    setClassroom(settings);
   }
 
   function restoreClassroom() {
@@ -326,7 +289,7 @@ export function App({ loadSimulation }: AppProps = {}) {
       awaitingTaxUpdate.current = true;
       setAdjustment("在专业设置中调整了" + changes.join("、"));
     }
-    setSimulationInput(current => ({ ...current, taxBrackets: next }));
+    setTaxBrackets(cloneTaxBrackets(next));
   }
 
   function restoreAllInputs() {
@@ -340,7 +303,7 @@ export function App({ loadSimulation }: AppProps = {}) {
     });
     if (hasWiredTaxChange) awaitingTaxUpdate.current = true;
     restoreClassroom();
-    setSimulationInput(current => ({ ...current, taxBrackets: cloneTaxBrackets(DEFAULT_TAX_BRACKETS) }));
+    setTaxBrackets(cloneTaxBrackets(DEFAULT_TAX_BRACKETS));
     if (hasWiredTaxChange) setAdjustment("恢复了默认设置");
   }
 
@@ -424,26 +387,54 @@ export function App({ loadSimulation }: AppProps = {}) {
     return () => document.removeEventListener("fullscreenchange", exitFullScreen);
   }, []);
 
-  if (simulation.source === "unavailable") {
+  if (!simulation || !simulation.frames) {
+    const failure = loadSimulation ? backend.failure : null;
+    const failed = loadSimulation && backend.phase === "error";
+    const guidance = failure?.kind === "validation"
+      ? "请修正标出的参数后重试。"
+      : failure?.kind === "busy"
+        ? "后端计算名额暂时已满，稍候再试即可。"
+        : failure?.kind === "timeout"
+          ? "计算等待超过限制，请缩小规模后重试。"
+          : failure?.kind === "network"
+            ? "请确认后端地址与网络连接可用。"
+            : failure?.kind === "payload" || failure?.kind === "content-type"
+              ? "请检查请求体大小和 Content-Type。"
+              : "请检查接口、载荷格式和网络连接。";
     return (
       <div className="instrument" data-theme={theme} data-presentation={presentation || undefined}>
         <header className="topbar">
           <div className="brand">
             <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
             <span>三次分配实验台</span>
-            <DataSourceBadge source="unavailable" />
+            {failed ? <DataSourceBadge source="unavailable" />
+              : loadSimulation ? <span className="source-badge" role="status">正在计算</span>
+                : <DataSourceBadge source="unavailable" />}
           </div>
         </header>
         <main className="workspace">
-          <section className="module" role="alert" style={{ gridColumn: "1 / -1", padding: "32px" }}>
-            <h1>数据不可用</h1>
-            <p>正式课堂模式未取得有效后端模型结果，当前未生成政策效果、实验结论或传导链结论。</p>
-            <p>请检查接口、载荷格式和网络连接；修复后重新提交参数或刷新页面。</p>
+          <section className="module" role={failed ? "alert" : "status"} style={{ gridColumn: "1 / -1", padding: "32px" }}>
+            <h1>{failed ? "后端计算失败" : loadSimulation ? "正在计算课堂结果" : "数据不可用"}</h1>
+            {failed ? <>
+              <p>{failure?.message ?? "正式课堂模式未取得有效后端模型结果。"}</p>
+              {failure?.code && <p>错误代码：{failure.code} · HTTP {failure.status ?? "未知"}</p>}
+              <p>{guidance}正式课堂入口不会回退到演示数据。</p>
+              <p><button className="button" type="button" onClick={backend.retry}>重试当前参数</button></p>
+            </> : loadSimulation ? <>
+              <p>正在连接后端模型并计算 3000 户、50 年的双情景结果（summary）。</p>
+              <p>请稍候，首次计算完成后会显示两条情景的年度结果。</p>
+            </> : <>
+              <p>当前构建未注入真实后端 loader，未生成政策效果、实验结论或传导链结论。</p>
+              <p>请在可连接后端的环境打开，或开发模式下使用带明确标识的演示数据。</p>
+            </>}
           </section>
         </main>
       </div>
     );
   }
+
+  const frames = worlds.intervention;
+  const frame = frames[year];
 
   return (
     <div className="instrument" data-theme={theme} data-presentation={presentation || undefined} data-motion={reducedMotion ? "reduced" : undefined}>
@@ -472,6 +463,21 @@ export function App({ loadSimulation }: AppProps = {}) {
         </div>
       </header>
       <main className="workspace">
+        {loadSimulation && backend.phase === "loading" && (
+          <p className="request-status" data-state="loading" role="status">
+            <strong>正在重新计算当前参数</strong>
+            <span>{backend.stale ? "当前图表仍为上一次计算结果，尚未反映最新参数。" : "正在取得新的年度汇总结果。"}</span>
+          </p>
+        )}
+        {loadSimulation && backend.failure && backend.dataset && (
+          <div className="request-status" data-state="error" role="alert">
+            <span>
+              <strong>重新计算失败</strong> {backend.failure.message}
+              {backend.stale && " 当前图表仍是上一次有效结果，不是最新参数的结果。"}
+            </span>
+            <button type="button" className="button" onClick={backend.retry}>重试</button>
+          </div>
+        )}
         <section className="classroom-context" aria-label="当前课堂情景">
           <div className="scenario-strip">
             <strong className="current-scenario">政策干预情景：{current.code} {current.label}</strong>
@@ -512,7 +518,8 @@ export function App({ loadSimulation }: AppProps = {}) {
               intervention={intervention} policyPath={intervention === null ? null : policyStage.path.join(" → ")}
               pulse={pulse === pulseKey} reducedMotion={reducedMotion} fontScale={chartFontScale} interaction={interaction} onYear={selectYear} onMode={setMode} />
               : <Mechanism worlds={worlds} year={year} layout={layout} classroom={classroom} theme={theme}
-                reducedMotion={reducedMotion} interaction={interaction} pulseKey={pulse === pulseKey ? pulseKey : null} />}
+                reducedMotion={reducedMotion} interaction={interaction} pulseKey={pulse === pulseKey ? pulseKey : null}
+                funding={simulation?.funding} />}
             <div className="detail-grid">
               <WealthChart worlds={worlds} year={year} progress={reducedMotion ? 0 : snapshotProgress(position, intervention)}
                 layout={layout} theme={theme} interaction={interaction} />
@@ -566,7 +573,7 @@ export function App({ loadSimulation }: AppProps = {}) {
         onRestore={restoreAllInputs} onClose={() => setSettingsGroup(null)}
         source={simulation.source} capabilities={capabilities} parameterCapabilities={parameterCapabilities}
         worlds={worlds} year={year} selectedGroup={selectedGroup} changedNodes={chainHighlights}
-        preview={"第 " + year + " 年 · 低收入组资产占比 " + percent.format(frame.groups[0].wealthShare)}
+        preview={"第 " + year + " 年 · 低收入组资产占比 " + formatShare(frame.groups[0].wealthShare)}
       />}
     </div>
   );

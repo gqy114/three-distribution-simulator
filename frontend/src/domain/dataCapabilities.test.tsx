@@ -143,3 +143,43 @@ describe("数据来源与说明", () => {
     expect(markup).toContain("当前演示数据中，政策只改变财富在各收入群体之间的分配比例，不改变家庭总资产。总资产随政策变化的问题，将在接入完整模型后开放。");
   });
 });
+
+describe("零净财富导致的占比不可用", () => {
+  const reason = "该年家庭净财富总量为零，净财富占比不可定义";
+  const base = demoWorldFrames(CLASSROOM_DEFAULTS);
+  const intervention = base.intervention.map((frame, year) => year === 20
+    ? {
+        ...frame,
+        groups: frame.groups.map((group, index) => index === 0
+          ? {
+              ...group,
+              wealthShare: null,
+              wealthShareAvailable: false,
+              wealthShareReason: reason,
+            }
+          : group),
+      }
+    : frame);
+  const worlds = { ...base, intervention };
+
+  it("政策效果表显示不可用，不把 null 转成 0 或 NaN", () => {
+    const markup = renderToStaticMarkup(
+      <PolicyComparison frames={worlds} year={20} intervention={15} basis="baseline"
+        onBasis={vi.fn()} onYear={vi.fn()} reducedMotion active={null} adjustment={null} />,
+    );
+    const row = tableRow(markup, "低收入组财富占比");
+    expect(row).toContain("不可用");
+    expect(row).not.toContain("NaN");
+    expect(row).not.toContain("无差异");
+  });
+
+  it("实验观察保留不可用原因，其他有效指标仍生成句子", () => {
+    const markup = renderToStaticMarkup(
+      <ExperimentObservation frames={worlds} year={20} intervention={15}
+        adjustment={null} capabilities={detectWorldCapabilities(worlds)} />,
+    );
+    expect(markup).toContain("低收入组财富占比不可用（" + reason + "）");
+    expect(markup).toContain("高收入组财富占比");
+    expect(markup).not.toContain("NaN");
+  });
+});

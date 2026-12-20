@@ -1,6 +1,7 @@
 import { memo } from "react";
 import { FlowDiagram } from "./FlowDiagram";
-import type { ClassroomSettings, CompareView, Theme, WorldFrames } from "./data";
+import { FundingSummary } from "./FundingSummary";
+import type { ClassroomSettings, CompareView, FundingSeries, Theme, WorldFrames } from "./data";
 import type { GroupInteraction } from "./visuals";
 
 interface Props {
@@ -12,9 +13,10 @@ interface Props {
   reducedMotion: boolean;
   interaction: GroupInteraction;
   pulseKey: string | null;
+  funding?: FundingSeries;
 }
 
-export const Mechanism = memo(function Mechanism({ worlds, year, layout, classroom, theme, reducedMotion, interaction, pulseKey }: Props) {
+export const Mechanism = memo(function Mechanism({ worlds, year, layout, classroom, theme, reducedMotion, interaction, pulseKey, funding }: Props) {
   const frame = worlds.intervention[year];
   const baselineFrame = worlds.baseline[year];
   return (
@@ -40,6 +42,7 @@ export const Mechanism = memo(function Mechanism({ worlds, year, layout, classro
         <FlowDiagram frame={frame} classroom={classroom} theme={theme} reducedMotion={reducedMotion}
           interaction={interaction} pulseKey={pulseKey} />
       )}
+      <FundingSummary funding={funding} year={year} />
     </section>
   );
 });

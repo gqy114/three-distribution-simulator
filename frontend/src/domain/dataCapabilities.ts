@@ -1,4 +1,4 @@
-import type { WorldFrames, YearFrame } from "../data";
+import type { FundingSeries, WorldFrames, YearFrame } from "../data";
 import type { ParameterCapabilities } from "./parameterCapabilities";
 
 export type DataSource = "demo" | "backend" | "unavailable";
@@ -19,6 +19,8 @@ export interface SimulationDataset {
   frames: WorldFrames | null;
   source: DataSource;
   parameterCapabilities: ParameterCapabilities;
+  funding?: FundingSeries;
+  outputLevel?: "summary" | "full";
 }
 
 export interface DataCapabilityConfig {
