@@ -3,7 +3,7 @@
 > 来源：审查分支 `research/phase42-economic-calibration`（PR #12）
 > 编写：DSH，2026-12-20
 > 状态：**方案完成，尚未执行任何真实前后端联调用例**；下表“当前是否已运行”逐项标注。
-> 基线：PR #11 已审查 `4db35e5`（APPROVE WITH COMMENTS）及其 Phase 5.1 增量 head `7c40bda`（2026-12-20 增量复审 APPROVE WITH COMMENTS）；前端联调应使用 `7c40bda`。PR #11 后端能力与已知前端阻塞见 `DSH_PR11_POST_FIX_REVIEW_20261220.md` 与 `DSH_PHASE51_INCREMENTAL_REVIEW_20261220.md`。
+> 基线：PR #11 已审查 `4db35e5`（APPROVE WITH COMMENTS）及其 Phase 5.1 增量 head `7c40bda`（2026-12-20 增量复审 APPROVE WITH COMMENTS）。当前实际后端 head 为 PR #9 `4e35641`（`7c40bda` 的 merge commit，`git diff 4e35641 7c40bda` 为空）；前端联调应使用 `4e35641`/`7c40bda`。PR #11 后端能力与已知前端阻塞见 `DSH_PR11_POST_FIX_REVIEW_20261220.md` 与 `DSH_PHASE51_INCREMENTAL_REVIEW_20261220.md`，本轮复核证据见 §13。
 > 本文件不替代 Codex 的集成实现、前端协作者的页面修改或老师的经济口径确认。
 
 ## 1. 目的与范围
@@ -134,3 +134,46 @@ Phase 5 的目标是验证“正式入口由真实后端驱动，三图、政策
 
 - 执行人：前端协作者主责 D/F 与 A 的入口接线；Codex 负责后端 head/CI 与接口问题；DSH 负责独立复验、证据归档与报告；负责人决定 P0 门禁与合并顺序；老师确认经济口径。
 - 本方案只定义用例，不代表任何用例已通过。当前后端证据来自 PR #11 复审；前端证据来自 2026-12-20 源码/DOM 观察，均需在 Phase 5 实际页面重跑。
+
+## 13. 2026-12-20 发布复核（DSH，PR #12）
+
+本节只记录发布复核证据，不改变上文用例的“待执行/部分运行”状态；UI 与设备用例仍未执行。
+
+### 13.1 版本
+
+- PR #12 head：`862f8cf583cbea7edd4d8195268eb3dcf7e1c0fd`（`test: publish P11-08 contract fix and Phase 5 audit plan`），远端分支 `research/phase42-economic-calibration`，正常 push，非 force push。
+- 当前后端 head：PR #9 `4e35641ab0013587c601b9509638953bf50c66dc`（PR #11 `7c40bda` 的 merge commit；两提交树相同）。PR #11 已 MERGED（2026-12-20T02:32:17Z）。
+- PR #13 `b94e283`（`codex/classroom-backend-unified-20261220`）是统一前端版；其树**不含** `backend/api.py`、`backend/candidate.py`、`backend/parameters.py`，不能替代 #9 作为后端基线，需在 #9 之后合并。
+
+### 13.2 测试矩阵（2026-12-20 22:55 前后，本机）
+
+运行方式：`python -B -m unittest discover -s tests`；Python 3.14.6，审查 venv 含 fastapi/httpx。
+
+| 树 | 结果 | 说明 |
+|---|---|---|
+| PR #12 base（main `ae6dfea`） | **147 = 126 passed + 21 skipped** | p1p2 9 skip、audit 12 skip：base 无 `backend.candidate`/`backend.api`，属缺依赖，不是失败 |
+| `4e35641`（PR #9 head） | **195/195** | 后端全量 |
+| `4e35641` + `test_phase42_audit.py` | **12/12** | PR #12 独立审查测试 |
+| `4e35641` + `test_phase42_p1p2.py` | **9/9** | 新经济契约分支（`baseline.wealth_basis.requiresCandidate=false`） |
+| `4e35641` + 上述两个测试文件（模拟 PR #12 合入） | **216/216** | 未删除断言、未降低精度 |
+| `7183195`（旧契约） | **9 run = 8 passed + 1 skipped** | P11-08 走旧分支断言 422；P11-09 按设计跳过 |
+
+CI：run `50570961951`（head `862f8cf`）`unittest` pass；`frontend-contract-integration` skipping——该作业仅在 PR #7 运行，本 PR 无前端，属预期而非失败。
+
+### 13.3 复跑注意（环境坑）
+
+本机 harness 注入 `TMPDIR=/c/Users/...`（MSYS 路径）时，Python `tempfile` 无法在 `%TEMP%` 建文件，会让 8 项与本题无关的导入/导出测试报 `PermissionError`。复跑前：
+
+```bash
+unset TMPDIR
+export TEMP='C:\path\to\writable-tmp'
+export TMP="$TEMP"
+```
+
+设置可写临时目录后 147/216 全部通过；这不是代码回归，CI 的 Ubuntu 环境不受影响。
+
+### 13.4 结论
+
+- P11-08 修复按接口元数据版本感知，新契约 9/9、旧契约 8+1，未用“422 改 200”或删断言取巧；Phase 5 验收计划 37 项仍只有后端预验证，UI 未冒充通过。
+- PR #12 的测试与文档可发布；PR 仍待人工评审，**不自动合并**。
+- #9 进入 main 后，PR #12 应以 merge（非 rebase、非 force push）更新基线并重跑 216，再请求批准。
