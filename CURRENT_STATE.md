@@ -1,5 +1,13 @@
 # 当前项目状态
 
+## 2026-12-20 · Phase 5.1
+
+Codex 在 feature/phase42-economic-model 的 4db35e5 上完成 Phase 5.1 本地验证，发布版本和 CI 结果见 [PR #11](https://github.com/gqy114/three-distribution-simulator/pull/11)。main 为 ae6dfea（#5 至 #8 已合入）。#9、#10、#11、#12 均开放，#11 目标是 #9 分支。DSH 于 2026-12-20 对 4db35e5 给出 APPROVE WITH COMMENTS，后端无新 P0/P1，尚未验收正式前端入口与零净财富降级。
+
+仓库 195/195，另跑独立测试 48/49，唯一失败为 P11-08 旧断言要求独立 net_wealth 返回 422，当前契约为 200。三组数值对照最大误差 0。3000 户 × 50 年 summary 真实 HTTP 关闭缓存两轮中位 2.242 和 1.600 秒，full 为 7.101 和 6.503 秒。见[联调手册](docs/PHASE5_FRONTEND_INTEGRATION.md)。本轮修订待 DSH 增量复审和负责人批准，经济候选仍待老师确认。
+
+## 此前记录（按当时版本保留）
+
 2026-12-15 已按 PR #5 → PR #2 → PR #3 的顺序整理分支并合入后端核心：
 
 - PR #5 已合入当前 `codex/ui-prototype` 分支，新增家庭、账户、年度结果、情景配置、`simulate()`、`compare()` 和后端守恒校验。

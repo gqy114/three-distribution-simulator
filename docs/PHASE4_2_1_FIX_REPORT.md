@@ -1,5 +1,7 @@
 # Phase 4.2.1 复审交付
 
+> 历史记录。下文测试数、耗时和待审状态均只对应当时版本。2026-12-20 DSH 已对 4db35e5 给出 APPROVE WITH COMMENTS。新版本从第 1 年起提供候选帧和组级 behavior，summary 组级有 11 项，full 扩展组级明细与指定家庭追踪。第 0 年不提供行为值。 详见[前端接入手册](PHASE5_FRONTEND_INTEGRATION.md)。
+
 PR #11 从 feature/phase42-economic-model 指向 #9 的 feature/phase4-backend-integration。DSH 审查基线 7183195，本轮接手 be8153c，接口 1ca4581，性能 7632e3e。研究分支 #12 为 6c68b8c。未改前端、参考实现、DSH 工作树或 Dropbox。当前为本地验证记录，发布与 CI 以 PR 当前提交为准。DSH 的 REQUEST_CHANGES 仍待独立复核，负责人尚未批准合并。
 
 |编号|原等级|复现|原因|处理|证据|状态|

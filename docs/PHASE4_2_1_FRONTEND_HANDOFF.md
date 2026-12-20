@@ -1,5 +1,7 @@
 # Phase 4.2.1 前端联调
 
+> Phase 5.1 沿用契约 1.0。课堂显式请求 summary，省略仍返回 full。候选行为从第 1 年开始提供，summary 有帧汇总和 11 项组级指标。 详见[前端接入手册](PHASE5_FRONTEND_INTEGRATION.md)。
+
 使用 PR #11 的 feature/phase42-economic-model。接口修订 1ca4581，性能版 7632e3e。以该分支最新提交为准。模型 phase4.2，契约 1.0，实现 phase4.2.1-r2。启动前在仓库根目录使用 Python 3.11 以上的虚拟环境。
 
 ```sh

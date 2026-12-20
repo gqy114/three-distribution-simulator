@@ -1,4 +1,6 @@
-# 本地教学服务契约 · phase4.1
+# 本地教学服务契约 · Phase 5.1
+
+> Phase 5.1 沿用契约 1.0。课堂显式请求 summary，省略仍返回 full。候选行为从第 1 年开始提供，summary 有帧汇总和 11 项组级指标。 详见[前端接入手册](PHASE5_FRONTEND_INTEGRATION.md)。
 
 启动后 GET /openapi.json 输出可生成客户端的请求 Schema，/docs 提供交互表单。响应在[原聚合契约](BACKEND_DATA_CONTRACT.md)上增补。参见[虚拟输入](../examples/phase4-test.json)与[引擎实际响应](../examples/phase4-response.json)。均为教学测试，非统计数据。
 
@@ -73,3 +75,7 @@ recommended 只作显示，autoApplyRecommendation=false，referenceOnly.kind �
 ## Phase 4.2.1
 
 [联调契约](PHASE4_2_1_FRONTEND_HANDOFF.md)列出条件必填项与 11 个组级行为字段。候选年度从第 1 年开始提供 groups[].behavior。先检查 behaviorAvailable，缺失时查看 behaviorReason。推荐值只展示。
+
+## Phase 5.1 错误定位
+
+422 仍为 error.code、field、message 和 details。字段路径带作用域及数组下标，如 policy.rates.2。逐户表只指向表名，不回显用户编号。新增 INVALID_DONATION_AMOUNT、INVALID_DONATION_INTENSITY、INVALID_MEDICAL_STANDARD 和税率类型 INVALID_PARAMETER_TYPE。合法数字的范围与顺序仍分别用 INVALID_TAX_RATE_RANGE、INVALID_TAX_RATE_ORDER。

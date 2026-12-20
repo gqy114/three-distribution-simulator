@@ -30,4 +30,4 @@
 
 ## Phase 4.2 复审修订（待审查）
 
-收益计提口径可独立选。net 为有符号历史模式，net_wealth 为非负截断推荐。税基分列须显式启用候选包，免征额年率必填。recommended 不作为默认值，测试组合也不作为基准。参见[验收与研究边界](PHASE4_2_FINAL_REVIEW.md)。
+收益计提口径可独立选。net 为有符号历史模式，net_wealth 为非负截断推荐。税基分列须显式启用候选包，仅显式启用 exemption_indexed=true 时免征额年率必填。recommended 不作为默认值，测试组合也不作为基准。参见[验收与研究边界](PHASE4_2_FINAL_REVIEW.md)。

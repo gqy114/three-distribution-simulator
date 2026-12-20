@@ -93,7 +93,11 @@ class Baselines:
             + len(sample) * (baseline.years + 1) * 768
             > 256 * 1024**2
         ):
-            self.paths.popitem(last=False)
+            evicted, _ = self.paths.popitem(last=False)
+            # 淘汰基准时同步释放它的不可变响应，防止死条目挤占字节预算。
+            for response_key in list(self.responses):
+                if self.responses[response_key][0] == evicted:
+                    del self.responses[response_key]
         self.paths[key] = path
         return path, "miss"
 

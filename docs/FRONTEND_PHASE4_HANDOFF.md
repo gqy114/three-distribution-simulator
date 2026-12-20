@@ -1,5 +1,7 @@
 # 前端联调 · Phase 4.1
 
+> Phase 5.1 沿用契约 1.0。课堂显式请求 summary，省略仍返回 full。候选行为从第 1 年开始提供，summary 有帧汇总和 11 项组级指标。 详见[前端接入手册](PHASE5_FRONTEND_INTEGRATION.md)。
+
 安装 Python 3.11 或更高版本，在 PR #9 仓库根目录用 PowerShell 运行。仅本机，开发页面使用 localhost 或 127.0.0.1 的 5173 端口。
 
 ```powershell
