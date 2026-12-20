@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent } from "react";
 import { DATA_CAPABILITY_CONFIG, quantizeDifference } from "./domain/dataCapabilities";
+import { differenceText } from "./domain/differenceDisplay";
 import {
   formatShare,
   hasVisualizableWealthShares,
@@ -19,6 +20,7 @@ interface DistributionProps {
   layout: CompareView;
   theme: Theme;
   interaction: GroupInteraction;
+  playing?: boolean;
 }
 
 // 后端明确声明净财富口径时，金额字段必须与 wealthShare 使用同一口径。
@@ -127,15 +129,13 @@ function mix(from: number, to: number, progress: number) {
 
 function effectText(delta: number) {
   const difference = quantizeDifference(delta, 0, DATA_CAPABILITY_CONFIG.shareDisplayStep);
-  if (difference.direction === 0) return "无差异";
-  return (difference.direction > 0 ? "▲ " : "▼ ") + difference.magnitude.toFixed(1);
+  return differenceText(difference, "百分点", "arrows");
 }
 
 function shareEffectDescription(delta: number | null) {
   if (delta === null) return "不可用";
   const difference = quantizeDifference(delta, 0, DATA_CAPABILITY_CONFIG.shareDisplayStep);
-  if (difference.direction === 0) return "无差异";
-  return (difference.direction > 0 ? "高出 " : "低出 ") + difference.magnitude.toFixed(1) + " 个百分点";
+  return differenceText(difference, "百分点", "words");
 }
 
 function cakeGeometry(width: number, height: number, totalWealth: number, peak: number) {
@@ -157,10 +157,11 @@ function cutAngles(frame: YearFrame, next: YearFrame, progress: number): Array<r
   });
 }
 
-function CakeCanvas({ frame, next, progress, peak, ghost, theme, interaction, label, angles, onPoint }: {
+function CakeCanvas({ frame, next, progress, peak, ghost, theme, interaction, label, angles, onPoint, suspendHover }: {
   frame: YearFrame; next: YearFrame; progress: number; peak: number; ghost: boolean; theme: Theme; interaction: GroupInteraction; label: string;
   angles: Array<readonly [number, number]>;
   onPoint?: (point: { x: number; y: number; group: number } | null) => void;
+  suspendHover: boolean;
 }) {
   const { active, onHover, onPin } = interaction;
   const displayWealth = mix(totalWan(frame), totalWan(next), progress);
@@ -247,19 +248,24 @@ function CakeCanvas({ frame, next, progress, peak, ghost, theme, interaction, la
 
   return <canvas ref={canvas} className="cake" role="img" aria-label={label}
     onPointerMove={event => {
+      if (suspendHover) return;
       const index = pointedGroup(event);
       onHover(index);
       onPoint?.(index === null ? null : { x: event.clientX, y: event.clientY, group: index });
     }}
     onPointerLeave={() => { onHover(null); onPoint?.(null); }}
-    onPointerDown={event => { const index = pointedGroup(event); if (index !== null) onPin(index); }} />;
+    onPointerDown={event => { if (suspendHover) return; const index = pointedGroup(event); if (index !== null) onPin(index); }} />;
 }
 
-export function WealthChart({ worlds, year, progress, layout, theme, interaction }: DistributionProps) {
+export function WealthChart({ worlds, year, progress, layout, theme, interaction, playing = false }: DistributionProps) {
   const { active, pinned, onHover, onPin } = interaction;
   const [cakeMode, setCakeMode] = useState<"share" | "amount">("share");
   const [point, setPoint] = useState<{ x: number; y: number; group: number } | null>(null);
   const card = useRef<HTMLDivElement>(null);
+  const dismissHover = useCallback(() => {
+    setPoint(null);
+    onHover(null);
+  }, [onHover]);
   useLayoutEffect(() => {
     if (!point || !card.current) return;
     const place = () => {
@@ -275,11 +281,33 @@ export function WealthChart({ worlds, year, progress, layout, theme, interaction
       card.current.style.top = clamp(top, window.innerHeight - height) + "px";
     };
     place();
-    const observer = new ResizeObserver(place);
+    let frame = 0;
+    const schedulePlace = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(place);
+    };
+    const observer = new ResizeObserver(schedulePlace);
     observer.observe(card.current);
-    window.addEventListener("resize", place);
-    return () => { observer.disconnect(); window.removeEventListener("resize", place); };
+    window.addEventListener("resize", schedulePlace);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", schedulePlace);
+    };
   }, [point]);
+  useEffect(() => {
+    dismissHover();
+  }, [dismissHover, layout, playing, worlds, year]);
+  useEffect(() => {
+    if (!point) return;
+    const clearWhenOutside = () => dismissHover();
+    window.addEventListener("blur", clearWhenOutside);
+    document.documentElement.addEventListener("pointerleave", clearWhenOutside);
+    return () => {
+      window.removeEventListener("blur", clearWhenOutside);
+      document.documentElement.removeEventListener("pointerleave", clearWhenOutside);
+    };
+  }, [dismissHover, point]);
   const amountMode = cakeMode === "amount";
   const frames = worlds.intervention;
   const frame = frames[year];
@@ -327,7 +355,8 @@ export function WealthChart({ worlds, year, progress, layout, theme, interaction
             <h3 className="world-tag"><i aria-hidden="true" />政策干预情景</h3>
             {policyAngles
               ? <CakeCanvas frame={frame} next={next} progress={progress} peak={peak} ghost={false} theme={theme}
-                  interaction={interaction} label={cakeLabel(frame, "政策干预情景")} angles={policyAngles} onPoint={setPoint} />
+                  interaction={interaction} label={cakeLabel(frame, "政策干预情景")} angles={policyAngles}
+                  onPoint={setPoint} suspendHover={playing} />
               : <p className="chart-unavailable" role="status">财富分配图暂不可用：{policyShareReason}。金额、人口、税收与时间轴仍可查看。</p>}
             <p className="cake-reading">{(frame.wealthBasis === "net_wealth" ? "净财富" : "总资产")}{
               policyMultiple === null
@@ -344,18 +373,16 @@ export function WealthChart({ worlds, year, progress, layout, theme, interaction
               const difference = rawDelta === null ? null : quantizeDifference(rawDelta, 0, amountMode
                 ? DATA_CAPABILITY_CONFIG.totalAssetsDisplayStep
                 : DATA_CAPABILITY_CONFIG.shareDisplayStep);
-              const magnitude = difference === null ? "不可用"
-                : amountMode ? money.format(difference.magnitude) + " 万元" : difference.magnitude.toFixed(1);
-              const noDifference = difference?.direction === 0;
+              const summary = difference === null ? "不可用" : differenceText(difference, amountMode ? "万元" : "百分点", "arrows");
+              const description = difference === null ? "不可用" : differenceText(difference, amountMode ? "万元" : "百分点", "words");
               return <button key={entry.code} type="button" style={groupStyle(index, theme)} data-active={index === active} data-direction={difference?.direction ?? 0}
                 aria-pressed={index === pinned} onFocus={() => onHover(index)} onBlur={() => onHover(null)}
                 onPointerEnter={() => onHover(index)} onPointerLeave={() => onHover(null)} onClick={() => onPin(index)}
-                title={entry.label + " 政策效果 " + (difference === null ? "不可用"
-                  : noDifference ? "无差异" : (difference.direction > 0 ? "高出 " : "低出 ") + magnitude + (amountMode ? "" : " 个百分点"))}>
+                title={entry.label + " 政策效果 " + description}>
                 <Avatar index={index} />
                 <span className="effect-group">
                   <span>{entry.label}</span>
-                  <strong>{difference === null ? "不可用" : noDifference ? "无差异" : (difference.direction > 0 ? "▲" : "▼") + magnitude}</strong>
+                  <strong>{summary}</strong>
                 </span>
               </button>;
             })}
@@ -364,7 +391,8 @@ export function WealthChart({ worlds, year, progress, layout, theme, interaction
             <h3 className="world-tag"><i aria-hidden="true" />基准情景</h3>
             {baselineAngles
               ? <CakeCanvas frame={baselineFrame} next={baselineNext} progress={progress} peak={peak} ghost theme={theme}
-                  interaction={interaction} label={cakeLabel(baselineFrame, "基准情景")} angles={baselineAngles} onPoint={setPoint} />
+                  interaction={interaction} label={cakeLabel(baselineFrame, "基准情景")} angles={baselineAngles}
+                  onPoint={setPoint} suspendHover={playing} />
               : <p className="chart-unavailable" role="status">财富分配图暂不可用：{baselineShareReason}。</p>}
             <p className="cake-reading">{(baselineFrame.wealthBasis === "net_wealth" ? "净财富" : "总资产")}{
               baselineMultiple === null
@@ -378,7 +406,8 @@ export function WealthChart({ worlds, year, progress, layout, theme, interaction
         <div className="cake-stage">
           {policyAngles
             ? <CakeCanvas frame={frame} next={next} progress={progress} peak={peak} ghost={false} theme={theme}
-                interaction={interaction} label={cakeLabel(frame, "政策干预情景")} angles={policyAngles} onPoint={setPoint} />
+                interaction={interaction} label={cakeLabel(frame, "政策干预情景")} angles={policyAngles}
+                onPoint={setPoint} suspendHover={playing} />
             : <p className="chart-unavailable" role="status">财富分配图暂不可用：{policyShareReason}。金额、人口、税收与时间轴仍可查看。</p>}
           <div className="cake-reading">{(frame.wealthBasis === "net_wealth" ? "净财富" : "总资产")}{
             policyMultiple === null
@@ -425,7 +454,7 @@ export function WealthChart({ worlds, year, progress, layout, theme, interaction
           <div className="cake-hud-row"><span>政策干预情景</span><b>{formatShare(policyGroup.wealthShare)}</b><em>{perHouseholdText(policyGroup, frame)}</em></div>
           <div className="cake-hud-row"><span>基准情景</span><b>{formatShare(baselineGroup.wealthShare)}</b><em>{perHouseholdText(baselineGroup, baselineFrame)}</em></div>
           <div className="cake-hud-delta" data-direction={difference?.direction ?? 0}>政策效果 {difference === null ? "不可用"
-            : difference.direction === 0 ? "无差异" : (difference.direction > 0 ? "▲ " : "▼ ") + difference.magnitude.toFixed(1) + " 个百分点"}</div>
+            : differenceText(difference, "百分点", "arrows")}</div>
         </div>;
       })()}
     </article>
@@ -573,7 +602,7 @@ export function HouseholdChart({ worlds, year, progress, theme, interaction }: D
       </div>
       <div className="spindle-stage" id="spindle">
         {populationUnavailable
-          ? <p className="chart-unavailable" role="status">人口数据不可用：后端未提供该年的人口数或占比，未以家庭户数替代。</p>
+          ? <p className="chart-unavailable" role="status">当前年份没有可用的人口数据，未以家庭户数替代人口占比。</p>
           : <><canvas ref={canvas} aria-hidden="true" />
         <div className="spindle-labels" aria-label="五个收入组的加权人口与占比，附家庭户数">
           {order.map(index => {

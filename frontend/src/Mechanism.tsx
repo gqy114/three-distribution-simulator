@@ -20,9 +20,12 @@ export const Mechanism = memo(function Mechanism({ worlds, year, layout, classro
   const frame = worlds.intervention[year];
   const baselineFrame = worlds.baseline[year];
   return (
-    <section id="mechanism" className="module mechanism" aria-labelledby="mechanism-title" data-layout={layout}>
+    <section id="mechanism" className="module mechanism" aria-labelledby="mechanism-title">
       <div className="panel-heading">
-        <h2 id="mechanism-title">三次分配资金流</h2>
+        <div>
+          <h2 id="mechanism-title">三次分配资金流</h2>
+          <p className="policy-path"><b>政策干预情景</b> · 基准情景维持干预前规则，不随课堂参数改变</p>
+        </div>
         <span className="year-chip" data-year>第 {frame.year} 年</span>
       </div>
       {layout === "side" ? (

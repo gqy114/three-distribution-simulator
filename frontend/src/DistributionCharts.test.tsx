@@ -96,6 +96,16 @@ describe("收入阶层纺锤", () => {
     expect(screen.queryByText("宽度按家庭户数占比")).toBeNull();
   });
 
+  it("演示数据提供独立标注的模拟人口字段，可直接验证纺锤图", () => {
+    const worlds = demoWorldFrames(CLASSROOM_DEFAULTS);
+    expect(worlds.intervention.every(frame => frame.groups.every(group =>
+      group.populationAvailable === true
+      && group.populationShareAvailable === true
+      && typeof group.population === "number"
+      && typeof group.populationShare === "number"))).toBe(true);
+    expect(worlds.intervention[20].groups.reduce((sum, group) => sum + (group.populationShare ?? 0), 0)).toBeCloseTo(1, 10);
+  });
+
   it("按 populationShare 展示宽度和人口，户数只作为辅助信息", () => {
     render(
       <HouseholdChart

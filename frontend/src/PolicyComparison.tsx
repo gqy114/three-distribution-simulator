@@ -1,5 +1,6 @@
 import { DATA_CAPABILITY_CONFIG, detectWorldCapabilities, quantizeDifference } from "./domain/dataCapabilities";
 import type { DataCapabilities, QuantizedDifference } from "./domain/dataCapabilities";
+import { differenceText } from "./domain/differenceDisplay";
 import { isAffected, NO_POLICY_EFFECT, observationYear, referenceYear } from "./domain/timeline";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { EFFECT_METRICS, LAST_YEAR, effectPoints, metricRawDifference, metricValue, money, percent } from "./data";
@@ -36,24 +37,19 @@ function RollingNumber({ value, format, reducedMotion }: {
   return <span className="pe-rolling">{format(display)}</span>;
 }
 
-function differenceMagnitude(difference: QuantizedDifference, unit: "百分点" | "万元") {
-  return unit === "万元"
-    ? money.format(difference.magnitude) + " 万元"
-    : difference.magnitude.toFixed(1) + " 个百分点";
-}
-
 function DifferenceCell({ difference, unit, reducedMotion }: {
   difference: QuantizedDifference | null;
   unit: "百分点" | "万元";
   reducedMotion: boolean;
 }) {
   if (!difference) return <span className="pe-delta" data-direction="0">不可用</span>;
-  if (difference.direction === 0) return <span className="pe-delta" data-direction="0">无差异</span>;
+  if (difference.direction === 0) {
+    return <span className="pe-delta" data-direction="0">{differenceText(difference, unit, "arrows")}</span>;
+  }
   const positive = difference.direction > 0;
-  const magnitude = differenceMagnitude(difference, unit);
   return (
     <span className="pe-delta" data-direction={positive ? "1" : "-1"}>
-      <span className="pe-sr">{(positive ? "高出 " : "低出 ") + magnitude}</span>
+      <span className="pe-sr">{differenceText(difference, unit, "words")}</span>
       <span aria-hidden="true">
         {positive ? "▲" : "▼"} <RollingNumber value={difference.magnitude} format={value => unit === "万元" ? money.format(value) + " 万元" : value.toFixed(1) + " 个百分点"} reducedMotion={reducedMotion} />
       </span>
@@ -78,9 +74,18 @@ function EffectSparkline({ frames, metric, label, year, intervention }: {
   useEffect(() => {
     const node = wrapRef.current;
     if (!node) return;
-    const observer = new ResizeObserver(entries => setWidth(entries[0].contentRect.width));
+    let frame = 0;
+    let latestWidth = 0;
+    const observer = new ResizeObserver(entries => {
+      latestWidth = entries[0].contentRect.width;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => setWidth(latestWidth));
+    });
     observer.observe(node);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
   }, []);
   const values = useMemo(() => effectPoints(frames, metric), [frames, metric]);
   const descriptor = EFFECT_METRICS.find(item => item.id === metric)!;
@@ -126,9 +131,7 @@ function EffectSparkline({ frames, metric, label, year, intervention }: {
     : null;
   const deltaText = currentDifference === null
     ? "不可用"
-    : currentDifference.direction === 0
-      ? "无差异"
-      : (currentDifference.direction > 0 ? "高出 " : "低出 ") + differenceMagnitude(currentDifference, descriptor.unit);
+    : differenceText(currentDifference, descriptor.unit, "words");
   return (
     <div className="pe-spark" ref={wrapRef}>
       <p className="pe-spark-caption">政策效果随时间 · {label}<span>单位：{descriptor.unit}</span></p>
@@ -168,11 +171,10 @@ interface Props {
   onYear: (year: number) => void;
   reducedMotion: boolean;
   active: number | null;
-  adjustment: string | null;
   capabilities?: DataCapabilities;
 }
 
-export function PolicyComparison({ frames, year, intervention, basis, onBasis, onYear, reducedMotion, active, adjustment, capabilities }: Props) {
+export function PolicyComparison({ frames, year, intervention, basis, onBasis, onYear, reducedMotion, active, capabilities }: Props) {
   const [metric, setMetric] = useState<EffectMetric>("lowWealth");
   const dataCapabilities = capabilities ?? detectWorldCapabilities(frames);
   const mode = basis === "before" && intervention !== null ? "before" : "baseline";
@@ -212,7 +214,6 @@ export function PolicyComparison({ frames, year, intervention, basis, onBasis, o
                 onClick={() => onYear(jump.target)}><span className="jump-full">{jump.label}</span><span className="jump-short">{jump.short}</span></button>)}
           </div>}
       </div>
-      {adjustment && <p className="pe-adjustment" role="status">本次调整：{adjustment}。</p>}
       {!policyActive ? (
         <p className="pe-idle">{idleText}</p>
       ) : (
@@ -255,6 +256,9 @@ export function PolicyComparison({ frames, year, intervention, basis, onBasis, o
               })}
             </tbody>
           </table>
+          <p className="pe-precision-note">
+            政策效果由未舍入的原始结果相减后再显示，末位可能与表中两个情景的展示值略有差异。
+          </p>
           {selected.kind === "totalAssets" && !dataCapabilities.totalAssetsVaries
             ? <p className="pe-spark-neutral">当前数据中，政策干预情景不改变家庭总资产总量。</p>
             : <EffectSparkline frames={frames} metric={selected.id} label={selected.label} year={year} intervention={intervention} />}

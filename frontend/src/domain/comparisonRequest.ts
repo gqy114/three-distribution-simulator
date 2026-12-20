@@ -94,6 +94,7 @@ export function buildComparisonRequest(
   }
   const donationYuan = finiteNonNegative(input.classroom.amount, "基准捐赠金额");
   const strength = finiteNonNegative(input.classroom.strength, "慈善捐赠力度");
+  if (strength > 2) throw new Error("慈善捐赠力度必须在 0 至 2 倍之间");
   const validationIssues = validateTaxBrackets(input.taxBrackets);
   const rates = policyRates(
     input,

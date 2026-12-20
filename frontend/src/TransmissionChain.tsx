@@ -1,6 +1,7 @@
 import { DATA_CAPABILITY_CONFIG, quantizeDifference } from "./domain/dataCapabilities";
 import { CONDUCTION_NODES, readConductionValue } from "./domain/conduction";
 import type { ConductionNodeId } from "./domain/conduction";
+import { differenceText as formatDifference } from "./domain/differenceDisplay";
 import { GROUPS, money, percent } from "./data";
 import type { WorldFrames } from "./data";
 
@@ -24,13 +25,10 @@ function differenceText(policy: number, baseline: number, kind: "rate" | "money"
     baselineValue,
     kind === "rate" ? DATA_CAPABILITY_CONFIG.shareDisplayStep : DATA_CAPABILITY_CONFIG.totalAssetsDisplayStep,
   );
-  if (difference.direction === 0) return { text: "无差异", direction: 0 };
-  const magnitude = kind === "rate"
-    ? difference.magnitude.toFixed(1) + " 个百分点"
-    : money.format(difference.magnitude) + " 万元";
+  const displayDirection = difference.belowResolution ? 0 : difference.direction;
   return {
-    text: (difference.direction > 0 ? "+" : "−") + magnitude,
-    direction: difference.direction,
+    text: formatDifference(difference, kind === "rate" ? "百分点" : "万元", "signed"),
+    direction: displayDirection,
   };
 }
 

@@ -9,7 +9,7 @@
 - 普通课堂默认请求为 3000 户、50 年、`output_level: "summary"`、`cache: true`、`seed: 42`、`mode: "ordinary"`。完整导出或逐户追踪按需显式选择 `full`。
 - 正式构建没有 loader、请求失败或载荷校验失败时显示“数据不可用”或“后端计算失败”，不回退演示数据。
 - 只有显式开发模式且未注入 loader 时才显示“开发预览 · 演示数据”。离线单文件 Demo 只展示界面和交互，不能作为正式课堂计算依据。
-- 请求期间区分首次计算、重新计算、保留的上一次有效结果和请求失败。重新计算期间旧图表标记为 `stale`，并明确说明它尚未反映最新参数。
+- 请求期间区分首次计算、重新计算、保留的上一次有效结果和请求失败。参数变化后，标记为 `stale` 的旧结果会从课堂画面隐藏，直到新参数结果可用，避免新情景标题与旧数据错配；同一参数重试时可保留与当前输入一致的结果并明确提示。
 
 ## 课堂联调样本
 
@@ -24,7 +24,7 @@
 | 前端输入 | API 字段 | 说明 |
 | --- | --- | --- |
 | `classroom.scenario` | `policy` 是否存在变化项 | `baseline` 时 `policy: {}`，两条情景沿用同一模型基准规则；这不表示模型没有所得税、社保或公益捐赠。`redistribution` 提交税率及已完整录入的门槛；`donation` 还提交 `intensity`。 |
-| `classroom.strength` | `policy.intensity`（仅 `donation`） | 本轮按任务映射原值透传，不在传输层按百分数再除 100。 |
+| `classroom.strength` | `policy.intensity`（仅 `donation`） | 课堂滑块范围为 0～2 倍，1 倍为基准；原值透传，不按百分数换算。该范围是界面输入约定，不代表已确认的经济参数范围。 |
 | `classroom.amount` | `baseline.donation_yuan` | 单位元/户/年；不能放入 `policy`。 |
 | `classroom.intervention` | `intervention_year` | 原值透传，不额外加减 1。`N` 表示第 `N` 年末及以前沿用模型基准规则，第 `N+1` 年末是首个可能受影响的快照。 |
 | `taxBrackets[0..4].rate` | `policy.rates` 或模型基准 `rates` | 内部已是 0～1 比率，不再除 100；五档必须严格递增。 |
@@ -34,7 +34,7 @@
 
 请求不发送 `tax0`～`tax4`、`tax0Limit`～`tax3Limit`、`strength`、`amount`、`intervention`、`recommendedValue` 等 UI 或展示别名；这些名称只用于前端输入和界面说明。
 
-`strength` 与 `intensity` 的口径需要继续核对：后端把 `intensity` 定义为非负倍数，`1` 表示一倍；界面当前仍以 `%` 显示 `strength`。本轮不自行增加另一套经济换算，待教师和 UI 修改确认后再统一文案或映射。
+后端把 `intensity` 定义为非负倍数，`1` 表示一倍。课堂滑块以 0～2 倍显示并直接传入该字段；最终模型取值范围和参数依据仍待老师确认，不应把界面滑块边界解释为已确认的经济规则。
 
 ## 年度响应
 

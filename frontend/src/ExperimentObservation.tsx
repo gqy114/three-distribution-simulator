@@ -1,21 +1,22 @@
 import { DATA_CAPABILITY_CONFIG, detectWorldCapabilities, quantizeDifference } from "./domain/dataCapabilities";
 import type { DataCapabilities, QuantizedDifference } from "./domain/dataCapabilities";
+import { differenceText } from "./domain/differenceDisplay";
 import { firstAffectedYear, isAffected, NO_POLICY_EFFECT } from "./domain/timeline";
-import { effectPoints, money, wealthShareUnavailableReason } from "./data";
+import { effectPoints, wealthShareUnavailableReason } from "./data";
 import type { WorldFrames } from "./data";
 
 const LIMITATION = "这是教学模拟结果，取决于所选参数和模型假设。";
 
 function shareClause(label: string, difference: QuantizedDifference | null, reason: string | null) {
   if (difference === null) return label + "不可用" + (reason ? "（" + reason + "）" : "");
-  if (difference.direction === 0) return label + "无差异";
-  return label + (difference.direction > 0 ? "高出 " : "低出 ") + difference.magnitude.toFixed(1) + " 个百分点";
+  return label + differenceText(difference, "百分点", "words");
 }
 
 function totalAssetsClause(difference: QuantizedDifference) {
-  if (difference.direction === 0) return "家庭总资产在当前显示精度下无差异";
-  return "政策干预情景的家庭总资产比基准情景" + (difference.direction > 0 ? "高出 " : "低出 ")
-    + money.format(difference.magnitude) + " 万元";
+  if (difference.direction === 0 && !difference.belowResolution) {
+    return "家庭总资产在当前显示精度下无差异";
+  }
+  return "政策干预情景的家庭总资产比基准情景" + differenceText(difference, "万元", "words");
 }
 
 interface Props {

@@ -116,8 +116,8 @@ export const GROUPS = [
 
 export const SCENARIOS: { id: Scenario; code: string; label: string; description: string }[] = [
   { id: "baseline", code: "A", label: "基准情景", description: "维持干预前规则，政策始终不调整。" },
-  { id: "redistribution", code: "B", label: "再分配", description: "从政策年份起加入所得税与社保医保。" },
-  { id: "donation", code: "C", label: "叠加捐赠", description: "在再分配基础上，从政策年份起加入公益捐赠。" },
+  { id: "redistribution", code: "B", label: "再分配", description: "维持原有制度框架，从政策年份起调整所得税与社保医保。" },
+  { id: "donation", code: "C", label: "叠加捐赠", description: "在 B 的政策调整基础上，从同一政策年份起调整高收入家庭的公益捐赠。" },
 ];
 
 export const STAGES = [
@@ -141,7 +141,7 @@ export function availableClassQuestions(totalAssetsVaries: boolean): ClassroomQu
 }
 
 export { LAST_YEAR } from "./domain/timeline";
-export const CLASSROOM_DEFAULTS: ClassroomSettings = { scenario: "donation", strength: 50, amount: 5000, intervention: 15 };
+export const CLASSROOM_DEFAULTS: ClassroomSettings = { scenario: "donation", strength: 1, amount: 5000, intervention: 15 };
 
 // 演示人口夹具只服务开发预览，明确不是正式人口统计。人口数与户数分开计算。
 export const DEMO_PERSONS_PER_HOUSEHOLD = [2.6, 2.4, 2.2, 2, 1.6] as const;
@@ -154,7 +154,7 @@ export function demoTimeline(settings: ClassroomSettings): YearFrame[] {
     const elapsed = yearsActive(year, settings.intervention);
     const activation = 1 - Math.exp(-elapsed / 11);
     const donationIntensity = settings.scenario === "donation"
-      ? settings.strength / 100 * (1 - Math.exp(-settings.amount / 6500))
+      ? settings.strength * (1 - Math.exp(-settings.amount / 6500))
       : 0;
     const response = settings.scenario === "baseline"
       ? (.16 + 0) * (1 - Math.exp(-(year + 1) / 11))
@@ -172,9 +172,9 @@ export function demoTimeline(settings: ClassroomSettings): YearFrame[] {
       Math.round(540 + year * .4 + response * 70),
     ];
     households.push(3000 - households.reduce((sum, value) => sum + value, 0));
-    const totalAssets = assets.reduce((sum, value) => sum + value, 0);
     const populations = households.map((count, index) => count * DEMO_PERSONS_PER_HOUSEHOLD[index]);
     const totalPopulation = populations.reduce((sum, value) => sum + value, 0);
+    const totalAssets = assets.reduce((sum, value) => sum + value, 0);
     const groups = GROUPS.map((group, index) => ({
       ...group,
       assets: assets[index],

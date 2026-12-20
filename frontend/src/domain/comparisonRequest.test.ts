@@ -101,12 +101,13 @@ describe("UI 输入映射为 POST /api/compare 请求", () => {
     expect("donation_yuan" in donation.policy).toBe(false);
   });
 
-  it("strength 直接映射 intensity 倍数语义，不按百分数再换算", () => {
-    const low = buildComparisonRequest(input({ scenario: "donation", strength: 5 }, completeBrackets));
-    const high = buildComparisonRequest(input({ scenario: "donation", strength: 60 }, completeBrackets));
-    expect(low.policy.intensity).toBe(5);
-    expect(high.policy.intensity).toBe(60);
-    expect(high.policy.intensity).not.toBe(0.6);
+  it("课堂 0～2 倍强度原值映射为后端 intensity，1 倍为基准", () => {
+    const low = buildComparisonRequest(input({ scenario: "donation", strength: 0 }, completeBrackets));
+    const baseline = buildComparisonRequest(input({ scenario: "donation", strength: 1 }, completeBrackets));
+    const high = buildComparisonRequest(input({ scenario: "donation", strength: 2 }, completeBrackets));
+    expect(low.policy.intensity).toBe(0);
+    expect(baseline.policy.intensity).toBe(1);
+    expect(high.policy.intensity).toBe(2);
   });
 
   it("实施年份按契约原值透传，不重复加减一年", () => {
@@ -140,6 +141,7 @@ describe("UI 输入映射为 POST /api/compare 请求", () => {
     expect(() => buildComparisonRequest(input({ intervention: 51 }))).toThrow("0 至 50");
     expect(() => buildComparisonRequest(input({ amount: -1 }))).toThrow("非负");
     expect(() => buildComparisonRequest(input({ strength: -1 }))).toThrow("非负");
+    expect(() => buildComparisonRequest(input({ strength: 2.1 }))).toThrow("0 至 2 倍");
   });
 
   it("可按导出场景显式选择 full，但默认课堂请求仍为 summary", () => {

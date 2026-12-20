@@ -56,7 +56,7 @@ function ClassroomControls({ settings, onChange, onReset, onProfessional, resetC
 }) {
   const current = SCENARIOS.find(scenario => scenario.id === settings.scenario)!;
   const { strength } = settings;
-  const strengthLabel = strength <= 30 ? "低" : strength < 70 ? "中" : "高";
+  const strengthLabel = strength <= 0.5 ? "低" : strength < 1.5 ? "中" : "高";
   const donating = settings.scenario === "donation";
   const activeSteps = settings.scenario === "baseline" ? 1 : donating ? 4 : 3;
 
@@ -80,14 +80,14 @@ function ClassroomControls({ settings, onChange, onReset, onProfessional, resetC
         <section className="classroom-field">
           <div className="field-heading">
             <label htmlFor="strength">{CLASSROOM_FIELDS.strength.label}</label>
-            <output id="strength-value" htmlFor="strength">{strengthLabel} · {strength}%</output>
+            <output id="strength-value" htmlFor="strength">{strengthLabel} · {strength.toFixed(1)}×</output>
           </div>
           <input id="strength" className="instrument-slider" type="range" disabled={!donating} value={strength}
             min={CLASSROOM_FIELDS.strength.min} max={CLASSROOM_FIELDS.strength.max} step={CLASSROOM_FIELDS.strength.step}
-            aria-describedby="strength-help" aria-valuetext={strengthLabel + "，" + strength + "%"}
-            style={{ "--progress": strength + "%" } as CSSProperties}
+            aria-describedby="strength-help" aria-valuetext={strengthLabel + "，" + strength.toFixed(1) + " 倍"}
+            style={{ "--progress": Math.min(100, Math.max(0, strength / 2 * 100)) + "%" } as CSSProperties}
             onChange={event => onChange({ ...settings, strength: event.target.valueAsNumber })} />
-          <div className="slider-endpoints" aria-hidden="true"><span>较低</span><span>较高</span></div>
+          <div className="slider-endpoints" aria-hidden="true"><span>0×</span><span>2×</span></div>
           <p id="strength-help" className="helper">{donating ? CLASSROOM_FIELDS.strength.help : "切换到 C 情景后，可观察捐赠力度的影响。"}</p>
         </section>
         {(["amount", "intervention"] as const).map(key => {
@@ -149,18 +149,33 @@ export function App({ loadSimulation }: AppProps = {}) {
   const systemReducedMotion = useReducedMotion();
   const reducedMotion = motionOverride ?? systemReducedMotion;
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
-  const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight);
   useEffect(() => {
-    const updateWidth = () => { setViewportWidth(window.innerWidth); setViewportHeight(window.innerHeight); };
+    const updateWidth = () => setViewportWidth(window.innerWidth);
     window.addEventListener("resize", updateWidth);
     return () => window.removeEventListener("resize", updateWidth);
   }, []);
   const chartFontScale = (presentation ? 1.2 : 1) * Math.max(1, Math.min(1.25, viewportWidth / 1920));
-  // 矮屏下并列图一无法保持可读时自动降级为叠加，两种情景仍然同屏。
-  const compactScreen = !presentation && (viewportHeight < 820 || viewportWidth < 1200);
-  const layout: CompareView = requestedLayout === "side" && compactScreen ? "overlay" : requestedLayout;
+  // 普通模式允许纵向滚动，用户选择的并列、叠加和差值必须如实呈现，不再暗中替换。
+  const layout: CompareView = requestedLayout;
   const [hovered, setHovered] = useState<number | null>(null);
   const [pinned, setPinned] = useState<number | null>(null);
+  const clearHover = useCallback(() => setHovered(null), []);
+  const clearInteraction = useCallback(() => {
+    setHovered(null);
+    setPinned(null);
+  }, []);
+  const handleHover = useCallback((group: number | null) => {
+    if (!playing) setHovered(group);
+  }, [playing]);
+  const handlePin = useCallback((group: number) => {
+    if (playing) return;
+    setPinned(current => current === group ? null : group);
+  }, [playing]);
+  useEffect(() => {
+    // 开场绘制只播放一次；后续切换布局或年份时不再重播整段揭示动画。
+    const timer = window.setTimeout(() => setAnimateTrendIntro(false), 2100);
+    return () => window.clearTimeout(timer);
+  }, []);
   const [question, setQuestion] = useState("lowWealth");
   const [adjustment, setAdjustment] = useState<string | null>(null);
   const [lockHint, setLockHint] = useState(false);
@@ -188,7 +203,7 @@ export function App({ loadSimulation }: AppProps = {}) {
     parameterCapabilities: FRONTEND_FALLBACK_PARAMETER_CAPABILITIES,
   }), [classroom]);
   const simulation = loadSimulation
-    ? backend.dataset
+    ? backend.stale ? null : backend.dataset
     : import.meta.env.DEV ? demoSimulation : null;
   const placeholderWorlds = useMemo<WorldFrames>(() => ({ baseline: [], intervention: [] }), []);
   const worlds = simulation?.frames ?? placeholderWorlds;
@@ -213,8 +228,8 @@ export function App({ loadSimulation }: AppProps = {}) {
   const unwiredModified = modificationCounts.unwired;
   const interaction = {
     active: hovered ?? pinned, pinned,
-    onHover: setHovered,
-    onPin: (group: number) => setPinned(current => current === group ? null : group),
+    onHover: handleHover,
+    onPin: handlePin,
   };
   const selectedGroup = interaction.active ?? 0;
   useEffect(() => {
@@ -237,10 +252,12 @@ export function App({ loadSimulation }: AppProps = {}) {
   }, [selectedGroup, simulation, year]);
   const showFlow = () => {
     setAnimateTrendIntro(false);
+    clearHover();
     setView("flow");
   };
   function updateClassroom(settings: ClassroomSettings) {
     const previous = previousSettings.current;
+    if (settings.scenario !== previous.scenario) clearInteraction();
     const notes: string[] = [];
     if (settings.scenario !== previous.scenario && isParameterWired("scenario", parameterCapabilities)) {
       const next = SCENARIOS.find(item => item.id === settings.scenario)!;
@@ -314,6 +331,7 @@ export function App({ loadSimulation }: AppProps = {}) {
 
   const selectYear = useCallback((next: number) => {
     setPlaying(false);
+    clearHover();
     const bounded = clampTimelinePosition(next);
     const previous = positionRef.current;
     positionRef.current = bounded;
@@ -322,17 +340,19 @@ export function App({ loadSimulation }: AppProps = {}) {
       passedPolicy.current.add(pulseKey);
       setPulse(pulseKey);
     }
-  }, [intervention, pulseKey]);
+  }, [clearHover, intervention, pulseKey]);
 
   const togglePlayback = useCallback(() => {
     if (positionRef.current === LAST_YEAR) {
+      clearInteraction();
       positionRef.current = 0;
       setPosition(0);
       setPlaying(true);
       return;
     }
+    if (!playing) clearInteraction();
     setPlaying(current => !current);
-  }, []);
+  }, [clearInteraction, playing]);
 
   useEffect(() => {
     if (!playing) return;
@@ -435,6 +455,16 @@ export function App({ loadSimulation }: AppProps = {}) {
 
   const frames = worlds.intervention;
   const frame = frames[year];
+  const resultPanels = (
+    <div className="result-row">
+      <PolicyComparison frames={worlds} year={year} intervention={intervention}
+        basis={basis} onBasis={setBasis} onYear={selectYear}
+        reducedMotion={reducedMotion} active={interaction.active}
+        capabilities={capabilities} />
+      <ExperimentObservation frames={worlds} year={year} intervention={intervention} adjustment={adjustment}
+        capabilities={capabilities} />
+    </div>
+  );
 
   return (
     <div className="instrument" data-theme={theme} data-presentation={presentation || undefined} data-motion={reducedMotion ? "reduced" : undefined}>
@@ -492,12 +522,11 @@ export function App({ loadSimulation }: AppProps = {}) {
             <div className="segmented layout-switch" role="group" aria-label="视图布局">
               {([["side", "并列"], ["overlay", "叠加"], ["effect", "差值"]] as const).map(([id, label]) => (
                 <button key={id} type="button" data-layout={id} aria-pressed={requestedLayout === id}
-                  title={id === "side" && compactScreen ? "当前屏幕高度较小，并列自动以叠加显示" : undefined}
-                  onClick={() => { setRequestedLayout(id); if (id === "effect") setView("trend"); }}>{label}</button>
+                  onClick={() => { clearHover(); setRequestedLayout(id); if (id === "effect") setView("trend"); }}>{label}</button>
               ))}
             </div>
             <div className="segmented view-switch" role="group" aria-label="主图视图">
-              <button type="button" data-view="trend" aria-pressed={view === "trend"} onClick={() => setView("trend")}>财富趋势</button>
+              <button type="button" data-view="trend" aria-pressed={view === "trend"} onClick={() => { clearHover(); setView("trend"); }}>财富趋势</button>
               <button type="button" data-view="flow" aria-pressed={view === "flow"} onClick={showFlow}>资金流</button>
             </div>
           </div>
@@ -512,33 +541,38 @@ export function App({ loadSimulation }: AppProps = {}) {
           {!presentation &&
             <ClassroomControls settings={classroom} resetCount={resetCount} onChange={updateClassroom}
               onReset={restoreClassroom} onProfessional={openSettings} />}
-          <section className="charts" aria-label="联动图表" data-flowstrip={presentation && view === "trend" || undefined}>
-            {view === "trend" ? <TrendChart worlds={worlds} layout={layout} year={year} position={position} mode={mode} theme={theme}
-              animateIntro={animateTrendIntro}
-              intervention={intervention} policyPath={intervention === null ? null : policyStage.path.join(" → ")}
-              pulse={pulse === pulseKey} reducedMotion={reducedMotion} fontScale={chartFontScale} interaction={interaction} onYear={selectYear} onMode={setMode} />
-              : <Mechanism worlds={worlds} year={year} layout={layout} classroom={classroom} theme={theme}
+          <section className="charts" aria-label="联动图表" data-view={view} data-flowstrip={presentation && view === "trend" || undefined}>
+            {view === "flow" ? (
+              <Mechanism worlds={worlds} year={year} layout={layout} classroom={classroom} theme={theme}
                 reducedMotion={reducedMotion} interaction={interaction} pulseKey={pulse === pulseKey ? pulseKey : null}
-                funding={simulation?.funding} />}
+                funding={simulation?.funding} />
+            ) : <>
+              <TrendChart worlds={worlds} layout={layout} year={year} position={position} mode={mode} theme={theme}
+                animateIntro={animateTrendIntro}
+                intervention={intervention} policyPath={intervention === null ? null : policyStage.path.join(" → ")}
+                pulse={pulse === pulseKey} playing={playing} reducedMotion={reducedMotion} fontScale={chartFontScale}
+                interaction={interaction} onYear={selectYear} onMode={next => { clearHover(); setMode(next); }} />
             <div className="detail-grid">
               <WealthChart worlds={worlds} year={year} progress={reducedMotion ? 0 : snapshotProgress(position, intervention)}
-                layout={layout} theme={theme} interaction={interaction} />
+                  layout={layout} theme={theme} interaction={interaction} playing={playing} />
               <HouseholdChart worlds={worlds} year={year} progress={reducedMotion ? 0 : snapshotProgress(position, intervention)}
-                layout={layout} theme={theme} interaction={interaction} />
+                  layout={layout} theme={theme} interaction={interaction} playing={playing} />
             </div>
-            <div className="result-row">
-              <PolicyComparison frames={worlds} year={year} intervention={intervention}
-                basis={basis} onBasis={setBasis} onYear={selectYear}
-                reducedMotion={reducedMotion} active={interaction.active} adjustment={adjustment}
-                capabilities={capabilities} />
-              <ExperimentObservation frames={worlds} year={year} intervention={intervention} adjustment={adjustment}
-                capabilities={capabilities} />
-            </div>
-            {presentation && view === "trend" &&
+              {presentation ? resultPanels : (
+                <details className="result-disclosure">
+                  <summary>
+                    <span>政策效果与实验观察</span>
+                    <small>第 {year} 年 · 展开查看逐项指标、年度变化与自动观察</small>
+                  </summary>
+                  {resultPanels}
+                </details>
+              )}
+              {presentation &&
               <section className="module flow-strip" aria-label="精简资金流">
                 <FlowDiagram frame={frame} classroom={classroom} theme={theme} reducedMotion={reducedMotion}
                   interaction={interaction} compact pulseKey={pulse === pulseKey ? pulseKey : null} />
               </section>}
+            </>}
           </section>
         </div>
         <section className="timeline" aria-label="仿真时间轴">

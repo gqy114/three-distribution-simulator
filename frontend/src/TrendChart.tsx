@@ -1,7 +1,8 @@
 import { firstAffectedYear, isAffected, observationYear, policyTimingHint, snapshotProgress } from "./domain/timeline";
 import { DATA_CAPABILITY_CONFIG, quantizeDifference } from "./domain/dataCapabilities";
+import { differenceText } from "./domain/differenceDisplay";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { PointerEvent } from "react";
+import type { MouseEvent as ReactMouseEvent, PointerEvent } from "react";
 import type { LineSeriesOption } from "echarts/charts";
 import type { GridComponentOption } from "echarts/components";
 import type { ComposeOption } from "echarts/core";
@@ -22,6 +23,59 @@ import type { GroupInteraction } from "./visuals";
 type Options = ComposeOption<LineSeriesOption | GridComponentOption>;
 const BASE_GRID = { left: 52, right: 25, top: 26, bottom: 22 };
 
+interface TrendPlotSurfaceProps {
+  options: Options;
+  intro: boolean;
+  ariaLabel: string;
+  onClick: (event: ReactMouseEvent<HTMLDivElement>) => void;
+  onPointerMove: (event: PointerEvent<HTMLDivElement>) => void;
+  onPointerLeave: () => void;
+}
+
+// 每个绘图容器独立管理 ECharts 实例，尺寸观察和销毁都跟随组件真实生命周期。
+function TrendPlotSurface({ options, intro, ariaLabel, onClick, onPointerMove, onPointerLeave }: TrendPlotSurfaceProps) {
+  const host = useRef<HTMLDivElement>(null);
+  const chart = useRef<ReturnType<typeof init> | null>(null);
+
+  useLayoutEffect(() => {
+    const element = host.current;
+    if (!element) return;
+    const instance = init(element, undefined, { renderer: "canvas" });
+    chart.current = instance;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (!element.isConnected) return;
+        const { clientWidth, clientHeight } = element;
+        if (clientWidth && clientHeight && (clientWidth !== instance.getWidth() || clientHeight !== instance.getHeight())) {
+          instance.resize({ width: clientWidth, height: clientHeight });
+        }
+      });
+    });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      instance.dispose();
+      if (chart.current === instance) chart.current = null;
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const instance = chart.current;
+    const element = host.current;
+    if (!instance || !element) return;
+    if (element.clientWidth && element.clientHeight && (element.clientWidth !== instance.getWidth() || element.clientHeight !== instance.getHeight())) {
+      instance.resize({ width: element.clientWidth, height: element.clientHeight });
+    }
+    instance.setOption(options, { replaceMerge: ["series"] });
+  }, [options]);
+
+  return <div ref={host} className="trend-canvas" data-intro={intro || undefined} role="img" aria-label={ariaLabel}
+    onClick={onClick} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave} onPointerCancel={onPointerLeave} />;
+}
+
 function differenceStep(moneyMode: boolean) {
   return moneyMode ? DATA_CAPABILITY_CONFIG.totalAssetsDisplayStep : DATA_CAPABILITY_CONFIG.shareDisplayStep;
 }
@@ -29,11 +83,7 @@ function differenceStep(moneyMode: boolean) {
 function deltaLabel(delta: number | null, moneyMode: boolean, arrows = false) {
   if (delta === null) return "不可用";
   const difference = quantizeDifference(delta, 0, differenceStep(moneyMode));
-  if (difference.direction === 0) return "无差异";
-  const magnitude = moneyMode
-    ? money.format(difference.magnitude) + " 万元"
-    : difference.magnitude.toFixed(1) + " 个百分点";
-  return (arrows ? difference.direction > 0 ? "▲ " : "▼ " : difference.direction > 0 ? "+" : "−") + magnitude;
+  return differenceText(difference, moneyMode ? "万元" : "百分点", arrows ? "arrows" : "signed");
 }
 
 function differenceDirection(delta: number | null, moneyMode: boolean) {
@@ -54,12 +104,13 @@ interface TrendProps {
   intervention: number | null;
   policyPath: string | null;
   pulse: boolean;
+  playing: boolean;
   interaction: GroupInteraction;
   onMode: (mode: ChartMode) => void;
   onYear: (year: number) => void;
 }
 
-export function TrendChart({ worlds, layout, year, position, mode, theme, animateIntro, reducedMotion, fontScale, intervention, policyPath, pulse, interaction, onMode, onYear }: TrendProps) {
+export function TrendChart({ worlds, layout, year, position, mode, theme, animateIntro, reducedMotion, fontScale, intervention, policyPath, pulse, playing, interaction, onMode, onYear }: TrendProps) {
   const { active, pinned, onHover, onPin } = interaction;
   const frames = worlds.intervention;
   const baselineFrames = worlds.baseline;
@@ -90,14 +141,41 @@ export function TrendChart({ worlds, layout, year, position, mode, theme, animat
       card.current.style.top = clamp(top, window.innerHeight - height) + "px";
     };
     place();
-    const observer = new ResizeObserver(place);
+    let frame = 0;
+    const schedulePlace = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(place);
+    };
+    const observer = new ResizeObserver(schedulePlace);
     observer.observe(card.current);
-    window.addEventListener("resize", place);
+    window.addEventListener("resize", schedulePlace);
     return () => {
       observer.disconnect();
-      window.removeEventListener("resize", place);
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", schedulePlace);
     };
   }, [point]);
+
+  const dismissHover = useCallback(() => {
+    setPoint(null);
+    onHover(null);
+  }, [onHover]);
+
+  // 播放、年份和比较方式变化后，旧的悬停年份立即失效，避免与时间轴错位。
+  useEffect(() => {
+    dismissHover();
+  }, [dismissHover, intervention, layout, mode, playing, worlds, year]);
+
+  useEffect(() => {
+    if (!point) return;
+    const clearWhenOutside = () => dismissHover();
+    window.addEventListener("blur", clearWhenOutside);
+    document.documentElement.addEventListener("pointerleave", clearWhenOutside);
+    return () => {
+      window.removeEventListener("blur", clearWhenOutside);
+      document.documentElement.removeEventListener("pointerleave", clearWhenOutside);
+    };
+  }, [dismissHover, point]);
 
   const groupMeasure = useCallback((frame: YearFrame, index: number) =>
     moneyMode
@@ -218,7 +296,7 @@ export function TrendChart({ worlds, layout, year, position, mode, theme, animat
     ];
   }, [colors, effectMeasure, focus, frames, intervention, theme]);
 
-  const axisOptions = useCallback((min: number, max: number, name: string, percentAxis: boolean) => ({
+  const axisOptions = useCallback((min: number, max: number, percentAxis: boolean) => ({
     xAxis: {
       type: "value" as const, min: 0, max: LAST_YEAR, interval: 10,
       axisTick: { show: true, lineStyle: { color: colors.grid } }, axisLine: { lineStyle: { color: colors.grid } },
@@ -226,8 +304,7 @@ export function TrendChart({ worlds, layout, year, position, mode, theme, animat
       splitLine: { show: true, lineStyle: { color: colors.grid, opacity: .3 } },
     },
     yAxis: {
-      type: "value" as const, min, max, interval: (max - min) / 4, name,
-      nameTextStyle: { color: colors.text, fontSize: Math.round(18 * fontScale) },
+      type: "value" as const, min, max, splitNumber: 4,
       axisLabel: { color: colors.text, fontSize: Math.round(16 * fontScale), formatter: percentAxis ? "{value}%" : "{value}" },
       axisLine: { show: false }, splitLine: { lineStyle: { color: colors.grid } },
     },
@@ -237,7 +314,7 @@ export function TrendChart({ worlds, layout, year, position, mode, theme, animat
     animation: false,
     textStyle: { fontFamily: "IBM Plex Mono, Microsoft YaHei, PingFang SC, monospace" },
     grid,
-    ...axisOptions(0, stackMax, moneyMode ? "亿元" : "占比", !moneyMode),
+    ...axisOptions(0, stackMax, !moneyMode),
     series: stackSeries(world, key, ghost),
   }), [axisOptions, grid, moneyMode, stackMax, stackSeries]);
 
@@ -245,7 +322,7 @@ export function TrendChart({ worlds, layout, year, position, mode, theme, animat
     animation: false,
     textStyle: { fontFamily: "IBM Plex Mono, Microsoft YaHei, PingFang SC, monospace" },
     grid,
-    ...axisOptions(0, stackMax, moneyMode ? "亿元" : "占比", !moneyMode),
+    ...axisOptions(0, stackMax, !moneyMode),
     series: [...stackSeries(frames, "intervention", false), ...overlaySeries],
   }), [axisOptions, frames, grid, moneyMode, overlaySeries, stackMax, stackSeries]);
 
@@ -253,67 +330,11 @@ export function TrendChart({ worlds, layout, year, position, mode, theme, animat
     animation: false,
     textStyle: { fontFamily: "IBM Plex Mono, Microsoft YaHei, PingFang SC, monospace" },
     grid,
-    ...axisOptions(-effectRange, effectRange, moneyMode ? "万元" : "百分点", false),
+    ...axisOptions(-effectRange, effectRange, false),
     series: effectSeries,
   }), [axisOptions, effectRange, effectSeries, grid, moneyMode]);
 
-  const plotRefs = useRef(new Map<string, HTMLDivElement>());
-  const charts = useRef(new Map<string, ReturnType<typeof init>>());
-  const observers = useRef(new Map<string, ResizeObserver>());
-  const bindPlot = useCallback((key: string) => (element: HTMLDivElement | null) => {
-    const previous = plotRefs.current.get(key);
-    if (previous && previous !== element) {
-      charts.current.get(key)?.dispose();
-      charts.current.delete(key);
-      observers.current.get(key)?.disconnect();
-      observers.current.delete(key);
-      plotRefs.current.delete(key);
-    }
-    if (element && !plotRefs.current.has(key)) {
-      plotRefs.current.set(key, element);
-      const instance = init(element, undefined, { renderer: "canvas" });
-      charts.current.set(key, instance);
-      // 容器尺寸变化（窗口缩放、视图切换）时同步重设画布，保证曲线铺满横轴。
-      const observer = new ResizeObserver(() => {
-        const { clientWidth, clientHeight } = element;
-        if (clientWidth && clientHeight && (clientWidth !== instance.getWidth() || clientHeight !== instance.getHeight())) {
-          instance.resize({ width: clientWidth, height: clientHeight });
-        }
-      });
-      observer.observe(element);
-      observers.current.set(key, observer);
-    }
-  }, []);
-
-  useEffect(() => () => {
-    for (const instance of charts.current.values()) instance.dispose();
-    for (const observer of observers.current.values()) observer.disconnect();
-    charts.current.clear();
-    observers.current.clear();
-    plotRefs.current.clear();
-  }, []);
-
-  useEffect(() => {
-    const apply = (key: string, options: Options) => {
-      const instance = charts.current.get(key);
-      if (!instance) return;
-      const element = plotRefs.current.get(key)!;
-      if (element.clientWidth && element.clientHeight && (element.clientWidth !== instance.getWidth() || element.clientHeight !== instance.getHeight())) {
-        instance.resize({ width: element.clientWidth, height: element.clientHeight });
-      }
-      instance.setOption(options, { replaceMerge: ["series"] });
-    };
-    if (layout === "side") {
-      apply("intervention", sideOptions(frames, "intervention", false));
-      apply("baseline", sideOptions(baselineFrames, "baseline", true));
-    } else if (layout === "overlay") {
-      apply("single", overlayOptions);
-    } else {
-      apply("single", effectOptions);
-    }
-  }, [baselineFrames, layout, frames, sideOptions, overlayOptions, effectOptions]);
-
-  function locate(event: PointerEvent<HTMLDivElement> | React.MouseEvent<HTMLDivElement>) {
+  function locate(event: PointerEvent<HTMLDivElement> | ReactMouseEvent<HTMLDivElement>) {
     const box = event.currentTarget.getBoundingClientRect();
     const x = (event.clientX - box.left - grid.left) / (box.width - grid.left - grid.right);
     const y = (event.clientY - box.top - grid.top) / (box.height - grid.top - grid.bottom);
@@ -371,23 +392,34 @@ export function TrendChart({ worlds, layout, year, position, mode, theme, animat
       {intervention !== null && world !== "baseline" && layout !== "effect" && <div className="policy-periods" aria-hidden="true" style={{ inset: plotInset }}>
         <div className="policy-before" style={{ width: eventYear / LAST_YEAR * 100 + "%" }} />
       </div>}
-      <div ref={bindPlot(key)} className="trend-canvas" data-intro={animateIntro && !reducedMotion || undefined}
-        role="img" aria-label={world === "baseline" ? "基准情景的五组资产趋势，虚线表示。" : layout === "effect" ? "政策效果趋势：政策干预情景减基准情景，零线之上表示政策后更多。" : "政策干预情景的五组资产趋势。点击图层或图例高亮收入组。"}
+      <TrendPlotSurface
+        options={key === "intervention" && layout === "side"
+          ? sideOptions(frames, "intervention", false)
+          : key === "baseline" && layout === "side"
+            ? sideOptions(baselineFrames, "baseline", true)
+            : layout === "overlay" ? overlayOptions : effectOptions}
+        intro={animateIntro && !reducedMotion}
+        ariaLabel={world === "baseline" ? "基准情景的五组资产趋势，虚线表示。" : layout === "effect" ? "政策效果趋势：政策干预情景减基准情景，零线之上表示政策后更多。" : "政策干预情景的五组资产趋势。点击图层或图例高亮收入组。"}
         onClick={event => {
           const hit = locate(event);
           if (!hit) return;
           if (hit.group >= 0 && layout !== "effect") onPin(hit.group);
           else onYear(hit.index);
         }}
-        onPointerLeave={() => { setPoint(null); onHover(null); }}
         onPointerMove={event => {
+          if (playing) return;
           const hit = locate(event);
           setPoint(hit ? { x: event.clientX, y: event.clientY, year: hit.index } : null);
           onHover(hit && hit.group >= 0 && layout !== "effect" ? hit.group : null);
-        }} />
-      {intervention !== null && <div className="policy-axis-label" style={{ insetInline: `${grid.left}px ${grid.right}px` }}>
+        }}
+        onPointerLeave={dismissHover}
+      />
+      {intervention !== null && <div className="policy-axis-label" style={{ insetInline: `${grid.left}px ${grid.right}px`, top: `${grid.top + 14}px` }}>
         <span style={{ left: `clamp(3.6rem, ${intervention / LAST_YEAR * 100}%, calc(100% - 3.6rem))` }} title={policyTimingHint(intervention)}>政策 · 第 {intervention} 年起</span>
       </div>}
+      <span className="trend-axis-unit" style={{ right: grid.right + 6 + "px" }}>
+        纵轴：{layout === "effect" ? (moneyMode ? "万元" : "百分点") : moneyMode ? "亿元" : "占比 %"}
+      </span>
       {intervention !== null && pulse && !reducedMotion && world !== "baseline" && <span key={intervention + key} className="policy-pulse" aria-hidden="true" style={{
         left: `calc(${grid.left}px + (100% - ${grid.left + grid.right}px) * ${firstAffectedYear(intervention) / LAST_YEAR})`,
         top: `calc(${grid.top}px + (100% - ${grid.top + grid.bottom}px) * ${1 - eventLevel})`,
@@ -407,7 +439,7 @@ export function TrendChart({ worlds, layout, year, position, mode, theme, animat
   );
 
   return (
-    <article className="module trend-panel" data-layout={layout}>
+    <article className="module trend-panel" data-layout={layout} onPointerLeave={dismissHover} onPointerCancel={dismissHover}>
       <div className="panel-heading">
         <div><h2>{layout === "effect" ? "政策效果 · " + GROUPS[focus].label : "财富长期演化"}</h2>
           {policyPath && intervention !== null && layout !== "effect" && <p className="policy-path"><b>{!isAffected(year, intervention) ? "第 " + intervention + " 年起" : "政策路径"}</b> {policyPath}</p>}
