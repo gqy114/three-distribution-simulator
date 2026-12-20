@@ -37,6 +37,23 @@ function withPopulation(worlds: WorldFrames): WorldFrames {
   };
 }
 
+function withoutPopulation(worlds: WorldFrames): WorldFrames {
+  const removePopulation = (frame: WorldFrames["baseline"][number]) => ({
+    ...frame,
+    groups: frame.groups.map(group => ({
+      ...group,
+      population: null,
+      populationShare: null,
+      populationAvailable: false,
+      populationShareAvailable: false,
+    })),
+  });
+  return {
+    baseline: worlds.baseline.map(removePopulation),
+    intervention: worlds.intervention.map(removePopulation),
+  };
+}
+
 function withNetWealth(worlds: WorldFrames): WorldFrames {
   const netWealth = [1000, 2000, 3000, 4000, 5000];
   const addNetWealth = (frame: WorldFrames["baseline"][number]) => {
@@ -64,7 +81,7 @@ describe("收入阶层纺锤", () => {
   it("没有人口字段时显示不可用，不回退家庭户数占比", () => {
     render(
       <HouseholdChart
-        worlds={demoWorldFrames(CLASSROOM_DEFAULTS)}
+        worlds={withoutPopulation(demoWorldFrames(CLASSROOM_DEFAULTS))}
         year={20}
         progress={0}
         layout="side"
@@ -75,6 +92,16 @@ describe("收入阶层纺锤", () => {
 
     expect(screen.getByRole("status").textContent).toContain("未以家庭户数替代");
     expect(screen.queryByText("宽度按家庭户数占比")).toBeNull();
+  });
+
+  it("演示数据提供独立标注的模拟人口字段，可直接验证纺锤图", () => {
+    const worlds = demoWorldFrames(CLASSROOM_DEFAULTS);
+    expect(worlds.intervention.every(frame => frame.groups.every(group =>
+      group.populationAvailable === true
+      && group.populationShareAvailable === true
+      && typeof group.population === "number"
+      && typeof group.populationShare === "number"))).toBe(true);
+    expect(worlds.intervention[20].groups.reduce((sum, group) => sum + (group.populationShare ?? 0), 0)).toBeCloseTo(1, 10);
   });
 
   it("按 populationShare 展示宽度和人口，户数只作为辅助信息", () => {

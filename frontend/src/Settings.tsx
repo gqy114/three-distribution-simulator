@@ -3,7 +3,7 @@ import { CLASSROOM_DEFAULTS, SCENARIOS } from "./data";
 import type { ClassroomSettings, Scenario, WorldFrames } from "./data";
 import { DataSourceBadge } from "./DataSourceBadge";
 import type { ConductionNodeId } from "./domain/conduction";
-import { DATA_SOURCE_DESCRIPTIONS } from "./domain/dataCapabilities";
+import { DATA_SOURCE_DESCRIPTIONS, DEMO_POPULATION_DESCRIPTION } from "./domain/dataCapabilities";
 import type { DataCapabilities, DataSource } from "./domain/dataCapabilities";
 import { isParameterWired } from "./domain/parameterCapabilities";
 import type { ParameterCapabilities } from "./domain/parameterCapabilities";
@@ -263,6 +263,7 @@ export function Settings({
             <DataSourceBadge source={source} />
           </div>
           <p>{DATA_SOURCE_DESCRIPTIONS[source]}</p>
+          {source === "demo" && <p>{DEMO_POPULATION_DESCRIPTION}</p>}
           {capabilities.totalAssetsVaries
             ? <p>当前数据中，政策干预情景与基准情景的家庭总资产存在可检测差异，总量问题已开放。</p>
             : source === "demo"

@@ -31,6 +31,7 @@
 .pe-delta[data-direction="1"] { color: var(--effect-pos, #4ade80); }
 .pe-delta[data-direction="-1"] { color: var(--effect-neg, #fb7185); }
 .pe-delta[data-direction="0"] { color: var(--subtle); }
+.pe-precision-note { color: var(--subtle); font-size: var(--fs-aux); line-height: 1.35; }
 [data-theme="projection"] .pe-delta[data-direction="1"] { color: var(--effect-pos, #067647); }
 [data-theme="projection"] .pe-delta[data-direction="-1"] { color: var(--effect-neg, #be123c); }
 .pe-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

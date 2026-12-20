@@ -14,6 +14,7 @@ import {
   isTotalAssetsDifferenceSignificant,
   quantizeDifference,
 } from "./dataCapabilities";
+import { differenceText } from "./differenceDisplay";
 
 function sameWorldsWithPolicyTotal(delta: number, fromYear = 0): WorldFrames {
   const baseline = demoWorldFrames(CLASSROOM_DEFAULTS).baseline;
@@ -45,8 +46,13 @@ describe("数据能力与显示精度", () => {
     expect(isTotalAssetsDifferenceSignificant(10, 1000, config)).toBe(true);
   });
 
-  it("占比和金额都按半个最小显示单位判断无差异", () => {
-    expect(quantizeDifference(10.049, 10, 0.1)).toMatchObject({ direction: 0, magnitude: 0 });
+  it("占比和金额按半个显示单位取整，但非零小差值不写成无差异", () => {
+    const below = quantizeDifference(10.049, 10, 0.1);
+    expect(below).toMatchObject({ direction: 0, magnitude: 0, belowResolution: true, rawDirection: 1 });
+    expect(differenceText(below, "百分点", "arrows")).toBe("增加不足 0.1 个百分点");
+    expect(differenceText(quantizeDifference(9.951, 10, 0.1), "百分点", "words")).toBe("减少不足 0.1 个百分点");
+    expect(differenceText(quantizeDifference(10, 10, 0.1), "百分点", "arrows")).toBe("无差异");
+    expect(differenceText(quantizeDifference(1000.2, 1000, 1), "万元", "arrows")).toBe("增加不足 1 万元");
     expect(quantizeDifference(10.05, 10, 0.1)).toMatchObject({ direction: 1, magnitude: 0.1 });
     expect(quantizeDifference(10, 10.05, 0.1)).toMatchObject({ direction: -1, magnitude: 0.1 });
     expect(quantizeDifference(1000.49, 1000, 1)).toMatchObject({ direction: 0, magnitude: 0 });
@@ -105,7 +111,7 @@ describe("存在显著总量差异时的恢复", () => {
   it("对比表显示金额涨跌和单位，观察文案包含总资产句子", () => {
     const table = renderToStaticMarkup(
       <PolicyComparison frames={worlds} year={20} intervention={15} basis="baseline"
-        onBasis={vi.fn()} onYear={vi.fn()} reducedMotion active={null} adjustment={null}
+        onBasis={vi.fn()} onYear={vi.fn()} reducedMotion active={null}
         capabilities={capabilities} />,
     );
     const totalRow = tableRow(table, "家庭总资产");
@@ -141,5 +147,6 @@ describe("数据来源与说明", () => {
     expect(markup).toContain("数据来源");
     expect(markup).toContain("演示数据");
     expect(markup).toContain("当前演示数据中，政策只改变财富在各收入群体之间的分配比例，不改变家庭总资产。总资产随政策变化的问题，将在接入完整模型后开放。");
+    expect(markup).toContain("演示数据的人口字段按每户 2.8 人模拟生成，只用于验证纺锤图渲染，不代表真实家庭规模或现实统计。");
   });
 });

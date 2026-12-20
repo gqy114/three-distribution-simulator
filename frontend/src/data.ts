@@ -68,8 +68,8 @@ export const GROUPS = [
 
 export const SCENARIOS: { id: Scenario; code: string; label: string; description: string }[] = [
   { id: "baseline", code: "A", label: "基准情景", description: "维持干预前规则，政策始终不调整。" },
-  { id: "redistribution", code: "B", label: "再分配", description: "从政策年份起加入所得税与社保医保。" },
-  { id: "donation", code: "C", label: "叠加捐赠", description: "在再分配基础上，从政策年份起加入公益捐赠。" },
+  { id: "redistribution", code: "B", label: "再分配", description: "维持原有制度框架，从政策年份起调整所得税与社保医保。" },
+  { id: "donation", code: "C", label: "叠加捐赠", description: "在 B 的政策调整基础上，从同一政策年份起调整高收入家庭的公益捐赠。" },
 ];
 
 export const STAGES = [
@@ -94,6 +94,8 @@ export function availableClassQuestions(totalAssetsVaries: boolean): ClassroomQu
 
 export { LAST_YEAR } from "./domain/timeline";
 export const CLASSROOM_DEFAULTS: ClassroomSettings = { scenario: "donation", strength: 50, amount: 5000, intervention: 15 };
+// 演示数据用同一户均人数补出人口字段，只用于验证纺锤图渲染，不代表现实家庭规模。
+const DEMO_PEOPLE_PER_HOUSEHOLD = 2.8;
 
 // 离线教学曲线仅供图表演示。正式情景读取后端结算结果。
 export function demoTimeline(settings: ClassroomSettings): YearFrame[] {
@@ -121,14 +123,23 @@ export function demoTimeline(settings: ClassroomSettings): YearFrame[] {
       Math.round(540 + year * .4 + response * 70),
     ];
     households.push(3000 - households.reduce((sum, value) => sum + value, 0));
+    const population = households.map(count => Math.round(count * DEMO_PEOPLE_PER_HOUSEHOLD * 100) / 100);
+    const totalPopulation = population.reduce((sum, value) => sum + value, 0);
     const totalAssets = assets.reduce((sum, value) => sum + value, 0);
-    const groups = GROUPS.map((group, index) => ({
-      ...group,
-      assets: assets[index],
-      wealthShare: assets[index] / totalAssets,
-      households: households[index],
-      householdShare: households[index] / 3000,
-    }));
+    const groups = GROUPS.map((group, index) => {
+      const modelPeople = population[index];
+      return {
+        ...group,
+        assets: assets[index],
+        wealthShare: assets[index] / totalAssets,
+        households: households[index],
+        householdShare: households[index] / 3000,
+        population: modelPeople,
+        populationShare: modelPeople / totalPopulation,
+        populationAvailable: true,
+        populationShareAvailable: true,
+      };
+    });
     return { year, totalAssets, totalHouseholds: 3000, groups };
   });
 }

@@ -15,9 +15,9 @@ const FLOW_META: Record<FlowKind, { label: string; console: string; projection: 
 };
 
 const ZONE_ORDER = [4, 3, 2, 1, 0];
-const ZONE_RECTS = ZONE_ORDER.map((_, row) => ({ x: 0.012, y: 0.03 + row * 0.188, w: 0.286, h: 0.168 }));
-const GOV_RECT = { x: 0.6, y: 0.16, w: 0.17, h: 0.2 };
-const CHARITY_RECT = { x: 0.6, y: 0.62, w: 0.17, h: 0.2 };
+const ZONE_RECTS = ZONE_ORDER.map((_, row) => ({ x: 0.02, y: 0.1 + row * 0.166, w: 0.27, h: 0.14 }));
+const GOV_RECT = { x: 0.65, y: 0.24, w: 0.21, h: 0.2 };
+const CHARITY_RECT = { x: 0.65, y: 0.67, w: 0.21, h: 0.18 };
 
 interface Path {
   kind: FlowKind;
@@ -29,12 +29,18 @@ interface Path {
 }
 
 const PATHS: Path[] = [
-  { kind: "tax", from: [0.3, 0.114], control: [0.46, 0.1], to: [0.6, 0.22], groups: [3, 4], target: null },
-  { kind: "tax", from: [0.3, 0.302], control: [0.46, 0.28], to: [0.6, 0.28], groups: [3, 4], target: null },
-  { kind: "support", from: [0.6, 0.32], control: [0.46, 0.5], to: [0.3, 0.678], groups: [0, 1], target: 1 },
-  { kind: "support", from: [0.6, 0.36], control: [0.44, 0.72], to: [0.3, 0.866], groups: [0, 1], target: 0 },
-  { kind: "donation", from: [0.3, 0.114], control: [0.46, 0.42], to: [0.6, 0.7], groups: [4], target: null },
-  { kind: "donation", from: [0.77, 0.72], control: [0.9, 0.9], to: [0.3, 0.866], groups: [4, 0], target: 0 },
+  { kind: "tax", from: [0.285, 0.15], control: [0.47, 0.13], to: [0.65, 0.29], groups: [3, 4], target: null },
+  { kind: "tax", from: [0.285, 0.31], control: [0.47, 0.27], to: [0.65, 0.34], groups: [3, 4], target: null },
+  { kind: "support", from: [0.65, 0.38], control: [0.49, 0.67], to: [0.29, 0.68], groups: [0, 1], target: 1 },
+  { kind: "support", from: [0.65, 0.42], control: [0.49, 0.81], to: [0.29, 0.84], groups: [0, 1], target: 0 },
+  { kind: "donation", from: [0.285, 0.19], control: [0.49, 0.44], to: [0.65, 0.72], groups: [4], target: null },
+  { kind: "donation", from: [0.86, 0.75], control: [0.55, 0.955], to: [0.29, 0.84], groups: [4, 0], target: 0 },
+];
+
+const FLOW_LABELS: { kind: FlowKind; x: number; y: number }[] = [
+  { kind: "tax", x: 0.47, y: 0.225 },
+  { kind: "support", x: 0.46, y: 0.62 },
+  { kind: "donation", x: 0.46, y: 0.45 },
 ];
 
 function pointOn(path: Path, t: number, width: number, height: number): [number, number] {
@@ -63,7 +69,6 @@ interface FlowProps {
   interaction: GroupInteraction;
   compact?: boolean;
   pulseKey?: string | null;
-  baseline?: boolean;
 }
 
 function useFlowModel(frame: YearFrame, classroom: ClassroomSettings) {
@@ -75,9 +80,9 @@ function useFlowModel(frame: YearFrame, classroom: ClassroomSettings) {
   }, [frame, classroom]);
 }
 
-export function FlowDiagram({ frame, classroom, theme, reducedMotion, interaction, compact, pulseKey, baseline }: FlowProps) {
+export function FlowDiagram({ frame, classroom, theme, reducedMotion, interaction, compact, pulseKey }: FlowProps) {
   const { active, onHover, onPin } = interaction;
-  const model = useFlowModel(frame, baseline ? { ...classroom, scenario: "baseline" } : classroom);
+  const model = useFlowModel(frame, classroom);
   const hostRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef({ model, active, theme, reducedMotion, compact });
   stateRef.current = { model, active, theme, reducedMotion, compact };
@@ -104,13 +109,13 @@ export function FlowDiagram({ frame, classroom, theme, reducedMotion, interactio
       const elapsed = (now - start) / 1000;
       for (const path of PATHS) {
         const enabled = m.enabled[path.kind];
-        const count = enabled ? 8 : 0;
+        const count = enabled ? 4 : 0;
         const related = act === null || path.groups.includes(act);
         const baseAlpha = !enabled ? 0.14 : related ? 0.9 : 0.3;
         const color = flowColor(path.kind, th);
         context.globalAlpha = baseAlpha;
         context.strokeStyle = color;
-        context.lineWidth = !enabled ? 1 : 1.6;
+        context.lineWidth = !enabled ? 1 : 1.8;
         context.setLineDash(!enabled ? [3, 4] : []);
         context.beginPath();
         context.moveTo(path.from[0] * width, path.from[1] * height);
@@ -134,7 +139,7 @@ export function FlowDiagram({ frame, classroom, theme, reducedMotion, interactio
             const [px, py] = pointOn(path, t, width, height);
             context.globalAlpha = baseAlpha * (0.5 + 0.5 * Math.sin(t * Math.PI));
             context.beginPath();
-            context.arc(px, py, 2.4, 0, Math.PI * 2);
+            context.arc(px, py, 2.2, 0, Math.PI * 2);
             context.fill();
             if (path.target !== null && t > 0.9) {
               const zone = ZONE_RECTS[ZONE_ORDER.indexOf(path.target)];
@@ -161,9 +166,9 @@ export function FlowDiagram({ frame, classroom, theme, reducedMotion, interactio
   const zoneDim = (index: number) => active !== null && index !== active;
 
   return (
-    <div className={"flow-diagram" + (compact ? " compact" : "") + (baseline ? " baseline-world" : "")} data-policy={model.policyOn} ref={hostRef}
-      data-pulse={baseline ? undefined : pulseKey || undefined}>
-      {!baseline && <canvas ref={canvas} className="flow-canvas" aria-hidden="true" />}
+    <div className={"flow-diagram" + (compact ? " compact" : "")} data-policy={model.policyOn} ref={hostRef}
+      data-pulse={pulseKey || undefined}>
+      <canvas ref={canvas} className="flow-canvas" aria-hidden="true" />
       {ZONE_ORDER.map((index, row) => {
         const rect = ZONE_RECTS[row];
         const entry = frame.groups[index];
@@ -181,21 +186,27 @@ export function FlowDiagram({ frame, classroom, theme, reducedMotion, interactio
           </button>
         );
       })}
-      {!baseline && <div className="flow-hub" style={{ left: GOV_RECT.x * 100 + "%", top: GOV_RECT.y * 100 + "%", width: GOV_RECT.w * 100 + "%", height: GOV_RECT.h * 100 + "%" }}>
-        <strong>政府账户</strong><span>所得税 · 社保医保</span>
-      </div>}
-      {!baseline && <div className="flow-hub" style={{ left: CHARITY_RECT.x * 100 + "%", top: CHARITY_RECT.y * 100 + "%", width: CHARITY_RECT.w * 100 + "%", height: CHARITY_RECT.h * 100 + "%" }}>
-        <strong>公益机构</strong><span>公益捐赠</span>
-      </div>}
-      {baseline ? <p className="flow-idle">基准规则资金流</p> : !model.policyOn && <p className="flow-idle">政策影响尚未出现</p>}
-      {!baseline && <div className="flow-legend" aria-label="资金流图例">
+      <div className="flow-hub" style={{ left: GOV_RECT.x * 100 + "%", top: GOV_RECT.y * 100 + "%", width: GOV_RECT.w * 100 + "%", height: GOV_RECT.h * 100 + "%" }}>
+        <strong>政府账户</strong><span>所得税 → 社保医保</span>
+      </div>
+      <div className="flow-hub" style={{ left: CHARITY_RECT.x * 100 + "%", top: CHARITY_RECT.y * 100 + "%", width: CHARITY_RECT.w * 100 + "%", height: CHARITY_RECT.h * 100 + "%" }}>
+        <strong>公益机构</strong><span>公益捐赠 → 支持</span>
+      </div>
+      {!model.policyOn && <p className="flow-idle">{classroom.scenario === "baseline" ? "基准情景：维持干预前规则" : "政策尚未影响，当前与基准情景相同"}</p>}
+      <div className="flow-legend" aria-label="资金流图例">
         {(Object.keys(FLOW_META) as FlowKind[]).map(kind => (
           <span key={kind} style={{ "--flow": flowColor(kind, theme) } as CSSProperties} data-on={model.enabled[kind]}>
             <i aria-hidden="true" />{FLOW_META[kind].label}
           </span>
         ))}
-      </div>}
-      {!baseline && <p className="flow-note">流向示意；粒子数量不代表金额或力度</p>}
+      </div>
+      {FLOW_LABELS.map(label => (
+        <span key={label.kind} className="flow-path-label" data-kind={label.kind}
+          style={{ left: label.x * 100 + "%", top: label.y * 100 + "%", "--flow": flowColor(label.kind, theme) } as CSSProperties}>
+          {FLOW_META[label.kind].label}
+        </span>
+      ))}
+      <p className="flow-note">箭头表示流向；本图不显示金额</p>
     </div>
   );
 }
@@ -203,14 +214,16 @@ export function FlowDiagram({ frame, classroom, theme, reducedMotion, interactio
 function ZoneDots({ frame, index, theme, active }: { frame: YearFrame; index: number; theme: Theme; active: number | null }) {
   const canvas = useCanvas((context, width, height) => {
     context.fillStyle = groupColor(index, theme);
-    const count = frame.groups[index].households;
+    const count = Math.min(18, Math.max(6, Math.round(frame.groups[index].households / 40)));
     const dimmed = active !== null && index !== active;
     for (let point = 0; point < count; point++) {
       const x = scatteredPosition(point, 911 + index * 773);
       const y = scatteredPosition(point, 4301 + index * 1537);
-      const base = 0.3 + (point % 5) * 0.12;
+      const base = 0.18 + (point % 4) * 0.06;
       context.globalAlpha = dimmed ? base * 0.3 : base;
-      context.fillRect(2 + x * (width - 4), 2 + y * (height - 4), 1.6, 1.6);
+      context.beginPath();
+      context.arc(4 + x * (width - 8), 4 + y * (height - 8), 1.1, 0, Math.PI * 2);
+      context.fill();
     }
     context.globalAlpha = 1;
   });
