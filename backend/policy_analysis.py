@@ -203,15 +203,32 @@ def government_and_charity_details(
     )
 
 
-def _changed_parameters(baseline: Scenario, policy: Scenario) -> tuple[str, ...]:
+def _changed_parameters(
+    baseline: Scenario,
+    policy: Scenario,
+    year: int,
+) -> tuple[str, ...]:
     changed = []
     if tuple(baseline.rates) != tuple(policy.rates):
         changed.append("rates")
     if baseline.intensity != policy.intensity:
         changed.append("intensity")
     for name in vars(baseline.rules):
+        if name == "thresholds":
+            continue
         if getattr(baseline.rules, name) != getattr(policy.rules, name):
             changed.append(name)
+    baseline_thresholds = tax_thresholds_for(baseline, year) or ()
+    policy_thresholds = tax_thresholds_for(policy, year) or ()
+    if tuple(baseline_thresholds) != tuple(policy_thresholds):
+        changed.append(
+            "tax_threshold_schedule"
+            if baseline.tax_threshold_schedule is not None
+            or policy.tax_threshold_schedule is not None
+            else "thresholds"
+        )
+    if baseline.donation_amount is not policy.donation_amount:
+        changed.append("donation_amount")
     return tuple(changed)
 
 
@@ -269,14 +286,18 @@ def _diagnose(
     intervention_year: int,
 ) -> tuple[Diagnostic, ...]:
     diagnostics: list[Diagnostic] = []
-    changed = _changed_parameters(baseline, policy)
-    if not changed:
+    changed_by_year = {
+        before.year: _changed_parameters(baseline, policy, before.year)
+        for before in baseline_results
+    }
+    if not any(changed_by_year.values()):
         return ()
     donors = sum(household.group == "high" for household in initial_households)
     recipients = sum(household.group == "low" for household in initial_households)
     first_effect_year = intervention_year + 1
     for before, after in zip(baseline_results, intervention_results):
         year = after.year
+        changed = changed_by_year[year]
         if year <= intervention_year:
             diagnostics.append(Diagnostic(
                 "before_intervention", "info", year, "当前统计年份尚未到政策生效快照。",
@@ -328,9 +349,12 @@ def _diagnose(
         channel_by_parameter = {
             "rates": ("tax",),
             "thresholds": ("tax",),
+            "tax_threshold_schedule": ("tax",),
+            "tax_schedule": ("tax",),
             "tax_base": ("tax",),
             "deduction": ("tax",),
             "intensity": ("donation",),
+            "donation_amount": ("donation",),
             "medical_standard": ("medical",),
             "medical_surplus": ("medical",),
             "charity": ("charity",),

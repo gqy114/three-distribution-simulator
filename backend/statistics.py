@@ -184,6 +184,17 @@ def aggregate_snapshot(
         raise ValueError("debt_half_width must be explicitly configured in [0, 0.30)")
     observations = _observations(year, tuple(rows), debt_half_width, group_assignments)
     count = len(observations)
+    missing_annual_flows = any(
+        getattr(item, field) is None
+        for item in observations
+        for field in ("income", "consumption", "tax", "donation", "medical", "charity")
+    )
+    if year == 0:
+        flow_unavailable_reason = "第0年为初始快照，年度流量尚未发生"
+    elif missing_annual_flows:
+        flow_unavailable_reason = "该快照缺少完整家庭年度流量数据"
+    else:
+        flow_unavailable_reason = None
 
     def weighted_sum(items: tuple[_Observation, ...], field: str, unit: str) -> Metric:
         return _sum_metric(
@@ -193,8 +204,8 @@ def aggregate_snapshot(
         )
 
     def flow_metric(items: tuple[_Observation, ...], field: str, unit: str) -> Metric:
-        if year == 0:
-            return Metric.unavailable(unit, "第0年为初始快照，年度流量尚未发生")
+        if flow_unavailable_reason is not None:
+            return Metric.unavailable(unit, flow_unavailable_reason)
         return weighted_sum(items, field, unit)
 
     weighted_households = _sum_metric(
@@ -235,13 +246,17 @@ def aggregate_snapshot(
         group_income_share = (
             _ratio(group_income.value, income.value, "ratio", "收入占比")
             if group_income.available and income.available
-            else Metric.unavailable("ratio", "收入总量不可用")
+            else Metric.unavailable(
+                "ratio", group_income.reason or income.reason or "收入总量不可用"
+            )
         )
         group_wealth_share = _ratio(group_wealth.value, wealth.value, "ratio", "净财富占比")
         group_mean_income = (
             _ratio(group_income.value, group_households.value, "CNY/household/year", "户均收入")
             if group_income.available
-            else Metric.unavailable("CNY/household/year", "第0年为初始快照，年度流量尚未发生")
+            else Metric.unavailable(
+                "CNY/household/year", group_income.reason or "收入总量不可用"
+            )
         )
         group_mean_wealth = _ratio(
             group_wealth.value, group_households.value, "CNY/household", "户均净财富"
@@ -291,11 +306,14 @@ def aggregate_snapshot(
     income_shares_meaningful = (
         income.available and income.value > 0 and nonnegative_income
     )
-    income_shares_reason = None if income_shares_meaningful else (
-        "第0年为初始快照，年度收入尚未发生" if year == 0 else
-        "总收入非正" if income.value <= 0 else
-        "存在负收入组，不能解释为收入构成占比"
-    )
+    if income_shares_meaningful:
+        income_shares_reason = None
+    elif not income.available:
+        income_shares_reason = income.reason
+    elif income.value <= 0:
+        income_shares_reason = "总收入非正"
+    else:
+        income_shares_reason = "存在负收入组，不能解释为收入构成占比"
     if not income_shares_meaningful:
         groups = [
             replace(

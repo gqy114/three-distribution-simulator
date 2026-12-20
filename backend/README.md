@@ -75,10 +75,10 @@ Codex 维护公共入口、集成及测试；DSH 按根目录 AGENTS.md 和 DSH_
 
 第二阶段是独立于仿真引擎的分析层，不会改写 `HouseholdAgent.group`、税收资格、社保资格、捐赠资格或初始负债。接口入口：
 
-- `backend.statistics.aggregate_snapshot()` 汇总年0初始样本或年末结果；年0年度收入、税、捐赠、消费和转移返回不可用状态，不伪造为零。
+- `backend.statistics.aggregate_snapshot()` 汇总年0初始样本或年末结果；年0年度收入、税、捐赠、消费和转移返回不可用状态，不伪造为零。年1以后的输入若缺少年度流量字段，也整体返回不可用状态，不忽略缺失家庭或按零汇总。
 - `backend.grouping.GroupingConfig` 显式配置 `fixed_initial`、`fixed_threshold` 或 `weighted_quantile`。门槛、目标比例、分位权重口径、同收入边界及更新时间按模式要求提供；未配置时抛出 `ValueError`。分位分组不拆户，并返回实际比例、目标比例及偏差。
 - `backend.grouping.build_group_history()` 同时保留 `initial_group` 与统计用 `current_group`；`mobility_between()` 按稳定家庭 ID 返回 5×5 加权户数及人口迁移矩阵。
-- `backend.policy_analysis.analyze_policy()` 计算按初始阶层追踪和按各路径当前阶层比较的政策效果，并生成资金账户对账及可验证诊断。
+- `backend.policy_analysis.analyze_policy()` 计算按初始阶层追踪和按各路径当前阶层比较的政策效果，并生成资金账户对账及可验证诊断；诊断按年识别 `donation_amount` 和 `tax_threshold_schedule` 变化未改变对应逐户结果等情况。
 - `backend.serialization.build_comparison_payload()` / `serialize_comparison()` 生成聚合 JSON；不含逐户明细，不提供 HTTP 服务。合同细节见 [`docs/BACKEND_DATA_CONTRACT.md`](BACKEND_DATA_CONTRACT.md)。
 - `backend.importers.load_households_csv()` / `load_households_json()` 读取外部明确提供的初始样本。JSON 为顶层对象数组；输入必须包含完整字段，不生成或推定正式样本。
 
