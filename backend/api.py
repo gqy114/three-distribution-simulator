@@ -3,10 +3,13 @@
 import asyncio
 import json
 import logging
+import os
+import re
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from hashlib import sha256
 from threading import BoundedSemaphore, Event, RLock
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -15,14 +18,35 @@ from fastapi.responses import JSONResponse, Response
 
 from .errors import Invalid, classify, validate_request
 from .parameters import PARAMETERS, TEMPLATES, capabilities
+from .presets import SIZES, Expanded, PresetRequest, catalog, expand_request
+from .presets import VERSION as PRESET_VERSION
 from .requests import Batch, Comparison, Interaction, Run
-from .service import VERSION, Baselines, calculate
+from .service import VERSION, Baselines, calculate, request_key
 from .simulation import cancel_event
+
+
+def allowed_origins():
+    configured = os.getenv("TDS_CORS_ORIGINS")
+    if configured is None:
+        return [
+            f"http://{host}:{port}"
+            for host in ("localhost", "127.0.0.1")
+            for port in (5173, 4173)
+        ]
+    origins = [x.strip() for x in configured.split(",") if x.strip()]
+    for origin in origins:
+        if (
+            not re.fullmatch(r"https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?", origin)
+            or urlsplit(origin).port == 0
+        ):
+            raise ValueError("TDS_CORS_ORIGINS 只接受完整的 HTTP(S) 来源")
+    return origins
+
 
 app = FastAPI(title="三次分配教学仿真", version=VERSION)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=allowed_origins(),
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
 )
@@ -61,6 +85,10 @@ async def limit(request: Request, call_next):
 @app.exception_handler(RequestValidationError)
 async def invalid(request, exc):
     first = exc.errors()[0]
+    if request.url.path == "/api/compare/preset":
+        loc = first["loc"]
+        if len(loc) > 1 and loc[1] in ("preset_id", "preset_version"):
+            return error(422, "INVALID_PRESET", "请提供预设编号及版本", loc[1])
     issue = classify(first["loc"], first["type"])
     return error(422, issue.code, issue.message, issue.field)
 
@@ -73,6 +101,21 @@ def encode(req):
             return raw
     validate_request(req)
     result = calculate(req, cache)
+    if isinstance(req, Expanded):
+        key_id, version, checksum = req._identity
+        result["metadata"]["preset"] = {
+            "preset_id": key_id,
+            "preset_version": version,
+            "sample_hash": checksum,
+            "source": "backend.compare",
+        }
+    intensity = getattr(getattr(req, "policy", None), "intensity", None)
+    if intensity is None:
+        intensity = req.baseline.intensity
+    if intensity > 2:
+        result["metadata"]["intensityWarning"] = (
+            f"强度为{intensity:g}倍，超出课堂建议0至2倍，未换算或截断"
+        )
     if key is not None:
         result["cache"] = result.pop("cache")
 
@@ -111,7 +154,7 @@ def _compute(req, flag):
 
 def _join(req):
     # 共享的只有不可变响应字节。跨事件循环也只允许一个线程访问缓存。
-    key = (type(req), sha256(req.model_dump_json(exclude_unset=True).encode()).digest())
+    key = (type(req), sha256(request_key(req).encode()).digest())
     with _lock:
         flight = _active.get(key)
         if flight and not flight.cancel.is_set() and flight.listeners < 4:
@@ -215,6 +258,7 @@ def health():
         "capabilities": [
             "simulate",
             "compare",
+            "presets",
             "interaction",
             "experiments",
             "export",
@@ -264,3 +308,17 @@ def parameters():
             },
         ],
     }
+
+
+@app.get("/api/presets")
+def presets():
+    return catalog()
+
+
+@app.post("/api/compare/preset")
+async def preset_compare(req: PresetRequest, request: Request):
+    if req.preset_id not in SIZES:
+        return error(422, "UNKNOWN_PRESET", "请选择已有预设", "preset_id")
+    if req.preset_version != PRESET_VERSION:
+        return error(422, "UNKNOWN_PRESET_VERSION", "请刷新预设版本", "preset_version")
+    return await execute(expand_request(req), request=request)

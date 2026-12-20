@@ -1,5 +1,7 @@
 # Phase 5.1 前端接入手册
 
+Phase 5.4B 增量见[预设 API](CLASSROOM_PRESET_API.md)和[预览部署及单位映射](PHASE54_FRONTEND_HANDOFF.md)。强度为倍数，旧界面50%应传0.5。
+
 后端分支 feature/phase42-economic-model，独立审查基线 4db35e5。请使用 [PR #11](https://github.com/gqy114/three-distribution-simulator/pull/11) 中包含 Phase 5.1 的提交，旧基线缺少精细错误路径、关联缓存释放及 phase51_fixtures。响应契约 1.0。示例和生成样本仅用于教学联调，不代表真实家庭、正式分布或教师确认参数。
 
 ## 快速启动
@@ -12,7 +14,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m uvicorn backend.api:app --host 127.0.0.1 --port 8000
 ```
 
-另开一个终端，仍在根目录。联调页面来源允许 http://localhost:5173 和 http://127.0.0.1:5173 。正式入口须显式连接 API，不可在网络错误时切换为演示数据。
+另开一个终端，仍在根目录。默认允许 localhost 和 127.0.0.1 的 HTTP 5173 与 4173 来源。正式入口须显式连接 API，不可在网络错误时切换为演示数据。
 
 ```powershell
 $api = "http://127.0.0.1:8000/api"

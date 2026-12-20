@@ -16,6 +16,7 @@ from .simulation import (
     validate_scenario,
 )
 
+INTENSITY_HELP = "无量纲倍数，1 为基准，50 表示50倍。课堂建议0至2倍，步长0.1。"
 Money = Annotated[float, Field(ge=0)]
 Year = Annotated[int, Field(ge=0, le=50)]
 Name = Annotated[str, Field(min_length=1, max_length=80, pattern=r"\S")]
@@ -75,7 +76,7 @@ class Secondary(Input):
 
 
 class Third(Input):
-    intensity: Money | None = None
+    intensity: Money | None = Field(None, description=INTENSITY_HELP)
     charity: Literal["reserve", "cash_equal_low"] | None = None
 
     def domain(self):
@@ -166,23 +167,23 @@ class Options(Input):
         if any(k in data for k in floor):
             require(*floor)
         # 中性值只用于未启用的操作，不写回请求、参数默认值或模板。
-        neutral = dict(
-            exemption=0,
-            exemption_unit="household_year",
-            exemption_growth=0,
-            capital_tax_rate=0,
-            minimum_consumption=0,
-            allow_savings_drawdown=False,
-            priority="donation_first",
-            deduction_basis="primary_income",
-        )
+        neutral = {
+            "exemption": 0,
+            "exemption_unit": "household_year",
+            "exemption_growth": 0,
+            "capital_tax_rate": 0,
+            "minimum_consumption": 0,
+            "allow_savings_drawdown": False,
+            "priority": "donation_first",
+            "deduction_basis": "primary_income",
+        }
         return Candidate(**(neutral | data))
 
 
 class Settings(Changes):
     candidate: Options | None = None
     rates: Five
-    intensity: Money
+    intensity: Money = Field(description=INTENSITY_HELP)
     wealth_basis: Literal[
         "assets", "net", "net_wealth", "gross_assets", "fixed_assets"
     ] = Field(
