@@ -1,11 +1,12 @@
-import type { WorldFrames, YearFrame } from "../data";
+import { totalWan } from "./wealth";
+import type { FundingSeries, WorldFrames, YearFrame } from "../data";
 import type { ParameterCapabilities } from "./parameterCapabilities";
 
 export type DataSource = "demo" | "backend" | "unavailable";
 
 export const DATA_SOURCE_LABELS: Readonly<Record<DataSource, string>> = {
   demo: "演示数据",
-  backend: "后端模型",
+  backend: "后端模型 · 已加载",
   unavailable: "数据不可用",
 };
 
@@ -15,10 +16,15 @@ export const DATA_SOURCE_DESCRIPTIONS: Readonly<Record<DataSource, string>> = {
   unavailable: "正式课堂模式无法取得有效后端数据，本次政策效果和实验结论已停止生成。",
 };
 
+export const DEMO_POPULATION_DESCRIPTION =
+  "演示数据的人口字段按每户 2.8 人模拟生成，只用于验证纺锤图渲染，不代表真实家庭规模或现实统计。";
+
 export interface SimulationDataset {
   frames: WorldFrames | null;
   source: DataSource;
   parameterCapabilities: ParameterCapabilities;
+  funding?: FundingSeries;
+  outputLevel?: "summary" | "full";
 }
 
 export interface DataCapabilityConfig {
@@ -47,6 +53,13 @@ export interface QuantizedDifference {
   raw: number;
   direction: -1 | 0 | 1;
   magnitude: number;
+  /**
+   * 原始差值非零、但小于界面最小显示单位的一半。
+   * 此时不能写成“无差异”，应显示“增加/减少不足一个显示单位”。
+   */
+  belowResolution: boolean;
+  /** 原始差值的正负方向；保留给精度不足时的中性文案使用。 */
+  rawDirection: -1 | 0 | 1;
 }
 
 // 阈值严格按“大于等于有效、小于无效”判断，避免边界上的浮点误差改变结论。
@@ -71,7 +84,7 @@ export function detectDataCapabilities(
   let referenceTotalAssets = 0;
   for (const world of series) {
     for (const frame of world) {
-      referenceTotalAssets = Math.max(referenceTotalAssets, Math.abs(frame.totalAssets));
+      referenceTotalAssets = Math.max(referenceTotalAssets, Math.abs(totalWan(frame)));
     }
   }
 
@@ -80,7 +93,7 @@ export function detectDataCapabilities(
     for (let right = left + 1; right < series.length; right++) {
       const frameCount = Math.min(series[left].length, series[right].length);
       for (let year = 0; year < frameCount; year++) {
-        const difference = Math.abs(series[left][year].totalAssets - series[right][year].totalAssets);
+        const difference = Math.abs(totalWan(series[left][year]) - totalWan(series[right][year]));
         maxTotalAssetsDifference = Math.max(maxTotalAssetsDifference, difference);
       }
     }
@@ -111,13 +124,22 @@ export function quantizeDifference(
   const raw = current - reference;
   const scaled = Math.abs(raw) / displayStep;
   const boundary = 0.5 - 1e-10;
-  if (forceNoDifference || !Number.isFinite(raw) || scaled < boundary) {
-    return { raw, direction: 0, magnitude: 0 };
+  if (forceNoDifference || !Number.isFinite(raw)) {
+    return { raw, direction: 0, magnitude: 0, belowResolution: false, rawDirection: 0 };
+  }
+  if (raw === 0) {
+    return { raw, direction: 0, magnitude: 0, belowResolution: false, rawDirection: 0 };
+  }
+  const rawDirection = raw > 0 ? 1 : -1;
+  if (scaled < boundary) {
+    return { raw, direction: 0, magnitude: 0, belowResolution: true, rawDirection };
   }
   const steps = Math.max(1, Math.round(scaled));
   return {
     raw,
-    direction: raw > 0 ? 1 : -1,
+    direction: rawDirection,
     magnitude: Math.round(steps * displayStep * 1e9) / 1e9,
+    belowResolution: false,
+    rawDirection,
   };
 }

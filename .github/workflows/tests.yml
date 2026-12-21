@@ -13,39 +13,34 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - run: python -m pip install ".[api,test]"
       - name: Run unit tests
         run: python -B -m unittest discover -s tests -v
       - name: Byte-compile check
         run: python -m compileall -q backend reference tests
 
   frontend-contract-integration:
-    if: github.event_name == 'pull_request' && github.event.pull_request.number == 7
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check out PR #6 frontend
-        uses: actions/checkout@v4
-        with:
-          ref: fix/pr5-pr2-pr3-contradictions-20261215
-          path: frontend-pr
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - name: Generate full JSON with the backend serializer
-        run: >-
-          python scripts/export_contract_fixture.py --full-json
-          frontend-pr/frontend/src/domain/__fixtures__/backend-payload.json
-      - name: Install frontend dependencies
-        working-directory: frontend-pr/frontend
-        run: npm ci
-      - name: Run cross-PR adapter integration and frontend checks
-        working-directory: frontend-pr/frontend
+      - run: python -m pip install ".[api]"
+      - name: Generate HTTP response in disposable CI checkout
+        run: python -B -m scripts.phase4_http --fixture frontend/src/domain/__fixtures__/backend-payload.json --catalog frontend/presets.http.json
+      - name: Include real directory contract once the B2 reader is present
+        if: hashFiles('frontend/src/domain/b2Preset.ts') != ''
+        run: cp scripts/preset-contract.ts frontend/preset-contract.test.ts
+      - working-directory: frontend
         env:
           VITE_BACKEND_INTEGRATION: "true"
         run: |
+          npm ci
           npm test
           npm run typecheck
           npm run lint
+          npm run build

@@ -20,9 +20,9 @@ type Parameter = ParameterBase & (
 );
 
 export const CLASSROOM_FIELDS = {
-  strength: { label: "慈善捐赠力度", min: 0, max: 100, step: 5, unit: "%", help: "力度越高，高收入家庭用于公益的资金通常越多。" },
-  amount: { label: "基准捐赠金额", min: 0, max: 100000, step: 100, unit: "元", help: "用于估算高收入家庭捐赠的金额参考值。" },
-  intervention: { label: "政策实施年份", min: 0, max: LAST_YEAR, step: 1, unit: "年", help: "从选定年份起实施，影响最早出现在下一年末。" },
+  strength: { label: "慈善捐赠强度", min: 0, max: 2, step: 0.1, unit: "倍", help: "调节高收入家庭的捐赠意愿，实际金额取决于家庭经济状况。" },
+  amount: { label: "基准捐赠金额", min: 0, max: 100000, step: 100, unit: "元", help: "两边共用此金额。保持金额大于 0，调节捐赠强度来比较政策效果。" },
+  intervention: { label: "政策调整时间", min: 0, max: LAST_YEAR, step: 1, unit: "年", help: "在选定年份的年末调整，下一年生效。" },
 } as const;
 
 const teacher = "2026-12-09 教师确认记录（参数清单）";
@@ -31,7 +31,7 @@ const prototype = "现行课堂原型设定，适用范围限于本次教学模�
 const classroomParameters: Parameter[] = (Object.keys(CLASSROOM_FIELDS) as NumericClassroomKey[]).map(key => ({
   ...CLASSROOM_FIELDS[key],
   key, classroomKey: key, kind: "number", value: CLASSROOM_DEFAULTS[key], status: "teaching", source: prototype,
-  technical: { strength: "捐赠强度系数 λ（课堂以百分比显示）", amount: "基准捐赠绝对额", intervention: "政策实施起始年份（按仿真年份）" }[key],
+  technical: { strength: "捐赠强度系数 λ（课堂以倍数显示）", amount: "基准捐赠绝对额", intervention: "政策实施起始年份（按仿真年份）" }[key],
 }));
 
 export const SETTINGS_GROUPS: { id: string; title: string; description: string; items: Parameter[] }[] = [

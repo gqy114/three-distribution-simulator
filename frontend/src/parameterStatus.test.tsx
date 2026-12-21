@@ -58,7 +58,7 @@ describe("参数接入状态与自定义标记", () => {
   });
 
   it("已接入的课堂参数被修改时显示自定义标记，门槛修改也单独计数", () => {
-    const classroom: ClassroomSettings = { ...CLASSROOM_DEFAULTS, strength: 60 };
+    const classroom: ClassroomSettings = { ...CLASSROOM_DEFAULTS, strength: 1.5 };
     const brackets = cloneTaxBrackets(DEFAULT_TAX_BRACKETS);
     brackets[1] = { ...brackets[1], upTo: 100 };
     const counts = countModifiedParameters(classroom, brackets, FRONTEND_FALLBACK_PARAMETER_CAPABILITIES);

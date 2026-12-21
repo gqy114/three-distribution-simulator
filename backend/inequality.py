@@ -38,21 +38,47 @@ def weighted_gini(values, weights, *, unit: str = "ratio") -> Metric:
         raise ValueError("values and weights must have the same length")
     if not values:
         raise ValueError("at least one household is required")
-    for value in values:
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value):
-            raise ValueError("values must be finite numbers")
+    return _gini(values, weights, _weight_total(weights), unit)
+
+
+def _weight_total(weights):
     for weight in weights:
         if isinstance(weight, bool) or not isinstance(weight, (int, float)):
             raise ValueError("weights must be finite positive numbers")
         if not isfinite(weight) or weight <= 0:
             raise ValueError("weights must be finite positive numbers")
-    if any(value < 0 for value in values):
+    return fsum(weights)
+
+
+def _gini(values, weights, total_weight, unit="ratio"):
+    negative = False
+    for value in values:
+        if (
+            type(value) is not float
+            and (isinstance(value, bool) or not isinstance(value, (int, float)))
+        ) or not isfinite(value):
+            raise ValueError("values must be finite numbers")
+        if value < 0:
+            negative = True
+    if negative:
         return Metric.unavailable(unit, "存在负值，暂未确定负值分布的基尼处理方法，不提供基尼系数")
-    total_weight = fsum(weights)
-    total_value = fsum(weight * value for weight, value in zip(weights, values))
+    # 单位户权重可直接排序值，累加顺序和加权公式完全相同。
+    unweighted = weights.count(1.0) == len(weights)
+    total_value = (
+        fsum(values)
+        if unweighted
+        else fsum(weight * value for weight, value in zip(weights, values))
+    )
     if total_value <= 0:
         return Metric.unavailable(unit, "加权总量非正，基尼系数不可用")
-    order = sorted(range(len(values)), key=lambda index: (values[index], index))
+    if unweighted:
+        weighted_sum = 0.0
+        coefficient = 1.0 - total_weight
+        for value in sorted(values):
+            weighted_sum += coefficient * value
+            coefficient += 2.0
+        return Metric(weighted_sum / (total_weight * total_value), unit)
+    order = sorted(range(len(values)), key=values.__getitem__)
     weighted_sum = 0.0
     cumulative = 0.0
     for index in order:
@@ -77,6 +103,14 @@ class GroupInequality:
     wealth_share: Metric
     effective_tax_rate: Metric
     donation_cost: Metric
+
+
+@dataclass(frozen=True)
+class CoreInequality:
+    income_gini_pretax: Metric
+    income_gini_posttax: Metric
+    wealth_gini: Metric
+    effective_tax_rate_by_group: tuple[Metric, ...]
 
 
 @dataclass(frozen=True)
@@ -108,7 +142,8 @@ def compute_inequality(
     rates=None,
     thresholds=None,
     group_of: Mapping[str, str] | None = None,
-) -> InequalitySnapshot:
+    core_only=False,
+) -> InequalitySnapshot | CoreInequality:
     """对某个年末快照（``AnnualResult``）计算全部不平等指标。"""
     rows = tuple(result.households)
     if not rows:
@@ -129,9 +164,22 @@ def compute_inequality(
         for row in rows
     )
 
-    income_gini_pretax = weighted_gini(pretax, weights)
-    income_gini_posttax = weighted_gini(posttax, weights)
-    wealth_gini = weighted_gini(wealth, weights)
+    weight_total = _weight_total(weights)
+    income_gini_pretax = _gini(pretax, weights, weight_total)
+    income_gini_posttax = _gini(posttax, weights, weight_total)
+    wealth_gini = _gini(wealth, weights, weight_total)
+
+    if core_only:
+        # 与完整模式相同的累加顺序，省去成本与高级分组统计。
+        incomes = dict.fromkeys(GROUPS, 0.0)
+        taxes = dict.fromkeys(GROUPS, 0.0)
+        for row, weight in zip(rows, weights):
+            key = group_of[row.household.id]
+            incomes[key] += weight * row.income
+            taxes[key] += weight * row.tax
+        rates_by_group = tuple(_ratio(taxes[g], incomes[g], "ratio",
+            "该组初次分配收入非正，有效税率不可用") for g in GROUPS)
+        return CoreInequality(income_gini_pretax, income_gini_posttax, wealth_gini, rates_by_group)
 
     negative_wealth = any(value < 0 for value in wealth)
     wealth_reason = (
@@ -150,14 +198,18 @@ def compute_inequality(
     group_households = {group: 0.0 for group in GROUPS}
     group_population = {group: 0.0 for group in GROUPS}
     tax_basis_available = rates is not None and thresholds is not None
+    if tax_basis_available:
+        reference_tax(0, rates, thresholds)
+        from .simulation import _annual_tax
+        tax_due = _annual_tax(thresholds, rates)
     for row, weight in zip(rows, weights):
         group = group_of[row.household.id]
         group_income[group] += weight * row.income
         group_wealth[group] += weight * row.wealth
         group_tax[group] += weight * row.tax
         group_donation[group] += weight * row.donation
-        if tax_basis_available:
-            saving = tax_saving(row.income, row.donation, rates, thresholds)
+        if tax_basis_available and row.donation:
+            saving = row.tax_saving if hasattr(row,"tax_saving") else tax_due(row.income) - tax_due(max(0, row.income-row.donation))
             group_cost[group] += weight * (row.donation - saving)
         group_households[group] += weight
         group_population[group] += weight * row.household.people

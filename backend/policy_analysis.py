@@ -6,6 +6,7 @@ from typing import Mapping
 
 from reference.model import GROUPS
 
+from .units import POINTS, PERCENT_SCALE
 from .grouping import GroupingConfig, build_group_history
 from .simulation import (
     Accounts,
@@ -64,6 +65,7 @@ class FundingDetails:
     charity_household_transfers: Metric
     charity_other_supported_expenses: Metric
     charity_closing_balance: Metric
+    eligible_weight: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -111,9 +113,9 @@ def _group_effects(
             _effect(before[group].mean_net_wealth, after[group].mean_net_wealth,
                     unit="CNY/household"),
             _effect(before[group].net_wealth_share, after[group].net_wealth_share,
-                    unit="pp", multiplier=100),
+                    unit=POINTS, multiplier=PERCENT_SCALE),
             _effect(before[group].population_share, after[group].population_share,
-                    unit="pp", multiplier=100),
+                    unit=POINTS, multiplier=PERCENT_SCALE),
             _effect(before[group].tax_total, after[group].tax_total, unit="CNY/year"),
             _effect(before[group].donation_total, after[group].donation_total, unit="CNY/year"),
             _effect(before[group].medical_transfer_total, after[group].medical_transfer_total,
@@ -130,8 +132,9 @@ def _path_statistics(
     results: tuple[AnnualResult, ...],
     debt_half_width: float,
     current_by_year: Mapping[int, Mapping[str, str]],
+    prefix=(),
 ) -> tuple[AnnualStatistics, ...]:
-    initial = aggregate_snapshot(
+    initial = prefix[0] if prefix else aggregate_snapshot(
         0, initial_households, debt_half_width=debt_half_width,
         group_assignments=current_by_year[0],
     )
@@ -140,9 +143,9 @@ def _path_statistics(
             result.year, result.households, debt_half_width=debt_half_width,
             group_assignments=current_by_year[result.year],
         )
-        for result in results
+        for result in results[max(0,len(prefix)-1):]
     )
-    return (initial, *annual)
+    return (initial, *prefix[1:], *annual)
 
 
 def government_and_charity_details(
@@ -159,12 +162,22 @@ def government_and_charity_details(
     if eligibility_group not in GROUPS:
         raise ValueError(f"invalid eligibility group: {eligibility_group}")
     rows = result.households
-    tax_total = fsum(row.household.weight * row.tax for row in rows)
-    donation_total = fsum(row.household.weight * row.donation for row in rows)
-    medical_paid = fsum(row.household.weight * row.medical for row in rows)
-    charity_paid = fsum(row.household.weight * row.charity for row in rows)
-    eligible = tuple(row for row in rows if row.household.group == eligibility_group)
-    eligible_weight = fsum(row.household.weight for row in eligible)
+    from .vector import Columns,total
+    if isinstance(rows,Columns):
+        tax_total, donation_total,medical_paid,charity_paid=map(rows.sum,("tax","donation","medical","charity"))
+        eligible_weight=total(rows.sample.weight[rows.sample.groups[eligibility_group]])
+        receiving=rows.fields["medical"]>0
+        recipient_count=int(receiving.sum())
+        recipient_weight=total(rows.sample.weight[receiving])
+    else:
+        tax_total = fsum(row.household.weight * row.tax for row in rows)
+        donation_total = fsum(row.household.weight * row.donation for row in rows)
+        medical_paid = fsum(row.household.weight * row.medical for row in rows)
+        charity_paid = fsum(row.household.weight * row.charity for row in rows)
+        eligible = tuple(row for row in rows if row.household.group == eligibility_group)
+        eligible_weight = fsum(row.household.weight for row in eligible)
+        recipient_count=sum(row.medical>0 for row in rows)
+        recipient_weight=fsum(row.household.weight for row in rows if row.medical>0)
     demand = medical_standard * eligible_weight if medical_standard is not None else None
     new_allocation = 0.10 * tax_total
     available = opening_accounts.medical + new_allocation
@@ -189,8 +202,8 @@ def government_and_charity_details(
         Metric(demand, "CNY/year") if demand is not None else
         Metric.unavailable("CNY/year", "当前规则未配置社保医保标准"),
         Metric(medical_paid, "CNY/year"),
-        sum(row.medical > 0 for row in rows),
-        Metric(fsum(row.household.weight for row in rows if row.medical > 0), "household"),
+        recipient_count,
+        Metric(recipient_weight,"household"),
         Metric(shortfall, "CNY/year") if shortfall is not None else
         Metric.unavailable("CNY/year", "当前规则未配置社保医保标准"),
         Metric(result.accounts.medical, "CNY"),
@@ -200,26 +213,39 @@ def government_and_charity_details(
         Metric(charity_paid, "CNY/year"),
         Metric(0.0, "CNY/year"),
         Metric(result.accounts.charity, "CNY"),
+        eligible_weight,
     )
 
 
-def _changed_parameters(baseline: Scenario, policy: Scenario) -> tuple[str, ...]:
-    changed = []
+def _changed_parameters(baseline, policy, year, before, after):
+    """比较实际记录的逐户基准额，诊断不再次调用外部函数。"""
+    changed = [k for k in vars(baseline.rules) if k != "thresholds"
+               and getattr(baseline.rules,k) != getattr(policy.rules,k)]
+    if "spending_fraction" in changed:
+        from .consumption import consumption_fraction
+        if all(consumption_fraction(baseline.rules,g)==consumption_fraction(policy.rules,g) for g in GROUPS):
+            changed.remove("spending_fraction")
     if tuple(baseline.rates) != tuple(policy.rates):
         changed.append("rates")
     if baseline.intensity != policy.intensity:
         changed.append("intensity")
-    for name in vars(baseline.rules):
-        if getattr(baseline.rules, name) != getattr(policy.rules, name):
-            changed.append(name)
+    if tuple(tax_thresholds_for(baseline,year) or ()) != tuple(tax_thresholds_for(policy,year) or ()):
+        changed.append("tax_threshold_schedule" if any(
+            x.tax_threshold_schedule is not None for x in (baseline,policy)) else "thresholds")
+    if baseline.donation_amount is not policy.donation_amount and dict(before.donor_bases) != dict(after.donor_bases):
+        changed.append("donation_amount")
     return tuple(changed)
 
 
 def _sum_field(result: AnnualResult, field: str) -> float:
+    from .vector import Columns
+    if isinstance(result.households,Columns):return result.households.sum(field)
     return fsum(row.household.weight * getattr(row, field) for row in result.households)
 
 
 def _field_unchanged(before: AnnualResult, after: AnnualResult, field: str) -> bool:
+    from .vector import Columns
+    if isinstance(before.households,Columns):return before.households.unchanged(after.households,field)
     before_rows = {row.household.id: row for row in before.households}
     after_rows = {row.household.id: row for row in after.households}
     if set(before_rows) != set(after_rows):
@@ -247,8 +273,13 @@ def _income_enters_changed_rate_band(result: AnnualResult, baseline: Scenario, p
     }
     if not changed:
         return True
+    from .vector import Columns
+    if isinstance(result.households,Columns):
+        f=result.households.fields
+        lower=(0,*thresholds)[min(changed)]
+        return bool(((f.get("pre_base",f["income"])-f["donation"])>lower).any())
     for row in result.households:
-        taxable_base = max(0.0, row.income - row.donation)
+        taxable_base = max(0.0, getattr(row,"pre_base",row.income) - row.donation)
         lower = 0.0
         for index in range(5):
             upper = thresholds[index] if index < 4 else float("inf")
@@ -269,12 +300,14 @@ def _diagnose(
     intervention_year: int,
 ) -> tuple[Diagnostic, ...]:
     diagnostics: list[Diagnostic] = []
-    changed = _changed_parameters(baseline, policy)
-    if not changed:
+    per_year = {b.year: _changed_parameters(baseline, policy, b.year, b, p)
+                for b, p in zip(baseline_results, intervention_results, strict=True)}
+    if not any(per_year.values()):
         return ()
     donors = sum(household.group == "high" for household in initial_households)
     recipients = sum(household.group == "low" for household in initial_households)
     first_effect_year = intervention_year + 1
+    eligible_weight=fsum(h.weight for h in initial_households if h.group=="low")
     for before, after in zip(baseline_results, intervention_results):
         year = after.year
         if year <= intervention_year:
@@ -283,6 +316,11 @@ def _diagnose(
                 {"year": year, "intervention_year": intervention_year},
             ))
             continue
+        changed = per_year[year]
+        if not changed:
+            continue
+        diagnostics.append(Diagnostic("parameter_changed","info",year,
+            "当年适用参数有变化，效果须对照同年结果。",{"parameters":list(changed),"resultChanged": before != after}))
         if recipients == 0:
             diagnostics.append(Diagnostic(
                 "no_eligible_recipients", "warning", year, "样本中没有低收入家庭，无法发生社保医保或公益到账。",
@@ -295,9 +333,6 @@ def _diagnose(
             ))
 
         opening = initial_accounts if year == 1 else intervention_results[year - 2].accounts
-        eligible_weight = fsum(
-            row.household.weight for row in after.households if row.household.group == "low"
-        )
         budget = opening.medical + 0.10 * _sum_field(after, "tax")
         demand = (
             policy.rules.medical_standard * eligible_weight
@@ -326,6 +361,9 @@ def _diagnose(
             ))
 
         channel_by_parameter = {
+            "tax_schedule": ("tax",),
+            "tax_threshold_schedule": ("tax",),
+            "donation_amount": ("donation",),
             "rates": ("tax",),
             "thresholds": ("tax",),
             "tax_base": ("tax",),
@@ -376,6 +414,7 @@ def analyze_policy(
     intervention_year: int,
     grouping: GroupingConfig,
     initial_incomes: Mapping[str, float] | None = None,
+    histories=None, summary=False,
 ) -> PolicyAnalysis:
     baseline.rules.check()
     policy.rules.check()
@@ -391,39 +430,42 @@ def analyze_policy(
         if year <= intervention_year and before != after:
             raise ValueError("baseline and intervention paths must match before intervention")
 
-    baseline_history = build_group_history(
-        initial_households, baseline_results, grouping, initial_incomes=initial_incomes
-    )
-    intervention_history = build_group_history(
-        initial_households, intervention_results, grouping, initial_incomes=initial_incomes
-    )
-    initial_groups = {household.id: household.group for household in initial_households}
-    base_by_year = {0: initial_groups}
-    policy_by_year = {0: initial_groups}
-    for result in baseline_results:
-        base_by_year[result.year] = initial_groups
-    for result in intervention_results:
-        policy_by_year[result.year] = initial_groups
-    base_initial_stats = _path_statistics(
-        initial_households, baseline_results, baseline.rules.debt_half_width, base_by_year
-    )
-    policy_initial_stats = _path_statistics(
-        initial_households, intervention_results, policy.rules.debt_half_width, policy_by_year
-    )
-    base_current_stats = _path_statistics(
+    if histories is None:
+        histories=tuple(build_group_history(initial_households,path,grouping,initial_incomes=initial_incomes)
+                        for path in (baseline_results,intervention_results))
+    baseline_history,intervention_history=histories
+    common=intervention_year+1
+    if baseline.rules.debt_half_width!=policy.rules.debt_half_width:
+        raise ValueError("两情景须共用初始化负债规则")
+    base_initial_stats = policy_initial_stats = ()
+    if not summary or grouping.mode=="fixed_initial":
+        initial_groups = {household.id: household.group for household in initial_households}
+        base_by_year = {0: initial_groups}
+        policy_by_year = {0: initial_groups}
+        for result in baseline_results:
+            base_by_year[result.year] = initial_groups
+        for result in intervention_results:
+            policy_by_year[result.year] = initial_groups
+        base_initial_stats = _path_statistics(
+            initial_households, baseline_results, baseline.rules.debt_half_width, base_by_year
+        )
+        policy_initial_stats = _path_statistics(
+            initial_households, intervention_results, policy.rules.debt_half_width, policy_by_year, base_initial_stats[:common]
+        )
+    base_current_stats = base_initial_stats if grouping.mode == "fixed_initial" else _path_statistics(
         initial_households, baseline_results, baseline.rules.debt_half_width,
         {snapshot.year: snapshot.current_by_id for snapshot in baseline_history},
     )
-    policy_current_stats = _path_statistics(
+    policy_current_stats = policy_initial_stats if grouping.mode == "fixed_initial" else _path_statistics(
         initial_households, intervention_results, policy.rules.debt_half_width,
-        {snapshot.year: snapshot.current_by_id for snapshot in intervention_history},
+        {snapshot.year: snapshot.current_by_id for snapshot in intervention_history}, base_current_stats[:common],
     )
 
     effects = []
     for year in range(baseline.years + 1):
         effects.append(AnnualPolicyEffect(
             year,
-            _group_effects(base_initial_stats[year], policy_initial_stats[year]),
+            () if summary else _group_effects(base_initial_stats[year], policy_initial_stats[year]),
             _group_effects(base_current_stats[year], policy_current_stats[year]),
         ))
 
@@ -435,13 +477,19 @@ def analyze_policy(
                 base_result, base_opening,
                 medical_standard=baseline.rules.medical_standard,
             )
-            policy_detail = government_and_charity_details(
-                policy_result, policy_opening,
-                medical_standard=(
-                    baseline.rules.medical_standard
-                    if policy_result.year <= intervention_year
-                    else policy.rules.medical_standard
-                ),
+            policy_detail = (
+                base_detail
+                if policy_result is base_result
+                and policy_result.year <= intervention_year
+                else government_and_charity_details(
+                    policy_result,
+                    policy_opening,
+                    medical_standard=(
+                        baseline.rules.medical_standard
+                        if policy_result.year <= intervention_year
+                        else policy.rules.medical_standard
+                    ),
+                )
             )
             base_funding.append(base_detail)
             policy_funding.append(policy_detail)

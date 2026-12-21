@@ -6,6 +6,7 @@ from typing import Any, Mapping
 
 from reference.model import GROUPS
 
+from .units import changes, POINTS
 from .grouping import GroupingConfig, build_group_history
 from .policy_analysis import (
     FundingDetails,
@@ -113,18 +114,18 @@ def _grouping_payload(snapshot) -> dict[str, Any]:
 
 
 def _tax_thresholds_payload(scenario, year: int) -> list[float] | None:
-    if year < 1 or year > scenario.years:
+    if year < 1 or year > scenario.years or scenario.rules.tax_schedule == "no_redistribution":
         return None
     return [float(value) for value in tax_thresholds_for(scenario, year)]
 
 
 def _snapshot_payload(statistics: AnnualStatistics, grouping_snapshot,
-                      tax_thresholds: list[float] | None = None) -> dict[str, Any]:
+                      tax_thresholds: list[float] | None = None, *, summary=False) -> dict[str, Any]:
     groups = [
         _group_payload(group, wealth_shares_visualizable=statistics.wealth_shares_visualizable)
         for group in statistics.groups
     ]
-    return {
+    payload = {
         "year": statistics.year,
         "totalAssets": _optional(statistics.total_assets, 10000),
         "totalAssetsBasis": "gross_assets",
@@ -151,7 +152,10 @@ def _snapshot_payload(statistics: AnnualStatistics, grouping_snapshot,
         "incomeSharesReason": statistics.income_shares_reason,
         "grouping": _grouping_payload(grouping_snapshot),
         "groups": groups,
-        "charts": {
+    }
+    if summary:
+        return payload
+    payload["charts"] = {
             "wealth": {
                 "year": statistics.year,
                 "basis": "net_wealth",
@@ -191,8 +195,8 @@ def _snapshot_payload(statistics: AnnualStatistics, grouping_snapshot,
                     for group in groups
                 ],
             },
-        },
-    }
+        }
+    return payload
 
 
 def _effect_payload(effect: MetricEffect) -> dict[str, Any]:
@@ -200,10 +204,17 @@ def _effect_payload(effect: MetricEffect) -> dict[str, Any]:
         "baseline": _metric(effect.baseline),
         "intervention": _metric(effect.intervention),
         "effect": _metric(effect.effect),
+        **changes(effect.baseline,effect.intervention,effect.effect.unit==POINTS),
     }
 
 
-def _policy_effects_payload(analysis: PolicyAnalysis) -> dict[str, Any]:
+def _policy_effects_payload(analysis: PolicyAnalysis, summary=False) -> dict[str, Any]:
+    if summary:
+        return {"current_group":[{"year":a.year, "groups":[
+            {"group":item.group, "meanIncome":_effect_payload(item.mean_income),
+             "meanNetWealth":_effect_payload(item.mean_net_wealth),
+             "netWealthSharePp":_effect_payload(item.net_wealth_share)}
+            for item in a.by_current_group]} for a in analysis.effects]}
     output = {"initial_group": [], "current_group": []}
     for annual in analysis.effects:
         year_data = {"year": annual.year}
@@ -236,6 +247,17 @@ def _policy_effects_payload(analysis: PolicyAnalysis) -> dict[str, Any]:
 
 
 def _funding_payload(details: FundingDetails) -> dict[str, Any]:
+    eligible = details.eligible_weight
+    required = details.medical_demand.value
+    paid = details.medical_actual_payment.value
+
+    def average(total):
+        return _metric(
+            Metric(total / eligible, "CNY/household/year")
+            if eligible
+            else Metric.unavailable("CNY/household/year", "无符合资格的低收入家庭")
+        )
+
     return {
         "year": details.year,
         "government": {
@@ -244,16 +266,25 @@ def _funding_payload(details: FundingDetails) -> dict[str, Any]:
             "medicalOpeningBalance": _metric(details.medical_opening_balance),
             "medicalAvailableFunds": _metric(details.medical_available_funds),
             "medicalDemand": _metric(details.medical_demand),
+            "perEligibleHousehold": average(paid),
+            "paymentCoverage": _metric(
+                Metric(paid / required, "ratio")
+                if required
+                else Metric.unavailable("ratio", "应发金额为零或未配置")
+            ),
             "medicalActualPayment": _metric(details.medical_actual_payment),
             "medicalRecipientHouseholds": details.medical_recipient_households,
             "medicalRecipientWeight": _metric(details.medical_recipient_weight),
             "medicalShortfall": _metric(details.medical_shortfall),
             "medicalClosingBalance": _metric(details.medical_closing_balance),
-            "otherGovernmentClosingBalance": _metric(details.other_government_closing_balance),
+            "otherGovernmentClosingBalance": _metric(
+                details.other_government_closing_balance
+            ),
         },
         "charity": {
             "openingBalance": _metric(details.charity_opening_balance),
             "newDonations": _metric(details.charity_donations),
+            "perEligibleHousehold": average(details.charity_household_transfers.value),
             "householdTransfers": _metric(details.charity_household_transfers),
             "otherSupportedExpenses": _metric(details.charity_other_supported_expenses),
             "closingBalance": _metric(details.charity_closing_balance),
@@ -291,27 +322,37 @@ def build_comparison_payload(
         initial_households, initial_accounts, baseline, policy,
         intervention_year=intervention_year,
     )
-    analysis = analyze_policy(
-        initial_households, initial_accounts, baseline_results, intervention_results,
-        baseline, policy, intervention_year=intervention_year, grouping=grouping,
-        initial_incomes=initial_incomes,
-    )
+    return comparison_from_paths(initial_households, initial_accounts, baseline, policy,
+                                 baseline_results, intervention_results, intervention_year,
+                                 grouping, initial_incomes)
+
+
+def comparison_from_paths(initial_households, initial_accounts, baseline, policy,
+                          baseline_results, intervention_results, intervention_year,
+                          grouping, initial_incomes, history_out=None, *, summary=False):
     baseline_groups = build_group_history(
         initial_households, baseline_results, grouping, initial_incomes=initial_incomes
     )
     intervention_groups = build_group_history(
         initial_households, intervention_results, grouping, initial_incomes=initial_incomes
     )
+    if history_out is not None:
+        history_out.extend((baseline_groups,intervention_groups))
+    analysis = analyze_policy(
+        initial_households, initial_accounts, baseline_results, intervention_results,
+        baseline, policy, intervention_year=intervention_year, grouping=grouping,
+        initial_incomes=initial_incomes, histories=(baseline_groups,intervention_groups), summary=summary,
+    )
     baseline_timeline = [
         _snapshot_payload(
-            stat, group, _tax_thresholds_payload(baseline, stat.year))
+            stat, group, _tax_thresholds_payload(baseline, stat.year), summary=summary)
         for stat, group in zip(analysis.baseline_statistics, baseline_groups)
     ]
     intervention_timeline = [
         _snapshot_payload(
             stat, group,
             _tax_thresholds_payload(
-                baseline if stat.year <= intervention_year else policy, stat.year))
+                baseline if stat.year <= intervention_year else policy, stat.year), summary=summary)
         for stat, group in zip(analysis.intervention_statistics, intervention_groups)
     ]
     if baseline.years == 50 and (
@@ -366,7 +407,7 @@ def build_comparison_payload(
         },
         "baseline": baseline_timeline,
         "intervention": intervention_timeline,
-        "policyEffects": _policy_effects_payload(analysis),
+        "policyEffects": _policy_effects_payload(analysis,summary),
         "funding": {
             "baseline": [_funding_payload(item) for item in analysis.baseline_funding_details],
             "intervention": [

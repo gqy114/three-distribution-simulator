@@ -1,3 +1,4 @@
+import { amountWan, totalWan } from "./domain/wealth";
 import { FRAME_COUNT, yearsActive } from "./domain/timeline";
 export type Scenario = "baseline" | "redistribution" | "donation";
 export type ChartMode = "amount" | "share";
@@ -34,8 +35,11 @@ export interface GroupFrame extends ConductionFields {
   code: string;
   color: string;
   ink: string;
-  assets: number;
-  wealthShare: number;
+  assets?: number;
+  /** 净财富占比；后端声明财富结构不适合可视化时为 null，不得以 0 代替。 */
+  wealthShare: number | null;
+  wealthShareAvailable?: boolean;
+  wealthShareReason?: string | null;
   households: number;
   householdShare: number;
   /** 净财富（万元），后端与财富占比同口径；仅后端数据提供 */
@@ -51,11 +55,56 @@ export interface GroupFrame extends ConductionFields {
 
 export interface YearFrame {
   year: number;
-  totalAssets: number;
+  totalAssets?: number;
   totalHouseholds: number;
   totalNetWealthWan?: number | null;
   wealthBasis?: "gross_assets" | "net_wealth";
+  wealthSharesVisualizable?: boolean;
+  wealthSharesReason?: string | null;
+  /** 帧级年度流量/余额，前端统一换算为万元。 */
+  socialSecurityFund?: number | null;
+  socialSecurityUse?: number | null;
+  medicalBalance?: number | null;
+  /** 后端原始 Metric 对象，保留单位与不可用原因。 */
+  metrics?: Record<string, BackendMetric>;
   groups: GroupFrame[];
+}
+
+export interface GovernmentFunding {
+  taxTotal: number | null;
+  newMedicalAllocation: number | null;
+  medicalOpeningBalance: number | null;
+  medicalAvailableFunds: number | null;
+  medicalDemand: number | null;
+  perEligibleHousehold: number | null;
+  paymentCoverage: number | null;
+  medicalActualPayment: number | null;
+  medicalRecipientHouseholds: number | null;
+  medicalRecipientWeight: number | null;
+  medicalShortfall: number | null;
+  medicalClosingBalance: number | null;
+  otherGovernmentClosingBalance: number | null;
+}
+
+export interface CharityFunding {
+  openingBalance: number | null;
+  newDonations: number | null;
+  perEligibleHousehold: number | null;
+  householdTransfers: number | null;
+  otherSupportedExpenses: number | null;
+  closingBalance: number | null;
+}
+
+/** 年度资金流，数组下标 i 对应第 i+1 年；第 0 年没有年度资金流。 */
+export interface FundingFlow {
+  year: number;
+  government: GovernmentFunding;
+  charity: CharityFunding;
+}
+
+export interface FundingSeries {
+  baseline: FundingFlow[];
+  intervention: FundingFlow[];
 }
 
 export const GROUPS = [
@@ -68,8 +117,8 @@ export const GROUPS = [
 
 export const SCENARIOS: { id: Scenario; code: string; label: string; description: string }[] = [
   { id: "baseline", code: "A", label: "基准情景", description: "维持干预前规则，政策始终不调整。" },
-  { id: "redistribution", code: "B", label: "再分配", description: "从政策年份起加入所得税与社保医保。" },
-  { id: "donation", code: "C", label: "叠加捐赠", description: "在再分配基础上，从政策年份起加入公益捐赠。" },
+  { id: "redistribution", code: "B", label: "再分配", description: "维持原有制度框架，从政策年份起调整所得税与社保医保。" },
+  { id: "donation", code: "C", label: "叠加捐赠", description: "在 B 的政策调整基础上，从同一政策年份起调整高收入家庭的公益捐赠。" },
 ];
 
 export const STAGES = [
@@ -80,7 +129,7 @@ export const STAGES = [
 
 export const CLASS_QUESTIONS = [
   { id: "lowWealth", kind: "distribution", label: "低收入组财富", text: "实施捐赠政策后，与基准情景相比，低收入组的财富占比有什么不同？" },
-  { id: "incomeStructure", kind: "distribution", label: "收入结构", text: "实施政策后，与基准情景相比，中等收入组的户数占比有什么不同？" },
+  { id: "incomeStructure", kind: "distribution", label: "收入结构", text: "实施政策后，与基准情景相比，中等收入组的人口占比有什么不同？" },
   { id: "totalAssets", kind: "total", label: "总体财富", text: "实施政策后，与基准情景相比，家庭总资产的差距怎样随时间变化？" },
 ] as const;
 
@@ -93,7 +142,10 @@ export function availableClassQuestions(totalAssetsVaries: boolean): ClassroomQu
 }
 
 export { LAST_YEAR } from "./domain/timeline";
-export const CLASSROOM_DEFAULTS: ClassroomSettings = { scenario: "donation", strength: 50, amount: 5000, intervention: 15 };
+export const CLASSROOM_DEFAULTS: ClassroomSettings = { scenario: "donation", strength: 1, amount: 5000, intervention: 15 };
+
+// 演示人口夹具只服务开发预览，明确不是正式人口统计。人口数与户数分开计算。
+export const DEMO_PERSONS_PER_HOUSEHOLD = [2.6, 2.4, 2.2, 2, 1.6] as const;
 
 // 离线教学曲线仅供图表演示。正式情景读取后端结算结果。
 export function demoTimeline(settings: ClassroomSettings): YearFrame[] {
@@ -103,7 +155,7 @@ export function demoTimeline(settings: ClassroomSettings): YearFrame[] {
     const elapsed = yearsActive(year, settings.intervention);
     const activation = 1 - Math.exp(-elapsed / 11);
     const donationIntensity = settings.scenario === "donation"
-      ? settings.strength / 100 * (1 - Math.exp(-settings.amount / 6500))
+      ? settings.strength * (1 - Math.exp(-settings.amount / 6500))
       : 0;
     const response = settings.scenario === "baseline"
       ? (.16 + 0) * (1 - Math.exp(-(year + 1) / 11))
@@ -121,15 +173,30 @@ export function demoTimeline(settings: ClassroomSettings): YearFrame[] {
       Math.round(540 + year * .4 + response * 70),
     ];
     households.push(3000 - households.reduce((sum, value) => sum + value, 0));
+    const populations = households.map((count, index) => count * DEMO_PERSONS_PER_HOUSEHOLD[index]);
+    const totalPopulation = populations.reduce((sum, value) => sum + value, 0);
     const totalAssets = assets.reduce((sum, value) => sum + value, 0);
     const groups = GROUPS.map((group, index) => ({
       ...group,
       assets: assets[index],
       wealthShare: assets[index] / totalAssets,
+      wealthShareAvailable: true,
+      wealthShareReason: null,
       households: households[index],
       householdShare: households[index] / 3000,
+      population: populations[index],
+      populationShare: populations[index] / totalPopulation,
+      populationAvailable: true,
+      populationShareAvailable: true,
     }));
-    return { year, totalAssets, totalHouseholds: 3000, groups };
+    return {
+      year,
+      totalAssets,
+      totalHouseholds: 3000,
+      wealthSharesVisualizable: true,
+      wealthSharesReason: null,
+      groups,
+    };
   });
 }
 
@@ -154,16 +221,17 @@ export function demoWorldFrames(settings: ClassroomSettings): WorldFrames {
   };
 }
 
-export type EffectMetric = "lowWealth" | "highWealth" | "midHouseholds" | "lowHouseholds" | "totalAssets";
+export type EffectMetric = "midPopulation" | "lowWealth" | "highWealth" | "midHouseholds" | "lowHouseholds" | "totalAssets";
 export const EFFECT_METRICS: {
   id: EffectMetric;
   label: string;
   group?: number;
-  kind: "wealth" | "household" | "totalAssets";
+  kind: "wealth" | "population" | "household" | "totalAssets";
   unit: "百分点" | "万元";
 }[] = [
   { id: "lowWealth", label: "低收入组财富占比", group: 0, kind: "wealth", unit: "百分点" },
   { id: "highWealth", label: "高收入组财富占比", group: 4, kind: "wealth", unit: "百分点" },
+  { id: "midPopulation", label: "中等收入组人口占比", group: 2, kind: "population", unit: "百分点" },
   { id: "midHouseholds", label: "中等收入组户数占比", group: 2, kind: "household", unit: "百分点" },
   { id: "lowHouseholds", label: "低收入组户数占比", group: 0, kind: "household", unit: "百分点" },
   { id: "totalAssets", label: "家庭总资产", kind: "totalAssets", unit: "万元" },
@@ -172,20 +240,51 @@ export const EFFECT_METRICS: {
 // 政策效果 = 同一年份、同一收入群体的政策干预情景减基准情景。占比类单位为百分点。
 export function metricValue(frame: YearFrame, metric: EffectMetric) {
   const entry = EFFECT_METRICS.find(item => item.id === metric)!;
-  if (entry.kind === "totalAssets") return frame.totalAssets;
+  if (entry.kind === "totalAssets") return totalWan(frame);
   const group = frame.groups[entry.group!];
-  return entry.kind === "wealth" ? group.wealthShare : group.householdShare;
+  if (entry.kind === "wealth") return wealthShareUnavailableReason(frame, group) ? null : group.wealthShare;
+  if (entry.kind === "population") return group.populationShareAvailable ? group.populationShare ?? null : null;
+  return group.householdShare;
 }
 
-export function metricRawDifference(current: YearFrame, reference: YearFrame, metric: EffectMetric) {
+export function metricRawDifference(current: YearFrame, reference: YearFrame, metric: EffectMetric): number | null {
   const entry = EFFECT_METRICS.find(item => item.id === metric)!;
-  const raw = metricValue(current, metric) - metricValue(reference, metric);
+  const currentValue = metricValue(current, metric);
+  const referenceValue = metricValue(reference, metric);
+  if (currentValue === null || referenceValue === null) return null;
+  const raw = currentValue - referenceValue;
   return entry.kind === "totalAssets" ? raw : raw * 100;
 }
 
-export function effectPoints(frames: WorldFrames, metric: EffectMetric): number[] {
+export function effectPoints(frames: WorldFrames, metric: EffectMetric): Array<number | null> {
   return frames.intervention.map((frame, index) => metricRawDifference(frame, frames.baseline[index], metric));
 }
 
 export const money = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 0 });
 export const percent = new Intl.NumberFormat("zh-CN", { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+export function formatShare(value: number | null | undefined, unavailable = "不可用") {
+  return typeof value === "number" && Number.isFinite(value) ? percent.format(value) : unavailable;
+}
+
+export function wealthShareUnavailableReason(frame: YearFrame, group?: GroupFrame | null) {
+  if (frame.wealthSharesVisualizable === false) {
+    return frame.wealthSharesReason || "后端声明当前帧的净财富占比不可视化";
+  }
+  if (frame.wealthSharesReason && frame.groups.every(entry => entry.wealthShare === null)) {
+    return frame.wealthSharesReason;
+  }
+  if (group && (group.wealthShare === null || group.wealthShareAvailable === false)) {
+    return group.wealthShareReason || frame.wealthSharesReason || "该组净财富占比不可用";
+  }
+  return null;
+}
+
+export function hasVisualizableWealthShares(frame: YearFrame) {
+  return frame.wealthSharesVisualizable !== false && totalWan(frame) > 0 && frame.groups.every(group =>
+    amountWan(group, frame) >= 0 &&
+    typeof group.wealthShare === "number"
+    && Number.isFinite(group.wealthShare) && group.wealthShare >= 0
+    && group.wealthShareAvailable !== false,
+  );
+}
