@@ -3,6 +3,7 @@ import { CLASSROOM_DEFAULTS } from "../data";
 import type { ClassroomSettings } from "../data";
 import {
   buildComparisonRequest,
+  localPolicyChanges,
   FORBIDDEN_UI_ALIASES,
 } from "./comparisonRequest";
 import {
@@ -27,6 +28,12 @@ const completeBrackets: readonly TaxBracket[] = [
 ];
 
 describe("UI 输入映射为 POST /api/compare 请求", () => {
+  it("共用金额及相同税率不计作差异，保留关闭捐赠和真实税率调整", () => {
+    expect(localPolicyChanges(input({ amount: 8000 }))).toEqual({});
+    expect(localPolicyChanges(input({ strength: 0 }))).toEqual({ intensity: 0 });
+    expect(localPolicyChanges(input({ scenario: "redistribution", strength: 2 }, completeBrackets)))
+      .toEqual({ rates: [0.06, 0.12, 0.24, 0.34, 0.39], thresholds: [40000, 120000, 240000, 360000] });
+  });
   it("使用正式字段名、正确单位和默认课堂负载，不发送 UI 别名", () => {
     const request = buildComparisonRequest(input({ scenario: "donation" }, completeBrackets));
 

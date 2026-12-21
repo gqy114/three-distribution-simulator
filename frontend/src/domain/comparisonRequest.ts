@@ -55,6 +55,17 @@ export interface BuildComparisonRequestOptions {
   seed?: number;
 }
 
+// 基础样本请求包含未改变的税率，固定捐赠金额也同时作用于两边。
+// 这里只列出实际偏离基准的政策，不能用请求里是否存在字段判断。
+export function localPolicyChanges(input: SimulationInput): ComparisonRequest["policy"] {
+  const { baseline, policy } = buildComparisonRequest(input);
+  const changes: ComparisonRequest["policy"] = {};
+  if (policy.rates?.some((rate, i) => rate !== baseline.rates[i])) changes.rates = policy.rates;
+  if (policy.thresholds?.some((limit, i) => limit !== baseline.thresholds[i])) changes.thresholds = policy.thresholds;
+  if (policy.intensity !== undefined && policy.intensity !== baseline.intensity) changes.intensity = policy.intensity;
+  return changes;
+}
+
 function finiteNonNegative(value: number, field: string) {
   if (!Number.isFinite(value) || value < 0) {
     throw new Error(field + " 必须是非负有限数值");

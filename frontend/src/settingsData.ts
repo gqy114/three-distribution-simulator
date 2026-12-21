@@ -21,7 +21,7 @@ type Parameter = ParameterBase & (
 
 export const CLASSROOM_FIELDS = {
   strength: { label: "慈善捐赠强度", min: 0, max: 2, step: 0.1, unit: "倍", help: "调节高收入家庭的捐赠意愿，实际金额取决于家庭经济状况。" },
-  amount: { label: "基准捐赠金额", min: 0, max: 100000, step: 100, unit: "元", help: "用于估算高收入家庭捐赠的金额参考值。" },
+  amount: { label: "基准捐赠金额", min: 0, max: 100000, step: 100, unit: "元", help: "两边共用此金额。保持金额大于 0，调节捐赠强度来比较政策效果。" },
   intervention: { label: "政策调整时间", min: 0, max: LAST_YEAR, step: 1, unit: "年", help: "在选定年份的年末调整，下一年生效。" },
 } as const;
 

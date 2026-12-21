@@ -1,5 +1,5 @@
 import { clampTimelinePosition, crossesPolicyBoundary, policyTimingHint, snapshotProgress } from "./domain/timeline";
-import { detectWorldCapabilities } from "./domain/dataCapabilities";
+import { DATA_CAPABILITY_CONFIG, detectWorldCapabilities, quantizeDifference } from "./domain/dataCapabilities";
 import type { SimulationDataset } from "./domain/dataCapabilities";
 import { detectChangedConductionNodes } from "./domain/conduction";
 import type { ConductionNodeId } from "./domain/conduction";
@@ -36,7 +36,10 @@ import type { CSSProperties } from "react";
 import { CustomParameterBadge } from "./CustomParameterBadge";
 import { HouseholdChart, WealthChart } from "./DistributionCharts";
 import { ExperimentObservation } from "./ExperimentObservation";
-import { wealthLabel } from "./domain/wealth";
+import { totalWan, wealthLabel } from "./domain/wealth";
+import { localPolicyChanges } from "./domain/comparisonRequest";
+import type { PresetPolicyOverrides } from "./domain/b2Preset";
+import { differenceText } from "./domain/differenceDisplay";
 import { Mechanism } from "./Mechanism";
 import { PolicyComparison } from "./PolicyComparison";
 import { TrendChart } from "./TrendChart";
@@ -478,6 +481,8 @@ export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
   }
 
   async function selectB2Preset() {
+    // 重复点击当前数据源不应丢弃课堂草稿。目录变化或请求失败后仍可重新选择。
+    if (catalog.status === "loading" || (b2Active && catalog.status === "ready" && !backend.failure)) return;
     if (!loadSimulation || !loadPresetCatalog) {
       setCatalog(current => ({
         ...current,
@@ -652,7 +657,24 @@ export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
     ? buildPresetComparisonRequest(simulationRun.input, simulationRun.preset, simulationRun.medicalStandard)
     : undefined;
   const request = JSON.stringify(submitted);
-  const overrides = submitted?.policy;
+  const overrides: PresetPolicyOverrides | undefined = submitted?.policy ??
+    (!backend.stale && loadSimulation && simulationRun.mode === "local_full" && intervention !== null
+      ? localPolicyChanges(simulationRun.input) : undefined);
+  const unchanged = overrides && Object.keys(overrides).length === 0;
+  const beforePolicy = intervention !== null && intervention < LAST_YEAR && year <= intervention;
+  const guidance = intervention === null || !overrides || intervention === LAST_YEAR ? null
+    : !b2Active && classroom.scenario === "donation" && classroom.amount === 0
+      ? "基准捐赠金额为 0，调节倍数不会改变捐赠额。请先设置正金额。"
+    : unchanged ? classroom.scenario === "donation"
+      ? "政策参数与基准相同。请调节捐赠强度，或修改税率。"
+      : b2Active ? "政策参数与基准相同。请调整所得税或医保标准。" : "政策参数与基准相同。请在专业设置中调整所得税。"
+    : beforePolicy ? "当前第 " + year + " 年，调整尚未生效。" : null;
+  const totalComparison = overrides && !unchanged && intervention !== null && year > intervention
+    ? "本年家庭" + wealthLabel(frame) + "较基准" + differenceText(
+      quantizeDifference(totalWan(frame), totalWan(worlds.baseline[year]), DATA_CAPABILITY_CONFIG.totalAssetsDisplayStep),
+      "万元", "signed")
+    : null;
+  const previewHint = intervention === LAST_YEAR ? "仿真期内不生效" : totalComparison ?? guidance;
   const resultPanels = (
     <div className="result-row">
       <PolicyComparison frames={worlds} year={year} intervention={intervention}
@@ -717,16 +739,19 @@ export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
               </div>
             </div>
             <div className="classroom-question">
-              <p><span>课堂问题</span> {activeQuestionText.replace("总资产", wealthLabel(frame))}</p>
+              <p><span>{guidance ? "操作提示" : "课堂问题"}</span> {guidance ?? activeQuestionText.replace("总资产", wealthLabel(frame))}</p>
               <select aria-label="切换课堂问题" value={activeQuestion} onChange={event => setQuestion(event.target.value)}>
                 {questionOptions.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
               </select>
             </div>
-            {overrides && intervention !== null && <p className="policy-summary">
+            {overrides && intervention !== null && <p className="policy-summary" role="status">
               第 {intervention} 年末调整 · {intervention === LAST_YEAR ? "期内不生效" : "第 " + (intervention + 1) + " 年起对照基准"}
               {" · 税率"}{overrides.rates ? "已调整" : "维持基准"} · 门槛{overrides.thresholds ? "已调整" : "维持基准"}
-              {" · 医保"}{overrides.medical_standard === undefined ? "维持基准" : overrides.medical_standard + " 元/户/年"}
+              {b2Active && (" · 医保" + (overrides.medical_standard === undefined ? "维持基准" : overrides.medical_standard + " 元/户/年"))}
               {" · 捐赠强度"}{overrides.intensity === undefined ? "维持基准" : overrides.intensity + " 倍"}
+              {!unchanged && beforePolicy && <button type="button" className="button"
+                onClick={() => selectYear(intervention + 1)}>查看第 {intervention + 1} 年</button>}
+              {totalComparison && <strong> · {totalComparison}</strong>}
             </p>}
           </section>
         </div>
@@ -811,7 +836,8 @@ export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
         medicalStandard={medicalStandard}
         baselineMedicalStandard={b2Active && b2Baseline ? b2Baseline.medicalStandard : undefined}
         onMedicalStandard={updateMedicalStandard}
-        pending={backend.stale} preview={backend.stale ? "正在计算" : "第 " + year + " 年 · 低收入组财富占比 " + formatShare(frame.groups[0].wealthShare)}
+        pending={backend.stale} preview={backend.stale ? "正在计算" : "第 " + year + " 年 · 低收入组财富占比 " + formatShare(frame.groups[0].wealthShare)
+          + (previewHint ? " · " + previewHint : "")}
       />}
     </div>
   );

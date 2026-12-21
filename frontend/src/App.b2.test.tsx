@@ -123,6 +123,29 @@ describe("App 中的 B2 工程预设接入", () => {
     expect(workspaceHead?.querySelector(".classroom-context")).toBeTruthy();
   });
 
+  it("区分基准参数和未生效年份，重复点选方案保留调整与观察年份", async () => {
+    const loadSimulation = vi.fn<BackendSimulationLoader>(async source => backendPayload(source));
+    const loadPresetCatalog = vi.fn<PresetCatalogLoader>(async () => [catalogItem()]);
+    const { container } = render(<App loadSimulation={loadSimulation} loadPresetCatalog={loadPresetCatalog} />);
+    await screen.findByText("实验观察");
+    fireEvent.click(dataModeButton(container));
+    await waitFor(() => expect(container.querySelector("#strength:disabled")).toBeTruthy());
+    fireEvent.click(container.querySelector('[data-scenario="donation"]')!);
+    await screen.findByText(/政策参数与基准相同。请调节捐赠强度/);
+    fireEvent.change(container.querySelector("#year")!, { target: { value: "15" } });
+    fireEvent.change(container.querySelector("#strength")!, { target: { value: "2" } });
+    const jump = await screen.findByRole("button", { name: "查看第 16 年" });
+    expect(screen.getByText(/调整尚未生效/)).toBeTruthy();
+    fireEvent.click(jump);
+    const calls = loadSimulation.mock.calls.length;
+    fireEvent.click(dataModeButton(container));
+    expect(loadPresetCatalog).toHaveBeenCalledTimes(1);
+    expect(loadSimulation).toHaveBeenCalledTimes(calls);
+    expect(container.querySelector<HTMLInputElement>("#strength")?.value).toBe("2");
+    expect(container.querySelector<HTMLInputElement>("#year")?.value).toBe("16");
+    expect(container.querySelector(".policy-summary")?.textContent).toContain("本年家庭");
+  });
+
   it("首次计算未完成时切换 B2 显示等待状态，旧请求结束后才提交 B2", async () => {
     const { loader, pending } = deferredBackendLoader();
     const loadPresetCatalog = vi.fn<PresetCatalogLoader>(async () => [catalogItem()]);
