@@ -361,6 +361,7 @@ def _diagnose(
             ))
 
         channel_by_parameter = {
+            "tax_schedule": ("tax",),
             "tax_threshold_schedule": ("tax",),
             "donation_amount": ("donation",),
             "rates": ("tax",),

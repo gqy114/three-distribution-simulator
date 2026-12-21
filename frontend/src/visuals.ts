@@ -67,10 +67,16 @@ export function useCanvas(draw: (context: CanvasRenderingContext2D, width: numbe
     };
 
     paintRef.current = paint;
-    const observer = new ResizeObserver(paint);
+    let frame = 0;
+    const schedulePaint = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(paint);
+    };
+    const observer = new ResizeObserver(schedulePaint);
     observer.observe(element);
     return () => {
       observer.disconnect();
+      cancelAnimationFrame(frame);
       paintRef.current = null;
     };
   }, []);

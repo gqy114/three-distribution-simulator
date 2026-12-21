@@ -144,6 +144,8 @@ def _observations(
     if group_assignments is not None and set(group_assignments) != set(ids):
         raise ValueError("group assignments must match snapshot household ids")
 
+    # 行式输入允许仅含存量的快照。缺少任一年度流量时，整帧不发布流量指标。
+    missing = False
     out = []
     buckets = {group: [] for group in GROUPS}
     for row in rows:
@@ -171,11 +173,11 @@ def _observations(
         if not (w > 0 and isfinite(w) and isfinite(savings) and isfinite(fixed_assets)
                 and isfinite(debt) and isfinite(wealth)):
             raise ValueError(f"invalid snapshot values for household {household.id!r}")
-        if isinstance(row, HouseholdYear):
-            if not (isfinite(income) and isfinite(consumption) and isfinite(tax)
-                    and isfinite(donation) and isfinite(medical) and isfinite(charity)):
-                raise ValueError(f"non-finite annual flow for household {household.id!r}")
-        else:
+        flows = (income, consumption, tax, donation, medical, charity)
+        if any(v is not None and not isfinite(v) for v in flows):
+            raise ValueError(f"non-finite annual flow for household {household.id!r}")
+        if None in flows:
+            missing = True
             income = consumption = tax = donation = medical = charity = 0.0
         values = (
             w,
@@ -193,7 +195,7 @@ def _observations(
         )
         out.append(values)
         buckets[group].append(values)
-    return out, buckets
+    return out, buckets, missing
 
 
 def aggregate_snapshot(
@@ -207,12 +209,13 @@ def aggregate_snapshot(
     if not isfinite(debt_half_width) or not 0 <= debt_half_width < 0.30:
         raise ValueError("debt_half_width must be explicitly configured in [0, 0.30)")
     from .vector import Columns
+    missing = False
     if isinstance(rows,Columns):
         observations,buckets,values=rows.observations()
         def weighted_sum(items,field,unit):
             return _sum_metric(values[field][items].tolist(),unit)
     else:
-        observations,buckets=_observations(year,tuple(rows),debt_half_width,group_assignments)
+        observations,buckets,missing=_observations(year,tuple(rows),debt_half_width,group_assignments)
         def weighted_sum(items,field,unit):
             return _sum_metric(map(itemgetter(_COLUMNS[field]),items),unit)
     count=len(observations)
@@ -220,6 +223,8 @@ def aggregate_snapshot(
     def flow_metric(items, field: str, unit: str) -> Metric:
         if year == 0:
             return Metric.unavailable(unit, "第0年为初始快照，年度流量尚未发生")
+        if missing:
+            return Metric.unavailable(unit, "该快照缺少完整家庭年度流量数据")
         return weighted_sum(items, field, unit)
 
     weighted_households = weighted_sum(observations, "weight", "household")
@@ -258,7 +263,7 @@ def aggregate_snapshot(
         group_mean_income = (
             _ratio(group_income.value, group_households.value, "CNY/household/year", "户均收入")
             if group_income.available
-            else Metric.unavailable("CNY/household/year", "第0年为初始快照，年度流量尚未发生")
+            else Metric.unavailable("CNY/household/year", group_income.reason)
         )
         group_mean_wealth = _ratio(
             group_wealth.value, group_households.value, "CNY/household", "户均净财富"
@@ -310,6 +315,7 @@ def aggregate_snapshot(
     )
     income_shares_reason = None if income_shares_meaningful else (
         "第0年为初始快照，年度收入尚未发生" if year == 0 else
+        "该快照缺少完整家庭年度流量数据" if missing else
         "总收入非正" if income.value <= 0 else
         "存在负收入组，不能解释为收入构成占比"
     )

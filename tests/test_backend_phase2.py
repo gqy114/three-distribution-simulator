@@ -70,6 +70,33 @@ class BackendPhase2Tests(unittest.TestCase):
         self.assertAlmostEqual(sum(group.net_wealth_share.value for group in annual.groups), 1)
         self.assertEqual(annual.sample_households, 5)
 
+    def test_missing_annual_flows_are_unavailable_not_zero(self):
+        missing = aggregate_snapshot(1, self.households, debt_half_width=0)
+        for metric in (
+            missing.income_total,
+            missing.consumption_total,
+            missing.tax_total,
+            missing.donation_total,
+            missing.medical_transfer_total,
+            missing.charity_transfer_total,
+        ):
+            self.assertFalse(metric.available)
+            self.assertIsNone(metric.value)
+            self.assertIn("缺少", metric.reason)
+        self.assertTrue(all(not group.tax_total.available for group in missing.groups))
+        self.assertFalse(missing.income_shares_meaningful)
+        self.assertIn("缺少", missing.income_shares_reason)
+
+        result, = simulate(self.households, self.accounts, replace(self.baseline, years=1))
+        partial_rows = (
+            replace(result.households[0], tax=None),
+            *result.households[1:],
+        )
+        partial = aggregate_result(replace(result, households=partial_rows), debt_half_width=0)
+        self.assertFalse(partial.tax_total.available)
+        self.assertIsNone(partial.tax_total.value)
+        self.assertIn("缺少", partial.tax_total.reason)
+
     def test_zero_and_negative_wealth_denominators_are_unavailable_not_zero_shares(self):
         zero = tuple(replace(household, savings=0, fixed_assets=0)
                      for household in self.households[:1])
@@ -327,6 +354,55 @@ class BackendPhase2Tests(unittest.TestCase):
             intervention_year=0, grouping=self.fixed_initial,
         )
         self.assertIn("no_eligible_recipients", {item.code for item in analysis.diagnostics})
+
+    def test_diagnostics_track_donation_amount_without_result_change(self):
+        baseline = replace(
+            self.baseline, years=2, intensity=0,
+            donation_amount=lambda _household, _year: 10,
+        )
+        policy = replace(
+            baseline,
+            donation_amount=lambda _household, _year: 20,
+        )
+        base, intervention = compare(
+            self.households, self.accounts, baseline, policy, intervention_year=0
+        )
+        analysis = analyze_policy(
+            self.households, self.accounts, base, intervention, baseline, policy,
+            intervention_year=0, grouping=self.fixed_initial,
+        )
+        matching = [
+            item for item in analysis.diagnostics
+            if item.code == "parameter_no_effect"
+            and item.evidence["parameter"] == "donation_amount"
+        ]
+        self.assertEqual({item.year for item in matching}, {1, 2})
+
+    def test_diagnostics_track_dynamic_tax_threshold_without_result_change(self):
+        fixed = (30, 60, 100, 250)
+        changed = (30, 60, 100, 300)
+        baseline = replace(
+            self.baseline,
+            years=2,
+            tax_threshold_schedule={1: fixed, 2: fixed},
+        )
+        policy = replace(
+            baseline,
+            tax_threshold_schedule={1: changed, 2: changed},
+        )
+        base, intervention = compare(
+            self.households, self.accounts, baseline, policy, intervention_year=0
+        )
+        analysis = analyze_policy(
+            self.households, self.accounts, base, intervention, baseline, policy,
+            intervention_year=0, grouping=self.fixed_initial,
+        )
+        matching = [
+            item for item in analysis.diagnostics
+            if item.code == "parameter_no_effect"
+            and item.evidence["parameter"] == "tax_threshold_schedule"
+        ]
+        self.assertEqual({item.year for item in matching}, {1, 2})
 
     def test_csv_json_import_and_field_line_errors(self):
         csv_text = (

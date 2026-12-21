@@ -1,158 +1,164 @@
 # 前端数据契约
 
-更新日期：2026-12-15。本文约定前端输入、后端汇总结果、能力声明和传导链展示字段。经济计算全部由后端完成，前端只校验形状、读取结果并显示。
+更新日期：2026-12-21。本文记录前端与真实后端之间的请求、响应、降级和运行边界。经济计算由后端完成，前端只校验形状、读取结果并展示，不从税率或捐赠参数推演模型结果。后端字段全集见[后端数据契约](BACKEND_DATA_CONTRACT.md)。
 
-## 分工与当前状态
+## 运行边界与数据来源
 
-前端负责课堂交互、图表、参数输入校验和接入状态说明。税收、转移支付、捐赠、储蓄和财产收入的计算均属于后端。前端没有从五档税率推算应纳税额、社保资金、储蓄或财产收入的函数。
+- 正式入口由 `frontend/src/main.tsx` 注入 `createProductionApi()`。本地完整模式把统一输入经 `buildComparisonRequest()` 映射为请求，再调用 `postComparison()`；B2 工程预设模式使用另一条独立的精简请求链路。
+- `postComparison()` 使用 `POST {base}/api/compare`、`Content-Type: application/json`，并传递 `AbortSignal`。`base` 优先取 `VITE_API_BASE_URL`，未配置时为 `http://127.0.0.1:8000`。
+- 普通课堂默认请求为 3000 户、50 年、`output_level: "summary"`、`cache: true`、`seed: 42`、`mode: "ordinary"`。完整导出或逐户追踪按需显式选择 `full`。
+- 正式构建没有 loader、请求失败或载荷校验失败时显示“数据不可用”或“后端计算失败”，不回退演示数据。
+- 只有显式开发模式且未注入 loader 时才显示“开发预览 · 演示数据”。离线单文件 Demo 只展示界面和交互，不能作为正式课堂计算依据。
+- 请求期间区分首次计算、重新计算、等待前一请求结束、保留的上一次有效结果和请求失败。参数变化后，标记为 `stale` 的旧结果会从课堂画面隐藏，直到新参数结果可用，避免新情景标题与旧数据错配；同一参数重试时可保留与当前输入一致的结果并明确提示。跨模式切换先等待当前计算自然结束，再只提交最后选择的目标，不同时占用两个后端计算名额。
 
-当前离线演示曲线是已有教学展示数据，只读取情景、捐赠力度、捐赠金额和政策实施年份。五档税率及门槛可以录入并出现在统一输入对象中，但离线演示能力声明没有将它们标为已接入，因此修改后只记录，不改变曲线。正式 HTTP 传输层尚未接入，`App` 的 `loadSimulation` 是预留入口，真实载荷须经 `adaptBackendTimeline` 校验后才进入页面。
+## B2 工程预设模式
 
-## 三种运行边界
+以下边界只适用于提供 5.4B 接口的后端。默认模式仍是本地 3000 户教学样本的完整请求；B2 必须由用户主动选择，候选标签始终可见但不默认激活。本地教学样本、B2 候选工程样本和 `classroom` 的 `test_only` 工程预设不得互相等同。
 
-- 正式课堂模式只读取后端模型结果。载荷缺失、格式非法、接口中断或校验失败时显示“数据不可用”，停止政策效果、实验结论和传导链结论。
-- 开发预览允许使用前端 Mock，并明确标识“演示数据”。
-- 离线单文件 Demo 只展示界面、交互和动效，不能作为正式课堂计算依据，也不能在正式模式静默替代后端结果。
+### 目录读取与选择
 
-## 统一输入对象
+- 用户主动选择 B2 后读取 `GET {base}/api/presets`，并与比较请求共用 `VITE_API_BASE_URL`、默认基址、`AbortSignal`、HTTP 状态和 JSON 错误解析。
+- 目录必须是数组；前端只选择 `preset_id: "classroom_b2_candidate"`，并要求：
+  - `preset_version: "5.4A-1"`；
+  - `status: "candidate"`；
+  - `teacher_confirmed: false`；
+  - `display_name`、`synthetic`、正整数 `sample_count` 和完整 `baseline` 均存在。
+- 界面持续展示目录名称、状态、教师确认状态、合成标记、样本数和版本。合成工程样本明确标注为 `test_only` 联调数据，不代表教师确认参数或现实家庭分布。
+- 目录缺失、字段缺失、候选条目缺失、版本/状态不符或 `baseline` 不完整时，停留在当前模式并提示更新；B2 选择入口和“重新读取课堂方案”入口保留，不自动激活候选，也不静默回退。
+- 成功选择后，以目录 `baseline` 初始化 B2 草稿。B2 与本地模式使用各自的课堂、税率、门槛和医保标准草稿，互不覆盖。
 
-`createSimulationInput` 只组装用户输入，不包含税额等计算结果。
+### 请求构造与字段单位
 
-| 字段 | 类型与单位 | 说明 |
-| --- | --- | --- |
-| `classroom.scenario` | `baseline`、`redistribution`、`donation` | 政策干预情景组合。`baseline` 表示维持干预前规则、政策始终不调整 |
-| `classroom.strength` | 0～100 的课堂百分数 | 慈善捐赠力度 |
-| `classroom.amount` | 元 | 基准捐赠金额 |
-| `classroom.intervention` | 整数年份 0～50 | 政策实施年份 N，首次受影响的是第 N+1 年末 |
-| `taxBrackets` | 五档数组 | 每档包含 `rate` 与 `upTo` |
-| `taxBrackets[].rate` | 0～1 的比率 | 第 1 至 5 档边际税率，输入界面按 0%～100% 显示 |
-| `taxBrackets[].upTo` | 元／户／年 | 累计应税收入上限。前四档未确认时不提交，最后一档固定为 `null`，表示无上限；界面按万元录入并在传输时统一乘以 10000 |
-| `units.taxRate` | `ratio` | 确认税率按 0～1 比率传输 |
-| `units.taxThreshold` | `yuan-per-household-year` | 门槛统一按元／户／年传输 |
+B2 请求由独立构造器生成，不展开、不复制旧完整请求对象。顶层仅发送：
 
-前四档门槛未取得确认依据时保持未设定，不得以零提交。已填门槛须为有限正数且严格递增。每档税率只允许在初始值 `5%、10%、20%、30%、35%` 上下 5 个百分点内调整，税率必须严格递增；任何越界、下降或相等都阻止提交。允许范围、单位和必填条件由后端能力声明提供，前端提前复核，后端执行最终校验。
-
-## 能力声明与参数接入状态
-
-后端建议随每次结果返回 `capabilities.supportedParameters`。缺失该字段时，前端使用一份临时配置，并标注“待后端提供能力声明”。只要后端返回该数组，界面立即按声明显示“已接入”或“暂不影响曲线”，无需修改前端代码。
-
-| 能力键 | 对应输入 |
-| --- | --- |
-| `scenario`、`strength`、`amount`、`intervention` | 四个课堂参数 |
-| `tax0`、`tax1`、`tax2`、`tax3`、`tax4` | 五档边际税率，分别声明 |
-| `tax0Limit`、`tax1Limit`、`tax2Limit`、`tax3Limit` | 前四档累计收入上限，分别声明 |
-
-前端临时配置只声明四个课堂参数，不声明税率和门槛。专业设置按能力键分别标注，不把“五档税率”当成一个整组。修改计数分为“已生效 X 项”“暂未接入 Y 项”，课堂主画面的“含自定义参数”只在已接入参数被修改时出现。
-
-## PR #5 已核对的 Python 接口
-
-后端 PR #5 的 `backend.simulation.compare(households, accounts, baseline, policy, intervention_year=N)` 返回基准与政策两条年度结果。`Rules.thresholds` 使用元／年，`scenario.rates` 使用比率，`AnnualResult.households` 的逐户现金流使用元／户／年，账户余额使用元。Python 对象不是最终 HTTP JSON，以下字段名和聚合口径仍需服务端封装层确认。
-
-`AnnualResult.year` 从 1 起。服务端应把共同输入状态汇总为第 0 年快照，再排列第 1 至 50 年结果。基准情景持续执行干预前规则，政策第 N 年实施时，第 N 年末仍与基准情景完全一致，第 N+1 年末首次允许出现差异。
-
-## 年度汇总载荷
-
-`adaptBackendTimeline` 接收下列前端投影格式。前后端字段不一致时，由服务端封装层映射到该格式或同步更新适配器。
-
-```text
+```json
 {
-  units: {
-    money: "wan-yuan",
-    shares: "ratio",
-    taxRates: "ratio",
-    households: "household"
-  },
-  capabilities: { supportedParameters: [...] },
-  baseline: [51 个年末快照],
-  intervention: [51 个年末快照]
+  "preset_id": "classroom_b2_candidate",
+  "preset_version": "5.4A-1",
+  "years": 50,
+  "intervention_year": 15,
+  "policy": {},
+  "output_level": "summary",
+  "cache": true
 }
 ```
 
-单位声明必须齐全。金额统一为万元，占比与税率统一为 0～1 小数，户数统一为户。缺字段使用 `null` 或省略，不得用 0 代替未知值。传导字段放在每年每个收入群体对象内。
+- 不发送 `households`、`accounts`、完整 `baseline`、`grouping`、`seed`、`mode`、固定金额或旧 UI 别名。
+- `policy: {}` 表示沿用目录工程基准；只有政策情景不是基准且输入相对目录 `baseline` 发生变化时，才发送对应覆盖项。
+- `policy.intensity` 是非负倍数，界面 `strength` 已按 0～2 倍保存，直接透传；建议步长 0.1，`1` 为原强度，实付仍受资金约束。目录基准为 1 倍时，1 倍保持空 `policy`，2 倍显式发送 `policy.intensity: 2`；零强度作为合法覆盖发送 `0`。
+- `policy.rates` 是五项 0～1 小数。税率每档只允许围绕目录 baseline 上下 5 个百分点并严格递增；构造器不再次除以 100。
+- `policy.thresholds` 是四项严格递增的首年金额，单位元。界面万元输入只由统一输入对象转换一次，构造器不再次乘以 10000；后续按原时钟年增 3% 由后端处理。
+- `policy.medical_standard` 单位元/户/年，以目录 baseline 为默认；不自动抄入任何推荐值。
+- 动态捐赠在 B2 中固定按捐前劳动税基 5% 计算。B2 模式隐藏并清除 `amount`，不发送 `amount`、`donation_yuan`、`donation_base_rate` 或完整 `baseline`。固定金额只走旧完整请求模式。
 
-### 已有图表字段
+每次 B2 计算前重新读取并校验目录；如果目录版本或 baseline 已相对界面选择发生变化，在 POST 前拒绝并要求重新选择，不沿用旧版本。版本和状态错误、字段缺失、1/2 倍与零强度、实施年 0/15/50、恢复目录基准及联合覆盖均有注入式契约测试；两边占比显示相同但原始效果非零时，展示层继续使用“增加/减少不足 0.1 个百分点”。
 
-| 字段 | 含义 | 单位 | 维度 | 必需性 |
-| --- | --- | --- | --- | --- |
-| `year` | 年末快照年份，0～50，数组下标与年份相同 | 年 | 情景 × 年份 | 必需 |
-| `totalAssets` | 全部家庭总资产合计（储蓄 + 固定资产，不扣负债） | 万元 | 情景 × 年份 | 必需 |
-| `totalHouseholds` | 加权家庭户数合计 | 户 | 情景 × 年份 | 必需 |
-| `groups[].code` | 由低到高五组编码 `01`～`05` | 无 | 情景 × 年份 × 五组 | 必需 |
-| `groups[].assets` | 该组家庭总资产合计（不扣负债）；金额展示优先按 `wealthBasis` 取同口径字段 | 万元 | 情景 × 年份 × 五组 | 必需 |
-| `groups[].wealthShare` | 该组**净财富**占全部家庭净财富的比率（与 `netWealthWan` 同口径） | 0～1 | 情景 × 年份 × 五组 | 必需 |
-| `groups[].households` | 该组加权家庭户数 | 户 | 情景 × 年份 × 五组 | 必需 |
-| `groups[].householdShare` | 该组占全部家庭的户数比率 | 0～1 | 情景 × 年份 × 五组 | 必需 |
+### 响应复用与调度
 
-`totalAssets`、`assets`、`households`、`householdShare` 必须是有限数值；`wealthShare` 在后端声明净财富不可视化时为 `null`，适配器按失败处理（报「净财富占比不可用」），不以 0 代替。后端若按逐户结果存储，应在服务端按户权重汇总，再把元换算成万元。前端不自行加权或汇总家庭。
+- B2 联合响应继续交给 `adaptBackendTimeline()`：保留 51 帧、第 0 年快照、五组、人口与户数分列、合法 `null` 及原始原因。
+- 第 15 年末仍与基准一致，第 16 年末首次允许出现差异。年度 `y` 对应 `funding` 下标 `y - 1`，第 0 年没有年度资金流。
+- 请求键区分数据模式、预设版本、目录 baseline、全部课堂/税率/门槛覆盖项及医保标准。同一模式内版本、参数或覆盖项变化时取消旧请求，并以递增序号忽略迟到结果；跨模式切换时不中止仍在计算的前一请求，先进入等待状态，前一请求自然结束后只提交最后一次选择的目标。
+- 422 字段提示、429 繁忙提示和 504 超时重试沿用通用传输层，不偷偷回退本地样本或演示数据。429 不自动循环提交，错误态保留可见的重试入口；首次加载等待和队列状态也可直接识别。
 
-### 指标的对象、时间性质和单位
+### 真实联调缺口
 
-每个金额指标都必须同时明确对象、时间性质和单位；平台不使用单一的“元/户”口径覆盖所有结果。
+截至本轮，仓库和已抓取分支中仍没有可启动的 5.4B 后端服务，因此 `GET /api/presets`、`POST /api/compare/preset` 的真实 HTTP 与浏览器端到端尚未执行。含 5.4B 的服务须允许以下四个浏览器来源进行 CORS 预检和请求：
 
-| 指标类别 | 对象 | 时间性质 | 可用单位 |
-| --- | --- | --- | --- |
-| 家庭总资产、组内资产、政策效果 | 全国/全体或收入群体总量 | 年末存量 | 万元 |
-| 户均资产、储蓄或单户结果 | 户均值或单户值 | 年末存量 | 元/户 |
-| 应纳税额、财产收入、社保收入与支出 | 群体合计或户均值 | 年度流量或下一年度期间值 | 元/户/年、万元/年 |
-| 储蓄 | 群体合计或户均值 | 年末存量 | 元/户、万元 |
+- `http://localhost:5173`
+- `http://127.0.0.1:5173`
+- `http://localhost:4173`
+- `http://127.0.0.1:4173`
 
-占比变化统一使用百分点；户数和户数占比仍按户与 0～1 比率传输。展示层可换算单位，但不得改变对象或时间性质。第 50 年没有下一年度财产收入时该字段保持 `null`。
+本轮验证使用注入式 fetcher 契约测试，不能替代上述四个来源的真实验收。详细结果见 [B2 工程预设前端联调报告](FRONTEND_B2_PRESET_INTEGRATION_REPORT.md)。
 
-### 传导链字段
+## 课堂联调样本
 
-传导链中的金额采用该收入群体的组内合计，避免把总量和户均值混在同一个节点。若后端现有逐户年度数据更易获得，可在服务端加权求和并换算为万元。是否改为户均值须先更新本节和界面单位，不能只改数字。
+`frontend/src/domain/classroomSample.ts` 提供确定性的 3000 户联调样本，供真实接口连接和回归使用。文件内已标明：样本不代表现实家庭分布，也不是教师确认的正式参数。
 
-| 字段 | 含义 | 单位 | 维度 | 必需性 |
-| --- | --- | --- | --- | --- |
-| `groups[].effectiveTaxRate` | 后端给出的该组平均实际税率，不是某一档名义税率 | 0～1 比率 | 情景 × 群体 × 年份 | 展示“税率”节点时必需 |
-| `groups[].taxableIncome` | 该组当年应税收入合计，为完整模型预留 | 万元／年 | 情景 × 群体 × 年份 | 可选 |
-| `groups[].taxPaid` | 该组当年应纳税额合计 | 万元／年 | 情景 × 群体 × 年份 | 展示“应纳税额”节点时必需 |
-| `groups[].socialSecurityFund` | 该组对应的社保专项资金净额 | 万元／年 | 情景 × 群体 × 年份 | 展示“社保专项资金”节点时必需 |
-| `groups[].socialSecurityIncome` | 专项资金收入或获得额，可拆开时提供 | 万元／年 | 情景 × 群体 × 年份 | 可选 |
-| `groups[].socialSecurityUse` | 专项资金使用额，可拆开时提供 | 万元／年 | 情景 × 群体 × 年份 | 可选 |
-| `groups[].savings` | 该组家庭储蓄存量，具体定义待与后端统一 | 万元，时点存量 | 情景 × 群体 × 年份 | 展示“家庭储蓄”节点时必需 |
-| `groups[].propertyIncome` | 第 t 年字段用于说明下一年度财产收入，最终期间定义待后端确认 | 万元／年 | 情景 × 群体 × 年份 | 展示“下一年度财产收入”节点时必需 |
+当前样本参数为：固定初始分组、五组轮转、权重均为 1、种子 42、50 年，模型基准规则使用 `[0.05, 0.10, 0.20, 0.30, 0.35]` 五档税率和 `[36000, 144000, 300000, 420000]` 元门槛，`donation_yuan` 默认 5000 元，`intensity` 在模型基准规则中为 1。最终课堂样本、收入分组和门槛仍待教师确认；替换时只更新样本来源，不在传输层暗改经济规则。
 
-传导链字段均为待后端提供并确认口径：
+## 请求映射
 
-- 实际税率必须说明分子、分母口径；不得把名义税档直接当成实际税率。
-- 应纳税额、捐赠抵免/扣除和最终实缴税额必须分别提供；PR #5 的 `tax` 是最终实缴结果，不得直接标成应纳税额。
-- 社保专项资金收入、支出、结转和受益群体必须分别明确；逐户 `medical` 是给付，政府专项账户是全局账户，二者不得直接当成同一组的社保净额。
-- 储蓄字段提供收入群体年末存量汇总，口径须与逐户储蓄一致。
-- 财产收入字段提供用于下一年度计算的资产/净财富基础及下一年度流量；第 50 年保持空值，不补零。
-- 每组资产总量、财富占比、户数和户数占比由后端按权重汇总方式明确提供。
+`createSimulationInput()` 汇总用户输入；`buildComparisonRequest()` 只做字段名、结构和单位转换。
 
-`socialSecurityFund` 是净额节点。后端若同时提供收入和使用两项，前端当前只读取净额，不自行相减。`propertyIncome` 在第 50 年没有下一年度快照时可缺失，界面仍显示“暂无数据”，不得预测或补零。
+| 前端输入 | API 字段 | 说明 |
+| --- | --- | --- |
+| `classroom.scenario` | `policy` 是否存在变化项 | `baseline` 时 `policy: {}`，两条情景沿用同一模型基准规则；这不表示模型没有所得税、社保或公益捐赠。`redistribution` 提交税率及已完整录入的门槛；`donation` 还提交 `intensity`。 |
+| `classroom.strength` | `policy.intensity`（仅 `donation`） | 课堂滑块范围为 0～2 倍，1 倍为基准；原值透传，不按百分数换算。该范围是界面输入约定，不代表已确认的经济参数范围。 |
+| `classroom.amount` | `baseline.donation_yuan` | 单位元/户/年；不能放入 `policy`。 |
+| `classroom.intervention` | `intervention_year` | 原值透传，不额外加减 1。`N` 表示第 `N` 年末及以前沿用模型基准规则，第 `N+1` 年末是首个可能受影响的快照。 |
+| `taxBrackets[0..4].rate` | `policy.rates` 或模型基准 `rates` | 内部已是 0～1 比率，不再除 100；五档必须严格递增。 |
+| `taxBrackets[0..3].upTo` | `policy.thresholds` | 统一输入已从界面万元换算成元，不再乘 10000。四项未填齐时不提交 `policy.thresholds`，由后端沿用模型基准门槛。 |
 
-所有传导字段在 TypeScript 中均为可选并允许 `null`，以支持后端逐项上线。一个节点只有在其字段有值时显示政策干预情景、基准情景与政策效果。某一侧缺失时，该侧和差值显示“暂无数据”。五项全缺失时整块显示“该传导链需要接入完整模型后才能展示”。金额差显示到 1 万元，比率差显示到 0.1 个百分点，未达到半个显示单位显示“无差异”。
+税率只允许在初始值各档上下 5 个百分点内调整，且必须严格递增。门槛必须是有限正数、前四档严格递增、最后一档固定无上限。门槛尚未填齐时，只要已经填写的内容触发校验错误，请求也会被拒绝，不能静默丢弃用户输入。
 
-参数修改后，只有重新取得的两条情景结果中对应字段确实变化时，相关节点才短暂高亮约 1 秒。高亮比较的是后端返回的新旧结果，不依据输入税率推测应当变化哪一环。
+请求不发送 `tax0`～`tax4`、`tax0Limit`～`tax3Limit`、`strength`、`amount`、`intervention`、`recommendedValue` 等 UI 或展示别名；这些名称只用于前端输入和界面说明。
 
-### 后端 Metric 对象与第三阶段字段（2026-12-16）
+后端把 `intensity` 定义为非负倍数，`1` 表示一倍。课堂滑块以 0～2 倍显示并直接传入该字段；最终模型取值范围和参数依据仍待老师确认，不应把界面滑块边界解释为已确认的经济规则。
 
-后端 `backend/serialization.py` 对传导字段与统计指标输出 Metric 对象：
+## 年度响应
+
+后端响应包含 `contractVersion`、`units`、`time`、`groupDefinitions`、`baseline`、`intervention`、`funding`、`capabilities`、`outputLevel`、`metadata` 等字段。
+
+- `baseline` 与 `intervention` 各有 51 个年末快照，对应第 0～50 年；数组下标与 `year` 一致。
+- 第 0 年是初始快照，只有初始存量，没有尚未发生的年度流量。第 1～50 年的年度资金流各占 50 项。
+- `summary` 提供绘图所需的年度、组级和资金流字段，但不提供仅 `full` 才有的 `charts`、逐户追踪和扩展行为指标。适配器明确不要求 `summary` 返回这些字段。
+- `capabilities.supportedParameters` 是参数接入状态来源。推荐值只用于展示，不能自动回填为用户输入。
+
+### 帧与群体字段
+
+| 字段 | 口径 |
+| --- | --- |
+| `year` | 年末快照年份，0～50。 |
+| `totalAssets`、`groups[].assets` | 总资产（储蓄加固定资产，不扣负债），单位万元。 |
+| `totalNetWealthWan`、`groups[].netWealthWan` | 净财富总量，单位万元；当响应声明 `wealthBasis: "net_wealth"` 时必须有值。 |
+| `wealthBasis` | 财富口径。财富趋势、分配图、本年读数及政策效果必须与 `wealthShare` 同口径，不把净财富称为总资产。 |
+| `wealthShare` | 净财富占比，0～1 或合法 `null`。 |
+| `wealthSharesVisualizable`、`wealthSharesReason` | 帧级占比是否可绘制及原因。 |
+| `wealthShareAvailable`、`wealthShareReason` | 组级占比可用性与原因。 |
+| `households`、`householdShare` | 加权家庭户数和户数占比。 |
+| `population`、`populationShare` | 加权人口数和人口占比；图三只按人口占比映射，不用户数替代。 |
+| `populationAvailable`、`populationShareAvailable` | 人口字段可用性；缺失或不可用时显示不可用，不补零。 |
+
+`null` 或不可用必须保持为不可用。真实零值保留为 0。零净财富年份的 `wealthShare` 可为 `null`，仅暂停依赖占比的图二和占比政策效果；金额、人口、税收、资金流与时间轴继续读取，并在后续有效年份恢复。
+
+### Metric 对象与传导字段
+
+后端传导字段和统计指标可能输出 Metric 对象：
 
 ```json
 { "value": 200, "unit": "CNY", "available": true, "reason": null }
 ```
 
-- 适配器同时接受 Metric 对象与旧版纯数字夹具（便于对比历史快照）；`available=false` 时 `value` 必须为 `null`，适配器转为 `null`，**不补 0**；`available=true` 但值非有限、缺 `unit`、缺 `available` 或单位与字段不符均抛错。Metric 对象保留在 `groups[].metrics`；写入 `ConductionFields` 的金额按其声明单位从元换算为万元或万元/年，比率保持不变。旧版纯数字值沿用前端已约定单位。
-- 财富口径：后端声明 `wealthBasis: "net_wealth"` 时，必须同时提供 `netWealthWan` 与 `totalNetWealthWan`；缺失时适配失败，不回退总资产。图二的金额、占比、总量缩放与政策差值均按净财富口径，分别使用 `netWealthWan`、`totalNetWealthWan` 和 `wealthShare`。只有未声明口径的旧离线演示数据才按总资产呈现。
-- 人口字段：`population`（加权人口 = 家庭人数 × 户权重求和）、`populationShare`、`populationAvailable`、`populationShareAvailable`。图三纺锤宽度只按 `populationShare`；字段缺失、值为 `null` 或 `*Available=false` 时显示不可用提示，**不用户数替代**；`households`/`householdShare` 仅作辅助信息。旧演示数据没有人口字段时也显示人口数据不可用。
-- 年份语义与后端一致：快照 0～50；政策干预年份 N 下，第 N 年末及以前与基准一致，首个可能受影响的快照是 N+1。
+适配器同时接受 Metric 对象和旧版纯数字夹具。`available=false` 时 `value` 必须为 `null`，适配后保持 `null`，不补 0。金额类 Metric 按声明单位从元换算为万元或万元/年；比率保持不变。组级 `metrics` 保留原始 Metric、单位和原因。
 
-测试夹具 `frontend/src/domain/__fixtures__/backend-payload.json` 由后端真实序列化输出投影生成（`scripts/export_contract_fixture.py`，虚拟样本 3 户 × 50 年，仅保留适配器读取的键）。PR #7 的 CI 另检出 PR #6 前端分支，用后端 `serialize_comparison()` 生成完整 JSON 覆盖临时夹具，再运行 `backendFixture.test.ts` 的跨端集成用例；不合并 PR，也不以投影夹具替代该集成检查。
+传导链读取组级 `effectiveTaxRate`、`taxableIncome`、`taxPaid`、`socialSecurityIncome`、`propertyIncome`、`savings` 等字段；帧级 `socialSecurityFund`、`socialSecurityUse` 和 `medicalBalance` 与组级同名项不能混用。某个值缺失时该节点显示“暂无数据”，其他有效节点继续展示。
 
-## 校验、来源与回退
+### 年度资金流
 
-适配合法性检查包括四个单位声明、两条序列各 51 个快照、年份下标、五组顺序、必需数值有限、`wealthBasis`/`assetsBasis` 声明合法、可选传导字段为 Metric 对象或有限数值或 `null`、能力列表为非空字符串数组，以及第 0 年和政策未受影响年份两条情景逐项一致。比较包含已提供的传导字段与人口字段，`undefined` 与 `null` 等价。
+`funding.baseline` 和 `funding.intervention` 各有 50 项，数组下标 `i` 对应第 `i+1` 年，读取第 `year` 年时使用下标 `year-1`。第 0 年没有年度资金流，不伪造全零记录。
 
-开发预览遇到非法载荷会抛出带字段或年份的错误。正式课堂模式遇到载荷非法、接口中断或校验失败时，结果状态为 `source: "unavailable"`，不回退到演示曲线，也不生成政策效果或实验结论。只有显式离线/开发入口允许 `source: "demo"`。顶栏据此显示“后端模型”“演示数据”或“数据不可用”。
+政府账户读取所得税、新增专项划入、医保实际给付、医保专项余额和其他政府余额等字段；公益账户读取年初余额、新增捐赠、转给家庭、其他支持和年末余额。金额按后端口径换算为万元，`paymentCoverage` 等比率不当作金额，缺少字段显示“不可用”。
 
-## 给后端同学的补充说明
+## 校验、请求调度与错误
 
-- 第三阶段已对接的字段：`wealthBasis`/`assetsBasis`、`netWealthWan`/`grossAssetsWan`、`population`/`populationShare` 及可用性标记、Metric 对象。字段变更需同步更新 `scripts/export_contract_fixture.py` 生成的夹具与本文档。
+适配器检查单位声明、两条序列各 51 帧、年份和组别顺序、有限数值、`wealthBasis`、可选字段形态，以及政策实施年份及以前两条情景逐项一致。校验失败抛出带字段或年份的“仿真序列校验失败”，正式入口不得切换为演示数据。
 
-- 请按“情景 × 收入群体五组 × 年份 0～50”输出年度序列，第 0 年为所有情景共同快照，第 N 年实施政策时首次差异最早出现在 N+1 年末。
-- 请返回 `capabilities.supportedParameters` 能力列表，税率与门槛按上表稳定键分别声明。当前缺失能力声明时前端只启用临时配置。
-- 传导金额由服务端输出组内合计，序列化 Metric 保持 CNY 单位；前端适配器在 UI 数值字段中换算成万元。`savings` 的存量定义和 `propertyIncome` 的跨年期间口径待后端确认。
+输入变化后约 300ms 防抖；拖动时间轴、播放/暂停、重播、切换金额与占比、切换并列/叠加/差值、选择群体和悬停不重新请求完整仿真。同一模式内每次新输入会取消旧请求并用递增序号丢弃迟到响应；跨模式切换则等待当前计算结束，排队期间只保留最后目标，避免同时占用两个后端计算名额。重算期间撤下不匹配的旧图，失败时显示错误说明，并提供重试当前参数或恢复基准的入口。首次加载失败同样显示可见重试入口。
+
+传输层保留后端错误信息并分类：
+
+- `422` 参数校验失败：保留 `code`、`field`、`message`、`details`。
+- `429` 服务繁忙、`504` 超时：提示稍后重试或缩小规模。
+- `413` 请求体超限、`415` Content-Type 错误：提示检查请求。
+- `5xx` 服务异常、网络失败、非法 JSON 响应：显示对应错误和重试入口。
+
+请求被主动取消时保留 `AbortError`，不伪装成网络故障。
+
+## 测试夹具与真实联调
+
+- `backend-payload.json` 是历史投影夹具，用于兼容旧字段。
+- `backend-summary-payload.json` 由真实 `POST /api/compare` 的 5 户 × 50 年 `summary` 响应投影生成，保留 51 帧、两套各 50 项资金流及关键 Metric 形态。
+- `backend-zero-summary-payload.json` 由真实零净财富 `summary` 响应投影生成，用于验证第 0 年合法 `null` 占比、原因保留和后续年份恢复。
+
+真实前端生成的 3000 户 × 50 年请求也已由独立后端进程的 FastAPI `TestClient` 调用 `/api/compare` 验证，并由前端适配器读取返回结果。记录见[Phase 5.2 前端联调报告](FRONTEND_PHASE5_2_INTEGRATION_REPORT.md)。夹具和临时响应只用于联调，不代表现实家庭分布或教师确认参数，也不提交大型请求与响应文件。

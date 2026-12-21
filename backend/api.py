@@ -16,6 +16,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
+from .b3 import B3, catalog_b3, encode_b3
 from .errors import Invalid, classify, validate_request
 from .parameters import PARAMETERS, TEMPLATES, capabilities
 from .presets import SIZES, Expanded, PresetRequest, catalog, expand_request
@@ -93,7 +94,19 @@ async def invalid(request, exc):
     return error(422, issue.code, issue.message, issue.field)
 
 
+@app.get("/api/research/presets/b3")
+def b3_catalog():
+    return catalog_b3()
+
+
+@app.post("/api/research/compare/b3")
+async def b3_compare(req: B3, request: Request):
+    return await execute(req, request=request)
+
+
 def encode(req):
+    if isinstance(req, B3):
+        return encode_b3(req)
     key = None
     if req.cache and not isinstance(req, (Batch, Interaction)):
         key, raw = cache.response(req)
@@ -207,7 +220,7 @@ async def execute(req, download=False, request=None):
         if isinstance(req, Comparison)
         else 1
     )
-    if len(req.households) * max(req.years, 1) * paths > 1_000_000:
+    if not isinstance(req, B3) and len(req.households) * max(req.years, 1) * paths > 1_000_000:
         return error(413, "WORK_LIMIT", "请减少实验数、家庭数或年份")
     flight = _join(req)
     if flight is None:

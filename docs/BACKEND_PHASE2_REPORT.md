@@ -1,36 +1,36 @@
 # 后端第二阶段交付报告
 
-日期：2026-12-16
+日期：2026-12-20
 状态：待审查
 
 ## 分支与基线
 
-- 开发分支：`feature/backend-statistics-and-policy-analysis`
-- 基线提交：`6f6891d910ebfbc596d4e54f844c2f85985dbdd7`（PR #5 最新提交）
-- PR #5 当前仍未合并；本分支应以 `codex/backend-simulation-core` 为目标分支，并注明依赖 PR #5。
-- 第二阶段 PR：待分支推送和创建后补录链接。
+- 原第二阶段成果已通过 PR #5 → PR #7 并入 `main`；本轮不再重复建立同一套模块。
+- 本轮复核分支：`codex/backend-phase2-integration`
+- 基线提交：`ae6dfea`（当时 `origin/main`）
+- 目标分支：`main`
+- 本轮范围：补齐复核发现的年度流量不可用边界及政策诊断缺口，并同步契约和阶段报告；未修改前端与四份根目录交接文档。
+- 本轮 PR：待分支推送和创建后补录链接。
 
 ## 文件清单
 
-- 新增 `backend/statistics.py`：逐快照加权统计、空分组/分母状态及财富占比可视化判定。
-- 新增 `backend/grouping.py`：三种独立统计分组、初始/当前组别记录、实际与目标比例偏差及家庭迁移矩阵。
-- 新增 `backend/policy_analysis.py`：初始分组和当前分组两种政策效果、政府与公益账户对账、结构化政策诊断。
-- 新增 `backend/serialization.py`：版本化聚合 JSON 契约及三图共用年份、分组和情景序列。
-- 新增 `backend/importers.py`：标准库 CSV/JSON 初始家庭数据导入与逐行字段错误。
-- 新增 `tests/test_backend_phase2.py`：统计、分组、迁移、政策、账户、序列化和导入测试。
-- 新增 `docs/BACKEND_DATA_CONTRACT.md`：字段、单位、时间语义、错误状态和接口说明。
-- 新增并更新 `backend/README.md`：调用入口和示意示例。
+- `backend/statistics.py`：年度流量缺失时返回不可用状态，不再忽略缺失行或按零汇总。
+- `backend/policy_analysis.py`：逐户诊断按年核对实际税档，并识别 `donation_amount`、`tax_threshold_schedule` 等变化参数。
+- `tests/test_backend_phase2.py`：新增 3 项回归测试，覆盖缺失年度流量、捐赠基准函数无效变化和动态税档无效变化。
+- `docs/BACKEND_DATA_CONTRACT.md`：补充缺失年度流量及逐户诊断参数覆盖说明。
+- `backend/README.md`：同步第二阶段调用约定。
+- 本轮复核既有模块：`backend/grouping.py`、`backend/serialization.py`、`backend/importers.py`。
 - 未修改 `reference/model.py`、仿真规则、前端文件或四份根目录交接文档。
 
 ## 实现情况
 
-- 全体与五组统计均使用家庭权重；人口另按 `people × weight` 汇总。第0年年度流量明确不可用。
+- 全体与五组统计均使用家庭权重；人口另按 `people × weight` 汇总。第0年年度流量明确不可用；第1年以后若缺少任一家庭的年度流量，总体与分组流量均不可用，不产生伪零值。
 - 收入、净财富、家庭数、人口的无效占比分母返回 `null`、`available: false` 和原因；不做归一化或负值截断。
 - 分组口径、四个门槛、目标比例、分位权重、同收入处理和更新时间需要显式配置。加权分位不拆户，并记录目标偏差。
 - 动态分组只影响统计分析，不改变仿真家庭的原始组别、税收/社保/捐赠资格或初始负债。
 - 流动矩阵按稳定家庭 ID 关联，提供5×5加权户数和人口数、上移/下移/保持不变数量及占比。
 - 政策效果明确采用“政策干预情景 − 基准情景”；占比差以百分点表示，并分别按初始组和当前组输出。
-- 政府及公益资金明细按账户恒等式复核；敏感性诊断附参数和逐户结果证据。
+- 政府及公益资金明细按账户恒等式复核；敏感性诊断附参数和逐户结果证据，并覆盖捐赠基准函数与动态税档的变化。
 - 三图共享 0～N 年快照；50年输出51个快照。GDP明确不可用，不以家庭总资产或收入代替。
 - 输入导入拒绝非法字段、数值、权重、分组、负债扰动及重复 ID，不生成正式家庭样本。
 
@@ -59,9 +59,9 @@ payload_json = serialize_comparison(
 
 ## 验证结果
 
-- 基线测试：开发前 `python -B -m unittest discover -s tests -v`，49项通过。
-- 第二阶段新增测试：16项通过。
-- 完整测试：`python -B -m unittest discover -s tests -v`，65项通过。
+- 基线测试：本轮开发前 `python -B -m unittest discover -s tests -v`，126项通过。
+- 第二阶段定向测试：`python -B -m unittest tests.test_backend_phase2 -v`，19项通过，其中本轮新增3项。
+- 完整测试：`python -B -m unittest discover -s tests -v`，129项通过。
 - 编译：`python -m compileall -q backend reference tests`，通过。
 - 差异检查：`git diff --check`，通过。
 - 前端未修改；真实 HTTP 联调未执行（本阶段明确不建 HTTP 服务）。
@@ -77,4 +77,4 @@ payload_json = serialize_comparison(
 
 ## GitHub PR
 
-待创建；创建后在本节记录链接、目标分支及对 PR #5 的依赖关系。
+待创建；创建后在本节记录链接。原第二阶段实现已由 PR #7 合入，本 PR 仅包含本轮复核补充，不依赖未合并的前置分支。

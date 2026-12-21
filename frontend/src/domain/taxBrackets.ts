@@ -31,7 +31,11 @@ export interface TaxValidationIssue {
 }
 
 // 只校验输入结构，不计算税额、税率结果或任何经济模型数值。
-export function validateTaxBrackets(brackets: readonly TaxBracket[]): TaxValidationIssue[] {
+export function validateTaxBrackets(
+  brackets: readonly TaxBracket[],
+  referenceRates: readonly number[] = INITIAL_RATES,
+  referenceLabel = "初始值",
+): TaxValidationIssue[] {
   const issues: TaxValidationIssue[] = [];
   if (brackets.length !== TAX_BRACKET_COUNT) {
     issues.push({
@@ -50,15 +54,16 @@ export function validateTaxBrackets(brackets: readonly TaxBracket[]): TaxValidat
         severity: "error",
         message: "第 " + (index + 1) + " 档税率须在 0%～100% 之间（内部比率 0～1）。",
       });
-    } else if (index < INITIAL_RATES.length
-      && (bracket.rate < INITIAL_RATES[index] - 0.05 - 1e-12
-        || bracket.rate > INITIAL_RATES[index] + 0.05 + 1e-12)) {
+    } else if (index < referenceRates.length
+      && Number.isFinite(referenceRates[index])
+      && (bracket.rate < referenceRates[index] - 0.05 - 1e-12
+        || bracket.rate > referenceRates[index] + 0.05 + 1e-12)) {
       issues.push({
         bracket: index,
         field: "rate",
         severity: "error",
-        message: "第 " + (index + 1) + " 档税率只能在初始值 "
-          + rateToPercent(INITIAL_RATES[index]) + "% 上下 5 个百分点内调整。",
+        message: "第 " + (index + 1) + " 档税率只能在" + referenceLabel + " "
+          + rateToPercent(referenceRates[index]) + "% 上下 5 个百分点内调整。",
       });
     }
     const isLast = index === brackets.length - 1;

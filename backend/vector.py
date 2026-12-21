@@ -192,6 +192,8 @@ def audit(s, f, opening, closing, rules, bounds, rates):
             total(w * f["medical"]),
         )
     )
+    if "grant" in f:
+        revenue = fsum((revenue, total(w * f["grant"])))
     gifts = fsum((closing.charity, -opening.charity, total(w * f["charity"])))
     for name, amount in (("tax", revenue), ("donation", gifts)):
         if not isclose(total(w * f[name]), amount, rel_tol=1e-12, abs_tol=1e-6):
@@ -277,7 +279,7 @@ def property_flow(s, initial, basis):
 
 @np.errstate(over="raise", invalid="raise", divide="raise")
 def run(
-    sample, accounts, baseline, policy, switch, prefix, stop, debts, schedules, packed
+    sample, accounts, baseline, policy, switch, prefix, stop, debts, schedules, packed, *, support=None
 ):
     results = list(prefix)
     s = Sample(sample, debts)
@@ -322,6 +324,13 @@ def run(
         base, gifts, paid, saving = donation(s, cfg, pre, initial, income, capital, tax)
         closing, medical, charity = settle(s, accounts, paid, gifts, rules)
         resources = income - paid - gifts + medical + charity
+        grant = None
+        if support is not None and t >= switch:
+            grant = support(t, s, accounts, income, paid, saving, medical, charity)
+            closing = replace(closing, government=closing.government-total(s.weight*grant))
+            if closing.government < 0:
+                raise ArithmeticError("低保预算透支")
+            resources = resources + grant
         target, actual, savings, draw = consumption(resources, initial, fractions, c)
         wealth = savings + s.fixed - s.debt
         fields = dict(
@@ -347,6 +356,8 @@ def run(
             )
         if not all(np.isfinite(x).all() for x in fields.values()):
             raise ArithmeticError("非有限年度结果")
+        if grant is not None:
+            fields["grant"] = grant
         audit(s, fields, accounts, closing, rules, bounds, rates)
         change = total(s.weight * (savings - initial)) + closing.total - accounts.total
         expected = total(s.weight * (income - actual))

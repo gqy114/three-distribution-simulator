@@ -361,7 +361,7 @@ def bulk_eligible(sample,scenario):
     return len(sample)>=100 and scenario.rules.tax_schedule=="five_bracket" and type(scenario.donation_amount) is DonationPolicy and all(type(h) is HouseholdAgent for h in sample)
 
 
-def _policy_path(current, accounts, baseline, policy, intervention_year, prefix=(), stop=None, *, packed=False):
+def _policy_path(current, accounts, baseline, policy, intervention_year, prefix=(), stop=None, *, packed=False, support=None):
     _validate(baseline)
     if policy is not baseline:
         _validate(policy)
@@ -377,7 +377,9 @@ def _policy_path(current, accounts, baseline, policy, intervention_year, prefix=
     if bulk_eligible(current,baseline) and bulk_eligible(current,policy):
         from .vector import run
         return run(current,accounts,baseline,policy,intervention_year,prefix,baseline.years if stop is None else stop,
-                   debts,(baseline_schedule,policy_schedule),packed)
+                   debts,(baseline_schedule,policy_schedule),packed, support=support)
+    if support is not None:
+        raise ValueError("候选低保仅支持批量预设")
     results = list(prefix)
     if prefix:
         accounts = prefix[-1].accounts
