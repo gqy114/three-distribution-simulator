@@ -100,7 +100,7 @@ describe("真实后端序列化 JSON 夹具", () => {
       expect(group.netWealthWan === null || typeof group.netWealthWan === "number").toBe(true);
       if (typeof group.netWealthWan === "number") {
         // 净财富 = 总资产 − 负债，不超过总资产
-        expect(group.netWealthWan).toBeLessThanOrEqual(group.assets + 1e-9);
+        expect(group.netWealthWan).toBeLessThanOrEqual(group.assets! + 1e-9);
       }
     }
     const totalNet = frame.groups.reduce((sum, group) => sum + (group.netWealthWan ?? 0), 0);

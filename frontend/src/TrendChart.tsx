@@ -1,3 +1,4 @@
+import { useChartSize } from "./ChartSize";
 import { amountWan, totalWan, wealthLabel, populationPercent } from "./domain/wealth";
 import { firstAffectedYear, isAffected, observationYear, policyTimingHint, snapshotProgress } from "./domain/timeline";
 import { DATA_CAPABILITY_CONFIG, quantizeDifference } from "./domain/dataCapabilities";
@@ -111,6 +112,7 @@ interface TrendProps {
 }
 
 export function TrendChart({ worlds, layout, year, position, mode, theme, animateIntro, reducedMotion, fontScale, intervention, policyPath, pulse, playing, interaction, onMode, onYear }: TrendProps) {
+  const chartSize = useChartSize("财富趋势");
   const { active, pinned, onHover, onPin } = interaction;
   const frames = worlds.intervention;
   const baselineFrames = worlds.baseline;
@@ -440,8 +442,9 @@ export function TrendChart({ worlds, layout, year, position, mode, theme, animat
   );
 
   return (
-    <article className="module trend-panel" data-layout={layout} onPointerLeave={dismissHover} onPointerCancel={dismissHover}>
+    <article data-size={chartSize.size} className="module trend-panel" data-layout={layout} onPointerLeave={dismissHover} onPointerCancel={dismissHover}>
       <div className="panel-heading">
+        {chartSize.buttons}
         <div><h2>{layout === "effect" ? "政策效果 · " + GROUPS[focus].label : wealthLabel(frames[year]) + "长期演化"}</h2>
           {policyPath && intervention !== null && layout !== "effect" && <p className="policy-path"><b>{!isAffected(year, intervention) ? "第 " + intervention + " 年末调整" : "政策路径"}</b> {policyPath}</p>}
           {layout === "effect" && <p className="policy-path effect-hint">线在零线之上 = 干预后更多，之下 = 更少</p>}

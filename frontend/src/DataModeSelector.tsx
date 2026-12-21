@@ -32,6 +32,7 @@ export function DataModeSelector({ mode, catalog, onLocal, onB2, request }: Prop
         <button type="button" data-data-mode="local_full" aria-pressed={!activeB2} onClick={onLocal}>基础演示样本</button>
         <button type="button" data-data-mode="b2_preset" aria-pressed={activeB2}
           aria-busy={catalog.status === "loading"} onClick={onB2}>课堂试用方案</button>
+        <a className="button" href="?view=dynamic" target="_blank" rel="noopener">动态分层实验 ↗</a>
       </div>
       {activeB2 && metadata && <strong className="sample-count">
         {metadata.householdCount ?? "户数不可用"}{metadata.householdCount !== undefined && "户"} · {metadata.populationCount ?? "人口不可用"}{metadata.populationCount !== undefined && "人"}

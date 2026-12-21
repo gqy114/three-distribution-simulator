@@ -1,3 +1,4 @@
+import { useChartSize } from "./ChartSize";
 import { amountWan, totalWan, wealthLabel, populationPercent } from "./domain/wealth";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent } from "react";
@@ -242,6 +243,7 @@ function CakeCanvas({ frame, next, progress, peak, ghost, theme, interaction, la
 }
 
 export function WealthChart({ worlds, year, progress, layout, theme, interaction, playing = false }: DistributionProps) {
+  const chartSize = useChartSize("财富蛋糕");
   const { active, pinned, onHover, onPin } = interaction;
   const [cakeMode, setCakeMode] = useState<"share" | "amount">("share");
   const [point, setPoint] = useState<{ x: number; y: number; group: number } | null>(null);
@@ -321,8 +323,9 @@ export function WealthChart({ worlds, year, progress, layout, theme, interaction
   const sideBySide = layout === "side";
 
   return (
-    <article className={"module detail-panel wealth-panel" + (sideBySide ? "" : " single-cake")} data-layout={layout}>
+    <article data-size={chartSize.size} className={"module detail-panel wealth-panel" + (sideBySide ? "" : " single-cake")} data-layout={layout}>
       <div className="panel-heading">
+        {chartSize.buttons}
         <div className="heading-left">
           <h2>财富分配蛋糕</h2>
           <YearChip year={frame.year} />
@@ -465,6 +468,7 @@ function outline(context: CanvasRenderingContext2D, widths: number[], center: nu
 }
 
 export function HouseholdChart({ worlds, year, progress, theme, interaction }: DistributionProps) {
+  const chartSize = useChartSize("人口结构");
   const { active, pinned, onHover, onPin } = interaction;
   const order = [4, 3, 2, 1, 0];
   const frames = worlds.intervention;
@@ -583,8 +587,9 @@ export function HouseholdChart({ worlds, year, progress, theme, interaction }: D
   });
 
   return (
-    <article className="module detail-panel">
+    <article data-size={chartSize.size} className="module detail-panel">
       <div className="panel-heading">
+        {chartSize.buttons}
         <h2>收入阶层人口结构</h2>
         <YearChip year={frame.year} />
       </div>

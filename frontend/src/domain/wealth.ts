@@ -10,11 +10,12 @@ export function populationPercent(group: GroupFrame) {
 }
 
 // 后端明确声明净财富口径时，金额字段必须与 wealthShare 使用同一口径。
-export function amountWan(group: { assets: number; netWealthWan?: number | null }, frame: YearFrame) {
+export function amountWan(group: { assets?: number; netWealthWan?: number | null }, frame: YearFrame) {
   if (frame.wealthBasis === "net_wealth") {
     if (typeof group.netWealthWan !== "number" || !Number.isFinite(group.netWealthWan)) throw new Error("净财富金额不可用");
     return group.netWealthWan;
   }
+  if (typeof group.assets !== "number" || !Number.isFinite(group.assets)) throw new Error("总资产不可用");
   return group.assets;
 }
 export function totalWan(frame: YearFrame) {
@@ -22,5 +23,6 @@ export function totalWan(frame: YearFrame) {
     if (typeof frame.totalNetWealthWan !== "number" || !Number.isFinite(frame.totalNetWealthWan)) throw new Error("净财富总量不可用");
     return frame.totalNetWealthWan;
   }
+  if (typeof frame.totalAssets !== "number" || !Number.isFinite(frame.totalAssets)) throw new Error("总资产不可用");
   return frame.totalAssets;
 }

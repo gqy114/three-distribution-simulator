@@ -171,7 +171,7 @@ describe("后端 Metric 对象、财富口径与人口字段", () => {
           groups: frame.groups.map((group, index) => ({
             ...group,
             assetsBasis: "gross_assets",
-            netWealthWan: index === 0 ? 123.4 : group.assets * .8,
+            netWealthWan: index === 0 ? 123.4 : group.assets! * .8,
           })),
         }
       : frame);

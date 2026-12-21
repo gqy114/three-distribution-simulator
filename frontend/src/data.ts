@@ -35,7 +35,7 @@ export interface GroupFrame extends ConductionFields {
   code: string;
   color: string;
   ink: string;
-  assets: number;
+  assets?: number;
   /** 净财富占比；后端声明财富结构不适合可视化时为 null，不得以 0 代替。 */
   wealthShare: number | null;
   wealthShareAvailable?: boolean;
@@ -55,7 +55,7 @@ export interface GroupFrame extends ConductionFields {
 
 export interface YearFrame {
   year: number;
-  totalAssets: number;
+  totalAssets?: number;
   totalHouseholds: number;
   totalNetWealthWan?: number | null;
   wealthBasis?: "gross_assets" | "net_wealth";

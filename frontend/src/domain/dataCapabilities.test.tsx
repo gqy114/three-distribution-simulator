@@ -19,7 +19,7 @@ import { differenceText } from "./differenceDisplay";
 function sameWorldsWithPolicyTotal(delta: number, fromYear = 0): WorldFrames {
   const baseline = demoWorldFrames(CLASSROOM_DEFAULTS).baseline;
   const intervention = baseline.map((frame, year) => year >= fromYear
-    ? { ...frame, totalAssets: frame.totalAssets + delta }
+    ? { ...frame, totalAssets: frame.totalAssets! + delta }
     : frame);
   return { baseline, intervention };
 }

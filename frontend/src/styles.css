@@ -1452,3 +1452,97 @@ dialog::backdrop { background: #060c1936; }
   .pe-table td::before { color: var(--subtle); font-size: 14px; }
   .instrument .result-disclosure summary { flex-wrap: wrap; white-space: normal; }
 }
+
+.dynamic a, .data-mode-options a { color:var(--signal); text-decoration:none; }
+
+.dynamic .controls-footer { display:grid; gap:.4rem; }
+.dynamic .controls-body .number-field { width:100%; }
+.dynamic .controls-body .number-field input { min-width:0; width:100%; }
+.dynamic .controls-body .number-field span { white-space:nowrap; }
+.dynamic .charts[data-focus="population"] .detail-grid { order:-1; }
+.dynamic .charts[data-focus="population"] .detail-panel:not(.wealth-panel) { order:-1; }
+.dynamic .workspace-head .data-mode-options { flex-wrap:wrap; }
+
+.policy-dialog { background:var(--panel); color:var(--text); border:1px solid var(--corner); padding:1.35rem; width:min(92vw,420px); }
+.policy-dialog::backdrop { background:#050b17aa; }
+.policy-dialog form { display:grid; gap:.8rem; }
+.policy-dialog .number-field { white-space:nowrap; }
+.chart-size { order:5; flex:none; }
+.instrument .chart-size button { min-height:30px; min-width:31px; font-size:15px; padding:.15rem .45rem; }
+.instrument .chart-size button:first-child, .instrument .chart-size button:last-child { font-size:19px; line-height:1; }
+.instrument .chart-size button:hover:not(:disabled) { color:var(--signal); border-color:var(--signal); }
+.instrument [data-size="-1"] { --chart-height:clamp(220px,24vh,260px); }
+.instrument [data-size="1"] { --chart-height:clamp(420px,52vh,660px); }
+.instrument [data-size="2"] { --chart-height:clamp(540px,69vh,860px); }
+.instrument:not([data-presentation]) .charts .trend-panel[data-size] { grid-template-rows:auto auto auto; }
+.instrument:not([data-presentation]) .charts .trend-panel[data-size] .plot { height:var(--chart-height); min-height:0; }
+.instrument:not([data-presentation]) .charts .detail-panel[data-size] { min-height:0; grid-template-rows:auto auto auto; align-content:start; }
+.instrument .charts .detail-panel[data-size] #spindle { height:var(--chart-height); min-height:270px; }
+.instrument:not([data-presentation]) .charts .wealth-panel[data-size] .cake-world { grid-template-rows:auto var(--chart-height) auto; }
+.instrument:not([data-presentation]) .charts .wealth-panel[data-size] .cake-stage { grid-template-rows:var(--chart-height) auto; }
+.instrument:not([data-presentation]) .charts .wealth-panel[data-size] .cake { height:var(--chart-height); min-height:0; }
+.instrument[data-presentation] .chart-size { display:none; }
+@media(max-width:700px) {
+  .instrument .charts .detail-panel[data-size] #spindle { min-height:385px; }
+}
+/* 蛋糕半径同时受宽高约束，投影或窄屏放大时给两个情景各留整行。 */
+.instrument .wealth-panel[data-size] { container-type:inline-size; }
+.instrument .wealth-panel[data-size="-1"] { --chart-height:210px; }
+@media(max-width:1024px), (max-height:689px) {
+  .instrument .wealth-panel[data-size="-1"] { --chart-height:140px; }
+}
+@container (max-width: 1560px) {
+  .instrument:not([data-presentation]) .charts .wealth-panel[data-size="2"] .wealth-pair {
+    display:flex; flex-direction:column;
+  }
+}
+@container (max-width: 940px) {
+  .instrument:not([data-presentation]) .charts .wealth-panel[data-size="1"] .wealth-pair {
+    display:flex; flex-direction:column;
+  }
+  .instrument .charts .wealth-panel:is([data-size="1"],[data-size="2"]) .wealth-body { grid-template-columns:minmax(0,1fr); }
+}
+@container (max-width: 490px) {
+  .instrument .wealth-panel[data-size="1"] .wealth-pair, .instrument .wealth-panel[data-size="1"] .wealth-body { --chart-height:65cqw; }
+  .instrument .wealth-panel[data-size="2"] .wealth-pair, .instrument .wealth-panel[data-size="2"] .wealth-body { --chart-height:90cqw; }
+  .instrument .wealth-panel[data-size="-1"] .wealth-pair { --chart-height:32cqw; }
+}
+
+.dynamic .charts[data-view="flow"] { container-type:inline-size; }
+.dynamic .dyn-ledger { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.75rem; line-height:1.55; }
+@container (max-width:920px) {
+  .dynamic .dyn-ledger { grid-template-columns:minmax(0,1fr); }
+}
+@media (max-height:850px) {
+  .dyn-ledger .flow-route { padding-block:1px; line-height:1.25; }
+  .dyn-ledger .flow-summary { margin-block:.25em; }
+  .dyn-ledger .flow-balances { margin-top:.25em; }
+}
+.fiscal-flow { container-type:inline-size; min-width:0; font-size:clamp(15px,1vw,19px); }
+.fiscal-flow .panel-heading span { color:var(--subtle); font-size:.9em; }
+.flow-summary { margin-block:.55em; }
+.flow-routes { border-block:1px solid var(--line); }
+.flow-route { display:grid; grid-template-columns:6em minmax(0,1fr) 6em; align-items:center; gap:.55em; padding:.36em 0; }
+.flow-route + .flow-route { border-top:1px dashed var(--line); }
+.flow-route > span { text-align:center; background:var(--input); padding:.38em 0; border-radius:4px; }
+.flow-route[data-kind=tax] { --route:#76cfff; }
+.flow-route[data-kind=medical] { --route:#69e3cc; }
+.flow-route[data-kind=grant] { --route:#ffd081; }
+.flow-route[data-kind=charity] { --route:#c2acff; }
+[data-theme=projection] .flow-route[data-kind=tax] { --route:#135da0; }
+[data-theme=projection] .flow-route[data-kind=medical] { --route:#006758; }
+[data-theme=projection] .flow-route[data-kind=grant] { --route:#864300; }
+[data-theme=projection] .flow-route[data-kind=charity] { --route:#6735a5; }
+.flow-stream { color:var(--route); text-align:center; font-variant-numeric:tabular-nums; }
+.flow-stream b { white-space:nowrap; }
+.flow-arrow, .empty-route { height:36px; display:flex; align-items:center; }
+.flow-arrow > :first-child { flex:1; background:currentColor; border-radius:4px 0 0 4px; }
+.flow-arrow > :last-child { border-block:solid transparent; border-left:18px solid currentColor; }
+.flow-balances { display:flex; gap:.3em 1em; flex-wrap:wrap; margin-top:.6em; }
+.flow-balances strong { color:var(--signal); }
+.flow-scale { grid-column:1/-1; color:var(--subtle); font-size:15px; }
+@container (max-width:400px) {
+  .flow-route { grid-template-columns:5em minmax(0,1fr) 5em; gap:.3em; }
+  .flow-route > span { font-size:14px; }
+  .flow-stream b { display:block; }
+}

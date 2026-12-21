@@ -1,4 +1,6 @@
-import { clampTimelinePosition, crossesPolicyBoundary, policyTimingHint, snapshotProgress } from "./domain/timeline";
+import { ClassroomControls } from "./ClassroomControls";
+import { ClassroomTimeline } from "./ClassroomTimeline";
+import { clampTimelinePosition, crossesPolicyBoundary, snapshotProgress } from "./domain/timeline";
 import { DATA_CAPABILITY_CONFIG, detectWorldCapabilities, quantizeDifference } from "./domain/dataCapabilities";
 import type { SimulationDataset } from "./domain/dataCapabilities";
 import { detectChangedConductionNodes } from "./domain/conduction";
@@ -32,7 +34,6 @@ import type {
 } from "./domain/useBackendSimulation";
 import type { SimulationMode, SimulationRun } from "./domain/simulationRun";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties } from "react";
 import { CustomParameterBadge } from "./CustomParameterBadge";
 import { HouseholdChart, WealthChart } from "./DistributionCharts";
 import { ExperimentObservation } from "./ExperimentObservation";
@@ -49,17 +50,9 @@ import { DataSourceBadge } from "./DataSourceBadge";
 import { DataModeSelector } from "./DataModeSelector";
 import type { PresetCatalogViewState } from "./DataModeSelector";
 import { Settings } from "./Settings";
-import { SettingNumber } from "./SettingNumber";
-import { CLASSROOM_FIELDS } from "./settingsData";
 import { useReducedMotion } from "./visuals";
 import "./effects.css";
 
-const POLICY_STEPS = [
-  { id: "growth", label: "劳动与资产收益" },
-  { id: "tax", label: "所得税" },
-  { id: "social", label: "社保医保支持" },
-  { id: "donation", label: "公益捐赠" },
-];
 
 export type { BackendSimulationLoader, SimulationLoader } from "./domain/useBackendSimulation";
 
@@ -67,94 +60,6 @@ interface AppProps {
   /** 可注入的后端传输层。返回值必须先经未知数据校验，再由适配器转换成页面数据。 */
   loadSimulation?: SimulationLoader | BackendSimulationLoader;
   loadPresetCatalog?: PresetCatalogLoader;
-}
-
-function ClassroomControls({ settings, dataMode, baselineStrength, onChange, onReset, onProfessional, resetCount }: {
-  settings: ClassroomSettings;
-  dataMode: SimulationMode;
-  baselineStrength: number;
-  onChange: (settings: ClassroomSettings) => void;
-  onReset: () => void;
-  onProfessional: (group: string) => void;
-  resetCount: number;
-}) {
-  const current = SCENARIOS.find(scenario => scenario.id === settings.scenario)!;
-  const { strength } = settings;
-  const strengthLabel = strength <= 0.5 ? "低" : strength < 1.5 ? "中" : "高";
-  const donating = settings.scenario === "donation";
-  const activeSteps = settings.scenario === "baseline" ? 1 : donating ? 4 : 3;
-  const b2Mode = dataMode === "b2_preset";
-
-  return (
-    <aside className="module controls" aria-labelledby="controls-title">
-      <div className="controls-body" tabIndex={0} aria-label="课堂参数">
-        <h2 id="controls-title">普通设置</h2>
-        <p className="controls-scope">参数只改变政策干预情景，基准情景始终维持干预前规则。</p>
-        <section className="classroom-field">
-          <h3 id="scenario-title">干预政策</h3>
-          <div className="scenario-buttons" role="group" aria-labelledby="scenario-title" aria-describedby="scenario-note">
-            {SCENARIOS.map(scenario => (
-              <button key={scenario.id} type="button" data-scenario={scenario.id} aria-pressed={scenario.id === settings.scenario}
-                onClick={() => onChange({ ...settings, scenario: scenario.id })}>
-                <strong>{scenario.code}</strong><span>{scenario.label}</span>
-              </button>
-            ))}
-          </div>
-          <p id="scenario-note" className="helper"><strong>本政策</strong> · {current.description}</p>
-        </section>
-        <section className="classroom-field">
-          <div className="field-heading">
-            <label htmlFor="strength">{CLASSROOM_FIELDS.strength.label}</label>
-            <output id="strength-value" htmlFor="strength">{strengthLabel} · {strength.toFixed(1)}×</output>
-          </div>
-          <input id="strength" className="instrument-slider" type="range" disabled={!donating} value={strength}
-            min={CLASSROOM_FIELDS.strength.min} max={CLASSROOM_FIELDS.strength.max} step={CLASSROOM_FIELDS.strength.step}
-            aria-describedby="strength-help" aria-valuetext={strengthLabel + "，" + strength.toFixed(1) + " 倍"}
-            style={{ "--progress": Math.min(100, Math.max(0, strength / 2 * 100)) + "%" } as CSSProperties}
-            onChange={event => onChange({ ...settings, strength: event.target.valueAsNumber })} />
-          <div className="slider-endpoints" aria-hidden="true"><span>关闭 0×</span><span>基准 1×</span><span>增强 2×</span></div>
-          <p id="strength-help" className="helper">{donating
-            ? CLASSROOM_FIELDS.strength.help + (b2Mode ? " 当前方案基准为 " + baselineStrength + " 倍。" : "")
-            : "切换到 C 情景后，可观察捐赠力度的影响。"}</p>
-        </section>
-        {(b2Mode ? (["intervention"] as const) : (["amount", "intervention"] as const)).map(key => {
-          const field = CLASSROOM_FIELDS[key];
-          return (
-            <section className="classroom-field" key={key}>
-              <label htmlFor={key}>{field.label}</label>
-              <SettingNumber key={resetCount} id={key} value={settings[key]} {...field} description={key + "-help"}
-                disabled={key === "amount" ? !donating : settings.scenario === "baseline"}
-                onChange={value => onChange({ ...settings, [key]: value })} />
-              <p id={key + "-help"} className="helper">{key === "intervention" ? settings.scenario === "baseline" ? "基准情景不调整，选择 B 或 C 后设置。" : settings.intervention === LAST_YEAR ? "仿真期内不生效" : "第 " + settings.intervention + " 年末调整，第 " + (settings.intervention + 1) + " 年生效" : field.help}</p>
-            </section>
-          );
-        })}
-        {b2Mode && settings.scenario !== "baseline" && <div className="quick-settings">
-          <button className="button" type="button" onClick={() => onProfessional("tax")}>调整所得税</button>
-          <button className="button" type="button" onClick={() => onProfessional("medical")}>调整医保</button>
-        </div>}
-        <nav className="policy-path-summary" aria-label="政策路径">
-          <strong>政策路径</strong>
-          <div>
-            {POLICY_STEPS.slice(0, activeSteps).map(({ id, label }, index) => (
-              <span key={id}>{index > 0 && <span aria-hidden="true"> → </span>}
-                <a href={"#settings-group-" + id} title={"查看" + label + "的专业设置"} onClick={event => {
-                  event.preventDefault();
-                  onProfessional(id);
-                }}>{label}</a>
-              </span>
-            ))}
-          </div>
-        </nav>
-      </div>
-      <div className="controls-footer">
-        <button id="reset-experiment" type="button" className="button"
-          title={b2Mode ? "恢复 课堂试用方案的基准设置" : "恢复当前样本的基准参数"} onClick={onReset}>
-          {b2Mode ? "恢复基准" : "恢复默认设置"}
-        </button>
-      </div>
-    </aside>
-  );
 }
 
 export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
@@ -781,8 +686,8 @@ export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
               <details className="balance-sheet module">
                 <summary>专业读数 · 第 {year} 年家庭资产负债</summary>
                 {[frames[year], worlds.baseline[year]].map((f, i) => <p key={i}>
-                  {i ? "基准情景" : "政策干预情景"} · 总资产 {(f.totalAssets / 10000).toFixed(2)} 亿元
-                  {typeof f.totalNetWealthWan === "number" && <> · 负债 {((f.totalAssets - f.totalNetWealthWan) / 10000).toFixed(2)} 亿元 · 净财富 {(f.totalNetWealthWan / 10000).toFixed(2)} 亿元</>}
+                  {i ? "基准情景" : "政策干预情景"} · 总资产 {typeof f.totalAssets === "number" ? (f.totalAssets / 10000).toFixed(2) + " 亿元" : "不可用"}
+                  {typeof f.totalNetWealthWan === "number" && typeof f.totalAssets === "number" && <> · 负债 {((f.totalAssets - f.totalNetWealthWan) / 10000).toFixed(2)} 亿元 · 净财富 {(f.totalNetWealthWan / 10000).toFixed(2)} 亿元</>}
                 </p>)}
               </details>
               {presentation ? resultPanels : (
@@ -798,31 +703,8 @@ export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
             </>}
           </section>
         </div>
-        <section className="timeline" aria-label="仿真时间轴">
-          <div className="timeline-actions">
-            <button id="play" className="play" type="button" onClick={togglePlayback} aria-keyshortcuts="Space"
-              title="空格键播放、暂停或重播">{year === LAST_YEAR ? "↻ 重播" : playing ? "Ⅱ 暂停" : "▶ 播放"}</button>
-            <div id="speed" className="segmented speed" role="group" aria-label="播放速度">
-              {[1, 2, 4].map(rate => <button key={rate} type="button" data-speed={rate} aria-pressed={rate === speed} onClick={() => setSpeed(rate)}>{rate}×</button>)}
-            </div>
-          </div>
-          <div className="time-slider">
-            <div className="time-heading"><label htmlFor="year">仿真时间轴</label><span className="timeline-hint">← / → 单步</span><output id="year-value" htmlFor="year">第 {year} 年</output></div>
-            <div className="time-track" data-policy={intervention !== null} style={{
-              "--progress": position / LAST_YEAR * 100 + "%",
-              "--policy-position": intervention === null ? undefined : intervention / LAST_YEAR * 100 + "%",
-            } as CSSProperties}>
-              <input className="instrument-slider" id="year" type="range" min="0" max={LAST_YEAR} step="0.001" value={position}
-                aria-valuetext={"第 " + year + " 年"}
-                aria-keyshortcuts="ArrowLeft ArrowRight" onChange={event => selectYear(event.target.valueAsNumber)} />
-              {intervention !== null && <button type="button" className="policy-marker" title={policyTimingHint(intervention)}
-                aria-label={"跳到政策调整时间 第 " + intervention + " 年。 " + policyTimingHint(intervention)} onClick={() => selectYear(intervention)}>
-                <span>第 {intervention} 年末调整</span>
-              </button>}
-            </div>
-            <div className="time-ticks" aria-hidden="true">{[0, 10, 20, 30, 40, LAST_YEAR].map(tick => <span key={tick}>{tick} 年</span>)}</div>
-          </div>
-        </section>
+        <ClassroomTimeline position={position} intervention={intervention} speed={speed} playing={playing}
+          setSpeed={setSpeed} togglePlayback={togglePlayback} selectYear={selectYear} />
       </main>
       {settingsGroup !== null && <Settings wealthName={wealthLabel(frame)} initialGroup={settingsGroup} classroom={classroom} taxBrackets={taxBrackets}
         effectiveModified={effectiveModified} unwiredModified={unwiredModified}
