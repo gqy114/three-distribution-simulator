@@ -3,9 +3,14 @@ import type { SimulationDataset } from "./dataCapabilities";
 import { adaptBackendTimeline } from "./backendTimeline";
 import { ComparisonApiError } from "./comparisonApi";
 import type { ComparisonApiErrorKind } from "./comparisonApi";
+import { B2PresetError } from "./b2Preset";
 import type { SimulationInput } from "./taxBrackets";
+import { normalizeSimulationRun } from "./simulationRun";
+import type { SimulationRun } from "./simulationRun";
 
+export type SimulationSource = SimulationRun | SimulationInput;
 export type SimulationLoader = (input: SimulationInput, signal: AbortSignal) => Promise<unknown>;
+export type BackendSimulationLoader = (source: SimulationSource, signal: AbortSignal) => Promise<unknown>;
 
 export interface RequestFailure {
   kind: ComparisonApiErrorKind;
@@ -31,16 +36,31 @@ interface Options {
   debounceMs?: number;
 }
 
-function simulationKey(input: SimulationInput) {
+function simulationKey(source: SimulationSource) {
+  const run = normalizeSimulationRun(source);
+  if (run.mode === "local_full") {
+    return JSON.stringify({
+      mode: run.mode,
+      classroom: run.input.classroom,
+      taxBrackets: run.input.taxBrackets,
+      units: run.input.units,
+    });
+  }
   return JSON.stringify({
-    classroom: input.classroom,
-    taxBrackets: input.taxBrackets,
-    units: input.units,
+    mode: run.mode,
+    presetId: run.preset.presetId,
+    presetVersion: run.preset.presetVersion,
+    presetBaseline: run.preset.baseline,
+    medicalStandard: run.medicalStandard,
+    classroom: run.input.classroom,
+    taxBrackets: run.input.taxBrackets,
+    units: run.input.units,
   });
 }
 
-function policyYearOf(input: SimulationInput) {
-  return input.classroom.scenario === "baseline" ? null : input.classroom.intervention;
+function policyYearOf(source: SimulationSource) {
+  const classroom = normalizeSimulationRun(source).input.classroom;
+  return classroom.scenario === "baseline" ? null : classroom.intervention;
 }
 
 function asFailure(error: unknown): RequestFailure {
@@ -53,6 +73,15 @@ function asFailure(error: unknown): RequestFailure {
       code: error.code,
       field: error.field,
       details: error.details,
+    };
+  }
+  if (error instanceof B2PresetError) {
+    return {
+      kind: "invalid-response",
+      message: error.message,
+      status: null,
+      code: error.code,
+      field: null,
     };
   }
   if (error instanceof Error) {
@@ -81,12 +110,12 @@ function asFailure(error: unknown): RequestFailure {
  * - 重算期间保留上一次有效结果，但通过 stale 明确标记。
  */
 export function useBackendSimulation(
-  loader: SimulationLoader | undefined,
-  input: SimulationInput,
+  loader: SimulationLoader | BackendSimulationLoader | undefined,
+  source: SimulationSource,
   options: Options = {},
 ): BackendSimulationState {
   const debounceMs = options.debounceMs ?? 300;
-  const currentKey = useMemo(() => simulationKey(input), [input]);
+  const currentKey = useMemo(() => simulationKey(source), [source]);
   const [loaded, setLoaded] = useState<{ dataset: SimulationDataset; key: string } | null>(null);
   const [phase, setPhase] = useState<BackendRequestPhase>("idle");
   const [failure, setFailure] = useState<RequestFailure | null>(null);
@@ -111,15 +140,17 @@ export function useBackendSimulation(
     if (immediate) retryImmediately.current = null;
     setPhase("loading");
     setFailure(null);
+    const normalized = normalizeSimulationRun(source);
+    const loaderSource = normalized.mode === "local_full" ? normalized.input : normalized;
     let controller: AbortController | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const start = () => {
       controller = new AbortController();
-      void loader(input, controller.signal)
+      void (loader as BackendSimulationLoader)(loaderSource, controller.signal)
         .then(payload => {
           if (requestId !== sequence.current || controller?.signal.aborted) return;
-          const dataset = adaptBackendTimeline(payload, policyYearOf(input));
+          const dataset = adaptBackendTimeline(payload, policyYearOf(source));
           setLoaded({ dataset, key: currentKey });
           setPhase("ready");
           setFailure(null);
@@ -138,7 +169,7 @@ export function useBackendSimulation(
       if (timer !== undefined) clearTimeout(timer);
       controller?.abort();
     };
-  }, [currentKey, debounceMs, input, loader, retryToken]);
+  }, [currentKey, debounceMs, source, loader, retryToken]);
 
   const dataset = loaded?.dataset ?? null;
   return {

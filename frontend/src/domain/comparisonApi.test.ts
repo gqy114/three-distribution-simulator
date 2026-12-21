@@ -2,9 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import type { ComparisonRequest } from "./comparisonRequest";
 import {
   ComparisonApiError,
+  getPresetCatalog,
   postComparison,
+  postPresetComparison,
   readApiError,
 } from "./comparisonApi";
+import type { PresetComparisonRequest } from "./b2Preset";
 
 const request = { marker: "request" } as unknown as ComparisonRequest;
 
@@ -117,6 +120,73 @@ describe("POST /api/compare 传输层", () => {
     })).rejects.toMatchObject({
       kind: "invalid-response",
       status: 200,
+    });
+  });
+});
+
+describe("B2 工程预设传输层", () => {
+  it("GET /api/presets 共用基址、取消信号与 JSON 解析", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse([{ preset_id: "classroom_b2_candidate" }]));
+    const controller = new AbortController();
+    const result = await getPresetCatalog(controller.signal, {
+      baseUrl: "https://api.example.test/root/",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(result).toEqual([{ preset_id: "classroom_b2_candidate" }]);
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.example.test/root/api/presets");
+    expect(init).toEqual({ signal: controller.signal });
+  });
+
+  it("POST /api/compare/preset 只发送传入的精简请求对象", async () => {
+    const request: PresetComparisonRequest = {
+      preset_id: "classroom_b2_candidate",
+      preset_version: "5.4A-1",
+      years: 50,
+      intervention_year: 15,
+      policy: { intensity: 2 },
+      output_level: "summary",
+      cache: true,
+    };
+    const fetchImpl = vi.fn(async () => jsonResponse({ accepted: true }));
+    const controller = new AbortController();
+    await expect(postPresetComparison(request, controller.signal, {
+      baseUrl: "https://api.example.test/",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    })).resolves.toEqual({ accepted: true });
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.example.test/api/compare/preset");
+    expect(init).toMatchObject({
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+    });
+    expect(JSON.parse(String(init.body))).toEqual(request);
+  });
+
+  it.each([
+    [422, "validation"],
+    [429, "busy"],
+    [504, "timeout"],
+  ] as const)("B2 POST 的 HTTP %i 继续沿用 %s 分类与字段错误", async (status, kind) => {
+    const request = {} as PresetComparisonRequest;
+    const fetchImpl = vi.fn(async () => jsonResponse({
+      error: {
+        code: "B2_ERROR",
+        field: "policy.rates",
+        message: "工程预设参数无效",
+        details: { bracket: 2 },
+      },
+    }, status));
+    await expect(postPresetComparison(request, new AbortController().signal, {
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    })).rejects.toMatchObject({
+      kind,
+      status,
+      code: "B2_ERROR",
+      field: "policy.rates",
+      message: "工程预设参数无效",
+      details: { bracket: 2 },
     });
   });
 });

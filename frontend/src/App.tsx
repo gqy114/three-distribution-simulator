@@ -5,6 +5,17 @@ import { detectChangedConductionNodes } from "./domain/conduction";
 import type { ConductionNodeId } from "./domain/conduction";
 import { FRONTEND_FALLBACK_PARAMETER_CAPABILITIES, isParameterWired } from "./domain/parameterCapabilities";
 import { countModifiedParameters } from "./domain/parameterModification";
+import type {
+  MedicalStandardModification,
+  ModificationBaseline,
+} from "./domain/parameterModification";
+import {
+  B2PresetError,
+  createB2Draft,
+  readB2Preset,
+} from "./domain/b2Preset";
+import type { B2Draft, B2Preset } from "./domain/b2Preset";
+import type { PresetCatalogLoader } from "./domain/comparisonApi";
 import {
   cloneTaxBrackets,
   createSimulationInput,
@@ -14,7 +25,11 @@ import {
 } from "./domain/taxBrackets";
 import type { SimulationInput, TaxBracket } from "./domain/taxBrackets";
 import { useBackendSimulation } from "./domain/useBackendSimulation";
-import type { SimulationLoader } from "./domain/useBackendSimulation";
+import type {
+  BackendSimulationLoader,
+  SimulationLoader,
+} from "./domain/useBackendSimulation";
+import type { SimulationMode, SimulationRun } from "./domain/simulationRun";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { CustomParameterBadge } from "./CustomParameterBadge";
@@ -27,6 +42,8 @@ import { TrendChart } from "./TrendChart";
 import { CLASSROOM_DEFAULTS, CLASS_QUESTIONS, LAST_YEAR, SCENARIOS, STAGES, availableClassQuestions, demoWorldFrames, formatShare } from "./data";
 import type { ChartMode, ClassroomSettings, CompareView, Theme, WorldFrames } from "./data";
 import { DataSourceBadge } from "./DataSourceBadge";
+import { DataModeSelector } from "./DataModeSelector";
+import type { PresetCatalogViewState } from "./DataModeSelector";
 import { Settings } from "./Settings";
 import { SettingNumber } from "./SettingNumber";
 import { CLASSROOM_FIELDS } from "./settingsData";
@@ -40,15 +57,18 @@ const POLICY_STEPS = [
   { id: "donation", label: "公益捐赠" },
 ];
 
-export type { SimulationLoader } from "./domain/useBackendSimulation";
+export type { BackendSimulationLoader, SimulationLoader } from "./domain/useBackendSimulation";
 
 interface AppProps {
   /** 可注入的后端传输层。返回值必须先经未知数据校验，再由适配器转换成页面数据。 */
-  loadSimulation?: SimulationLoader;
+  loadSimulation?: SimulationLoader | BackendSimulationLoader;
+  loadPresetCatalog?: PresetCatalogLoader;
 }
 
-function ClassroomControls({ settings, onChange, onReset, onProfessional, resetCount }: {
+function ClassroomControls({ settings, dataMode, baselineStrength, onChange, onReset, onProfessional, resetCount }: {
   settings: ClassroomSettings;
+  dataMode: SimulationMode;
+  baselineStrength: number;
   onChange: (settings: ClassroomSettings) => void;
   onReset: () => void;
   onProfessional: (group: string) => void;
@@ -59,6 +79,7 @@ function ClassroomControls({ settings, onChange, onReset, onProfessional, resetC
   const strengthLabel = strength <= 0.5 ? "低" : strength < 1.5 ? "中" : "高";
   const donating = settings.scenario === "donation";
   const activeSteps = settings.scenario === "baseline" ? 1 : donating ? 4 : 3;
+  const b2Mode = dataMode === "b2_preset";
 
   return (
     <aside className="module controls" aria-labelledby="controls-title">
@@ -88,9 +109,11 @@ function ClassroomControls({ settings, onChange, onReset, onProfessional, resetC
             style={{ "--progress": Math.min(100, Math.max(0, strength / 2 * 100)) + "%" } as CSSProperties}
             onChange={event => onChange({ ...settings, strength: event.target.valueAsNumber })} />
           <div className="slider-endpoints" aria-hidden="true"><span>0×</span><span>2×</span></div>
-          <p id="strength-help" className="helper">{donating ? CLASSROOM_FIELDS.strength.help : "切换到 C 情景后，可观察捐赠力度的影响。"}</p>
+          <p id="strength-help" className="helper">{donating
+            ? CLASSROOM_FIELDS.strength.help + (b2Mode ? " 当前 B2 目录基准为 " + baselineStrength + " 倍。" : "")
+            : "切换到 C 情景后，可观察捐赠力度的影响。"}</p>
         </section>
-        {(["amount", "intervention"] as const).map(key => {
+        {(b2Mode ? (["intervention"] as const) : (["amount", "intervention"] as const)).map(key => {
           const field = CLASSROOM_FIELDS[key];
           return (
             <section className="classroom-field" key={key}>
@@ -102,6 +125,7 @@ function ClassroomControls({ settings, onChange, onReset, onProfessional, resetC
             </section>
           );
         })}
+        {b2Mode && <p className="helper b2-donation-note">B2 工程预设固定按捐前劳动税基 5% 计算动态捐赠。固定金额输入已隐藏并清除，请求不会发送 <code>amount</code>、<code>donation_yuan</code> 或 <code>donation_base_rate</code>。</p>}
         <nav className="policy-path-summary" aria-label="政策路径">
           <strong>政策路径</strong>
           <div>
@@ -117,19 +141,55 @@ function ClassroomControls({ settings, onChange, onReset, onProfessional, resetC
         </nav>
       </div>
       <div className="controls-footer">
-        <button id="reset-experiment" type="button" className="button" title="恢复上方四项课堂设置" onClick={onReset}>恢复默认设置</button>
+        <button id="reset-experiment" type="button" className="button"
+          title={b2Mode ? "恢复 B2 工程预设的目录基准设置" : "恢复上方四项课堂设置"} onClick={onReset}>
+          {b2Mode ? "恢复目录基准" : "恢复默认设置"}
+        </button>
       </div>
     </aside>
   );
 }
 
-export function App({ loadSimulation }: AppProps = {}) {
-  const [classroom, setClassroom] = useState<ClassroomSettings>(() => ({ ...CLASSROOM_DEFAULTS }));
-  const [taxBrackets, setTaxBrackets] = useState<TaxBracket[]>(() => cloneTaxBrackets(DEFAULT_TAX_BRACKETS));
+export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
+  const [localClassroom, setLocalClassroom] = useState<ClassroomSettings>(() => ({ ...CLASSROOM_DEFAULTS }));
+  const [localTaxBrackets, setLocalTaxBrackets] = useState<TaxBracket[]>(() => cloneTaxBrackets(DEFAULT_TAX_BRACKETS));
+  const [dataMode, setDataMode] = useState<SimulationMode>("local_full");
+  const [b2Draft, setB2Draft] = useState<B2Draft | null>(null);
+  const [catalog, setCatalog] = useState<PresetCatalogViewState>({
+    status: "idle",
+    preset: null,
+    metadata: null,
+    error: null,
+  });
+  const catalogAbort = useRef<AbortController | null>(null);
+  const catalogSequence = useRef(0);
+  useEffect(() => () => {
+    catalogSequence.current += 1;
+    catalogAbort.current?.abort();
+  }, []);
+  const b2Active = dataMode === "b2_preset" && b2Draft !== null;
+  const classroom = b2Active && b2Draft ? b2Draft.classroom : localClassroom;
+  const taxBrackets = b2Active && b2Draft ? b2Draft.taxBrackets : localTaxBrackets;
+  const medicalStandard = b2Active && b2Draft ? b2Draft.medicalStandard : undefined;
+  const b2Baseline = useMemo(
+    () => b2Draft ? createB2Draft(b2Draft.preset) : null,
+    [b2Draft?.preset],
+  );
   const simulationInput = useMemo(
     () => createSimulationInput(classroom, taxBrackets),
     [classroom, taxBrackets],
   );
+  const simulationRun = useMemo<SimulationRun>(() => {
+    if (b2Active && b2Draft) {
+      return {
+        mode: "b2_preset",
+        input: simulationInput,
+        preset: b2Draft.preset,
+        medicalStandard: b2Draft.medicalStandard,
+      };
+    }
+    return { mode: "local_full", input: simulationInput };
+  }, [b2Active, b2Draft, simulationInput]);
   const [view, setView] = useState<"trend" | "flow">("trend");
   const [requestedLayout, setRequestedLayout] = useState<CompareView>("side");
   const [basis, setBasis] = useState<"baseline" | "before">("baseline");
@@ -195,16 +255,18 @@ export function App({ loadSimulation }: AppProps = {}) {
     const timer = setTimeout(() => setPulse(null), 1000);
     return () => clearTimeout(timer);
   }, [pulse]);
-  const backend = useBackendSimulation(loadSimulation, simulationInput);
+  const backend = useBackendSimulation(loadSimulation, simulationRun);
   // 离线教学曲线只用于开发展示，不读取税率推算税额，也不在正式入口回退。
   const demoSimulation = useMemo<SimulationDataset>(() => ({
-    frames: demoWorldFrames(classroom),
+    frames: demoWorldFrames(localClassroom),
     source: "demo",
     parameterCapabilities: FRONTEND_FALLBACK_PARAMETER_CAPABILITIES,
-  }), [classroom]);
-  const simulation = loadSimulation
+  }), [localClassroom]);
+  const simulation = b2Active
     ? backend.stale ? null : backend.dataset
-    : import.meta.env.DEV ? demoSimulation : null;
+    : loadSimulation
+      ? backend.stale ? null : backend.dataset
+      : import.meta.env.DEV ? demoSimulation : null;
   const placeholderWorlds = useMemo<WorldFrames>(() => ({ baseline: [], intervention: [] }), []);
   const worlds = simulation?.frames ?? placeholderWorlds;
   const parameterCapabilities = simulation?.parameterCapabilities ?? FRONTEND_FALLBACK_PARAMETER_CAPABILITIES;
@@ -218,11 +280,29 @@ export function App({ loadSimulation }: AppProps = {}) {
       ? "从第 " + intervention + " 年起实施" + (classroom.scenario === "donation" ? "捐赠政策" : "再分配政策") + "，与基准情景相比，低收入组的财富占比有什么不同？"
       : CLASS_QUESTIONS.find(item => item.id === activeQuestion)!.text;
   const current = SCENARIOS.find(item => item.id === classroom.scenario)!;
-  const policyStage = classroom.scenario === "donation" && classroom.strength > 0 && classroom.amount > 0 ? STAGES[2] : STAGES[1];
+  const policyStage = classroom.scenario === "donation" && classroom.strength > 0
+    && (b2Active || classroom.amount > 0) ? STAGES[2] : STAGES[1];
   const pulseKey = classroom.scenario + "/" + intervention;
+  const modificationBaseline = useMemo<ModificationBaseline | undefined>(() => {
+    if (!b2Active || !b2Baseline) return undefined;
+    return {
+      classroom: b2Baseline.classroom,
+      taxBrackets: b2Baseline.taxBrackets,
+    };
+  }, [b2Active, b2Baseline]);
+  const medicalModification = useMemo<MedicalStandardModification | undefined>(() => {
+    if (!b2Active || !b2Baseline || medicalStandard === undefined) return undefined;
+    return { current: medicalStandard, baseline: b2Baseline.medicalStandard };
+  }, [b2Active, b2Baseline, medicalStandard]);
   const modificationCounts = useMemo(
-    () => countModifiedParameters(classroom, taxBrackets, parameterCapabilities),
-    [classroom, parameterCapabilities, taxBrackets],
+    () => countModifiedParameters(
+      classroom,
+      taxBrackets,
+      parameterCapabilities,
+      modificationBaseline,
+      medicalModification,
+    ),
+    [classroom, medicalModification, modificationBaseline, parameterCapabilities, taxBrackets],
   );
   const effectiveModified = modificationCounts.effective;
   const unwiredModified = modificationCounts.unwired;
@@ -274,14 +354,21 @@ export function App({ loadSimulation }: AppProps = {}) {
     }
     if (notes.length > 0) setAdjustment(notes.join("，"));
     previousSettings.current = settings;
-    setClassroom(settings);
+    if (b2Active) {
+      setB2Draft(current => current ? { ...current, classroom: settings } : current);
+    } else {
+      setLocalClassroom(settings);
+    }
   }
 
   function restoreClassroom() {
+    const baselineClassroom = b2Active && b2Baseline ? b2Baseline.classroom : CLASSROOM_DEFAULTS;
     const hasWiredChange = (Object.keys(CLASSROOM_DEFAULTS) as (keyof ClassroomSettings)[])
-      .some(key => isParameterWired(key, parameterCapabilities) && classroom[key] !== CLASSROOM_DEFAULTS[key]);
-    updateClassroom(CLASSROOM_DEFAULTS);
-    if (hasWiredChange) setAdjustment("恢复了默认设置");
+      .some(key => isParameterWired(key, parameterCapabilities) && classroom[key] !== baselineClassroom[key]);
+    updateClassroom({ ...baselineClassroom });
+    if (hasWiredChange) {
+      setAdjustment(b2Active ? "恢复了 B2 工程预设的目录基准设置" : "恢复了默认设置");
+    }
     setResetCount(count => count + 1);
   }
 
@@ -306,10 +393,55 @@ export function App({ loadSimulation }: AppProps = {}) {
       awaitingTaxUpdate.current = true;
       setAdjustment("在专业设置中调整了" + changes.join("、"));
     }
-    setTaxBrackets(cloneTaxBrackets(next));
+    if (b2Active) {
+      setB2Draft(current => current
+        ? { ...current, taxBrackets: cloneTaxBrackets(next) }
+        : current);
+    } else {
+      setLocalTaxBrackets(cloneTaxBrackets(next));
+    }
+  }
+
+  function updateMedicalStandard(value: number): string | void {
+    if (!b2Active || !b2Baseline || medicalStandard === undefined) {
+      return "医保支持标准只能在 B2 工程模式中修改。";
+    }
+    if (!Number.isFinite(value) || value < 0) {
+      return "医保支持标准必须是非负有限数值。";
+    }
+    const changed = value !== medicalStandard;
+    setB2Draft(current => current ? { ...current, medicalStandard: value } : current);
+    if (changed && value !== b2Baseline.medicalStandard
+      && isParameterWired("medical_standard", parameterCapabilities)) {
+      setAdjustment("在专业设置中调整了 B2 医保支持标准");
+    }
   }
 
   function restoreAllInputs() {
+    if (b2Active && b2Baseline && b2Draft) {
+      const hasClassroomChange = (Object.keys(CLASSROOM_DEFAULTS) as (keyof ClassroomSettings)[])
+        .some(key => classroom[key] !== b2Baseline.classroom[key]);
+      const hasTaxChange = taxBrackets.some((bracket, index) => {
+        const baselineBracket = b2Baseline.taxBrackets[index];
+        return baselineBracket !== undefined
+          && (bracket.rate !== baselineBracket.rate
+            || (index < DEFAULT_TAX_BRACKETS.length - 1 && bracket.upTo !== baselineBracket.upTo));
+      });
+      const hasMedicalChange = medicalStandard !== b2Baseline.medicalStandard;
+      previousSettings.current = b2Baseline.classroom;
+      if (hasTaxChange) awaitingTaxUpdate.current = true;
+      setB2Draft(current => current ? {
+        ...current,
+        classroom: { ...b2Baseline.classroom },
+        taxBrackets: cloneTaxBrackets(b2Baseline.taxBrackets),
+        medicalStandard: b2Baseline.medicalStandard,
+      } : current);
+      setResetCount(count => count + 1);
+      if (hasClassroomChange || hasTaxChange || hasMedicalChange) {
+        setAdjustment("恢复了 B2 工程预设的目录基准设置");
+      }
+      return;
+    }
     const hasWiredTaxChange = taxBrackets.some((bracket, index) => {
       const rateChanged = bracket.rate !== DEFAULT_TAX_BRACKETS[index].rate
         && isParameterWired(taxRateCapabilityKey(index), parameterCapabilities);
@@ -320,8 +452,59 @@ export function App({ loadSimulation }: AppProps = {}) {
     });
     if (hasWiredTaxChange) awaitingTaxUpdate.current = true;
     restoreClassroom();
-    setTaxBrackets(cloneTaxBrackets(DEFAULT_TAX_BRACKETS));
+    setLocalTaxBrackets(cloneTaxBrackets(DEFAULT_TAX_BRACKETS));
     if (hasWiredTaxChange) setAdjustment("恢复了默认设置");
+  }
+
+  function stopCatalogRequest() {
+    catalogSequence.current += 1;
+    catalogAbort.current?.abort();
+    catalogAbort.current = null;
+  }
+
+  function selectLocalMode() {
+    stopCatalogRequest();
+    setDataMode("local_full");
+    previousSettings.current = localClassroom;
+    setCatalog(current => current.status === "loading"
+      ? { ...current, status: current.preset ? "ready" : "idle", error: null }
+      : current);
+  }
+
+  async function selectB2Preset() {
+    if (!loadSimulation || !loadPresetCatalog) {
+      setCatalog(current => ({
+        ...current,
+        status: "error",
+        error: "当前入口没有同时注入仿真与目录读取能力，无法选择 B2 工程预设。请使用生产前端或可访问 /api/presets 与 /api/compare/preset 的 5.4B 服务。",
+      }));
+      return;
+    }
+    catalogAbort.current?.abort();
+    const requestId = ++catalogSequence.current;
+    const controller = new AbortController();
+    catalogAbort.current = controller;
+    setCatalog(current => ({ ...current, status: "loading", error: null }));
+    try {
+      const payload = await loadPresetCatalog(controller.signal);
+      const preset: B2Preset = readB2Preset(payload);
+      if (requestId !== catalogSequence.current || controller.signal.aborted) return;
+      const draft = createB2Draft(preset);
+      setB2Draft(draft);
+      setDataMode("b2_preset");
+      previousSettings.current = draft.classroom;
+      setCatalog({ status: "ready", preset, metadata: preset, error: null });
+      setResetCount(count => count + 1);
+    } catch (error) {
+      if (requestId !== catalogSequence.current || controller.signal.aborted) return;
+      const metadata = error instanceof B2PresetError ? error.metadata : null;
+      setCatalog(current => ({
+        status: "error",
+        preset: current.preset,
+        metadata: metadata ?? current.metadata,
+        error: error instanceof Error ? error.message : String(error),
+      }));
+    }
   }
 
   function openSettings(group: string) {
@@ -433,6 +616,7 @@ export function App({ loadSimulation }: AppProps = {}) {
           </div>
         </header>
         <main className="workspace">
+          <DataModeSelector mode={dataMode} catalog={catalog} onLocal={selectLocalMode} onB2={() => void selectB2Preset()} />
           <section className="module" role={failed ? "alert" : "status"} style={{ gridColumn: "1 / -1", padding: "32px" }}>
             <h1>{failed ? "后端计算失败" : loadSimulation ? "正在计算课堂结果" : "数据不可用"}</h1>
             {failed ? <>
@@ -441,7 +625,9 @@ export function App({ loadSimulation }: AppProps = {}) {
               <p>{guidance}正式课堂入口不会回退到演示数据。</p>
               <p><button className="button" type="button" onClick={backend.retry}>重试当前参数</button></p>
             </> : loadSimulation ? <>
-              <p>正在连接后端模型并计算 3000 户、50 年的双情景结果（summary）。</p>
+              <p>{b2Active
+                ? "正在按目录 baseline 校验 B2 候选预设，并计算 50 年的双情景结果（summary）。"
+                : "正在连接后端模型并计算 3000 户、50 年的双情景结果（summary）。"}</p>
               <p>请稍候，首次计算完成后会显示两条情景的年度结果。</p>
             </> : <>
               <p>当前构建未注入真实后端 loader，未生成政策效果、实验结论或传导链结论。</p>
@@ -508,6 +694,7 @@ export function App({ loadSimulation }: AppProps = {}) {
             <button type="button" className="button" onClick={backend.retry}>重试</button>
           </div>
         )}
+        <DataModeSelector mode={dataMode} catalog={catalog} onLocal={selectLocalMode} onB2={() => void selectB2Preset()} />
         <section className="classroom-context" aria-label="当前课堂情景">
           <div className="scenario-strip">
             <strong className="current-scenario">政策干预情景：{current.code} {current.label}</strong>
@@ -518,7 +705,8 @@ export function App({ loadSimulation }: AppProps = {}) {
             </button>
             {lockHint && <span className="lock-hint" role="status">基准情景已锁定，不随政策参数变化</span>}
             <strong className="context-year">第 {year} 年</strong>
-            <CustomParameterBadge classroom={classroom} taxBrackets={taxBrackets} capabilities={parameterCapabilities} />
+            <CustomParameterBadge classroom={classroom} taxBrackets={taxBrackets} capabilities={parameterCapabilities}
+              baseline={modificationBaseline} medicalStandard={medicalModification} />
             <div className="segmented layout-switch" role="group" aria-label="视图布局">
               {([["side", "并列"], ["overlay", "叠加"], ["effect", "差值"]] as const).map(([id, label]) => (
                 <button key={id} type="button" data-layout={id} aria-pressed={requestedLayout === id}
@@ -539,7 +727,9 @@ export function App({ loadSimulation }: AppProps = {}) {
         </section>
         <div className="dashboard">
           {!presentation &&
-            <ClassroomControls settings={classroom} resetCount={resetCount} onChange={updateClassroom}
+            <ClassroomControls settings={classroom} dataMode={dataMode}
+              baselineStrength={b2Active && b2Baseline ? b2Baseline.classroom.strength : CLASSROOM_DEFAULTS.strength}
+              resetCount={resetCount} onChange={updateClassroom}
               onReset={restoreClassroom} onProfessional={openSettings} />}
           <section className="charts" aria-label="联动图表" data-view={view} data-flowstrip={presentation && view === "trend" || undefined}>
             {view === "flow" ? (
@@ -607,6 +797,12 @@ export function App({ loadSimulation }: AppProps = {}) {
         onRestore={restoreAllInputs} onClose={() => setSettingsGroup(null)}
         source={simulation.source} capabilities={capabilities} parameterCapabilities={parameterCapabilities}
         worlds={worlds} year={year} selectedGroup={selectedGroup} changedNodes={chainHighlights}
+        mode={dataMode}
+        baselineClassroom={b2Active && b2Baseline ? b2Baseline.classroom : CLASSROOM_DEFAULTS}
+        baselineTaxBrackets={b2Active && b2Baseline ? b2Baseline.taxBrackets : DEFAULT_TAX_BRACKETS}
+        medicalStandard={medicalStandard}
+        baselineMedicalStandard={b2Active && b2Baseline ? b2Baseline.medicalStandard : undefined}
+        onMedicalStandard={updateMedicalStandard}
         preview={"第 " + year + " 年 · 低收入组资产占比 " + formatShare(frame.groups[0].wealthShare)}
       />}
     </div>

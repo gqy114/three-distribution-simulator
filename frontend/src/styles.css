@@ -535,6 +535,23 @@ dialog::backdrop { background: #060c1936; }
 }
 
 .classroom-context { display: grid; gap: .28rem; margin-bottom: .5rem; }
+.data-mode-panel { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .65rem; margin-bottom: .42rem; padding: .35rem .5rem; border: 1px solid var(--line); background: var(--panel); font-size: var(--fs-aux); }
+.data-mode-heading { display: flex; flex-basis: 100%; align-items: baseline; gap: .45rem; }
+.data-mode-heading small, .data-mode-note, .data-mode-feedback, .data-mode-warning { color: var(--subtle); }
+.data-mode-options { display: flex; flex-wrap: wrap; gap: .3rem; }
+.data-mode-options button { display: grid; gap: .02rem; padding: .22rem .48rem; border: 1px solid var(--line); background: var(--input); text-align: left; }
+.data-mode-options button small { color: var(--subtle); font-size: .75rem; }
+.data-mode-options button[aria-pressed="true"] { border-color: var(--signal); background: var(--active); }
+.data-mode-options button[data-data-mode="b2_preset"] small { color: var(--event); }
+.data-mode-meta { display: flex; flex-wrap: wrap; gap: .12rem .55rem; }
+.data-mode-meta > div { display: flex; align-items: baseline; gap: .2rem; }
+.data-mode-meta dt { color: var(--subtle); }
+.data-mode-meta dd { color: var(--text); font-family: var(--mono); }
+.data-mode-note, .data-mode-feedback { flex-basis: 100%; }
+.data-mode-warning { color: var(--event); }
+.data-mode-error { display: flex; flex-basis: 100%; align-items: center; justify-content: space-between; gap: .5rem; padding: .28rem .4rem; border: 1px solid color-mix(in srgb, var(--effect-neg), var(--line) 45%); color: var(--text); }
+.data-mode-error span { color: var(--effect-neg); }
+.data-mode-panel code { font-family: var(--mono); color: var(--signal); }
 .scenario-strip, .classroom-question { display: flex; flex-wrap: wrap; align-items: center; gap: .38rem .7rem; }
 .scenario-strip > :not(.view-switch) { padding: .14rem .55rem; border: 1px solid var(--line); font-size: var(--fs-class); }
 .view-switch { margin-left: auto; }

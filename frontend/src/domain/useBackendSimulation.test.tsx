@@ -5,12 +5,25 @@ import { CLASSROOM_DEFAULTS, demoWorldFrames } from "../data";
 import type { ClassroomSettings } from "../data";
 import { ComparisonApiError } from "./comparisonApi";
 import {
+  B2_PRESET_ID,
+  B2_PRESET_VERSION,
+  B2PresetError,
+  createB2Draft,
+  readB2Preset,
+} from "./b2Preset";
+import type { B2Preset } from "./b2Preset";
+import type { B2PresetSimulationRun } from "./simulationRun";
+import {
   createSimulationInput,
   DEFAULT_TAX_BRACKETS,
 } from "./taxBrackets";
 import type { SimulationInput } from "./taxBrackets";
+import type { SimulationRun } from "./simulationRun";
 import { useBackendSimulation } from "./useBackendSimulation";
-import type { SimulationLoader } from "./useBackendSimulation";
+import type {
+  BackendSimulationLoader,
+  SimulationLoader,
+} from "./useBackendSimulation";
 
 afterEach(() => {
   cleanup();
@@ -44,6 +57,45 @@ function deferredLoader() {
     new Promise((resolve, reject) => {
       pending.push({ input: requestInput, signal, resolve, reject });
     }));
+  return { loader, pending };
+}
+
+function b2Preset(): B2Preset {
+  return readB2Preset([{
+    preset_id: B2_PRESET_ID,
+    preset_version: B2_PRESET_VERSION,
+    display_name: "课堂 B2 候选（联调）",
+    status: "candidate",
+    teacher_confirmed: false,
+    synthetic: true,
+    sample_count: 3000,
+    baseline: {
+      rates: [0.05, 0.1, 0.2, 0.3, 0.35],
+      thresholds: [36000, 144000, 300000, 420000],
+      intensity: 1,
+      medical_standard: 1500,
+    },
+  }]);
+}
+
+function b2Run(medicalStandard = 1500, preset: B2Preset = b2Preset()): B2PresetSimulationRun {
+  const draft = createB2Draft(preset);
+  return {
+    mode: "b2_preset",
+    input: createSimulationInput(draft.classroom, draft.taxBrackets),
+    preset,
+    medicalStandard,
+  };
+}
+
+function deferredBackendLoader() {
+  const pending: Array<{
+    source: SimulationRun | SimulationInput;
+    signal: AbortSignal;
+  }> = [];
+  const loader = vi.fn<BackendSimulationLoader>((source, signal) => new Promise(() => {
+    pending.push({ source, signal });
+  }));
   return { loader, pending };
 }
 
@@ -184,5 +236,77 @@ describe("useBackendSimulation 请求调度", () => {
     expect(loader).toHaveBeenCalledTimes(2);
     expect(result.current.phase).toBe("ready");
     expect(result.current.stale).toBe(false);
+  });
+
+  it("B2 的模式、预设版本和覆盖项变化都会取消旧请求并产生新请求", async () => {
+    const { loader, pending } = deferredBackendLoader();
+    const local = input();
+    const first = b2Run();
+    const changedMedical = b2Run(3000);
+    const changedVersion: SimulationRun = {
+      ...first,
+      preset: { ...first.preset, presetVersion: "5.4A-2" },
+    };
+    const { rerender } = renderHook(
+      ({ source }) => useBackendSimulation(loader, source, { debounceMs: 0 }),
+      { initialProps: { source: local as SimulationRun | SimulationInput } },
+    );
+    expect(loader).toHaveBeenCalledTimes(1);
+
+    rerender({ source: first });
+    expect(loader).toHaveBeenCalledTimes(2);
+    expect(pending[0].signal.aborted).toBe(true);
+    expect(loader.mock.calls[1][0]).toBe(first);
+
+    rerender({ source: changedMedical });
+    expect(loader).toHaveBeenCalledTimes(3);
+    expect(pending[1].signal.aborted).toBe(true);
+
+    rerender({ source: changedVersion });
+    expect(loader).toHaveBeenCalledTimes(4);
+    expect(pending[2].signal.aborted).toBe(true);
+    expect(loader.mock.calls[3][0]).toMatchObject({
+      mode: "b2_preset",
+      preset: { presetVersion: "5.4A-2" },
+      medicalStandard: 1500,
+    });
+  });
+
+  it("B2 目录版本错误转为响应契约失败并保留重试入口，不静默回退", async () => {
+    vi.useFakeTimers();
+    const validPayload = payload(b2Run().input);
+    let attempt = 0;
+    const loader = vi.fn<BackendSimulationLoader>(async () => {
+      attempt += 1;
+      if (attempt === 1) {
+        throw new B2PresetError(
+          "preset_version_mismatch",
+          "B2 预设版本不符合要求，请更新后重新选择工程模式。",
+        );
+      }
+      return validPayload;
+    });
+    const source = b2Run();
+    const { result } = renderHook(
+      () => useBackendSimulation(loader, source, { debounceMs: 300 }),
+      { initialProps: {} },
+    );
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+      await flushPromises();
+    });
+    expect(result.current.phase).toBe("error");
+    expect(result.current.failure).toMatchObject({
+      kind: "invalid-response",
+      code: "preset_version_mismatch",
+    });
+    expect(result.current.dataset).toBeNull();
+
+    await act(async () => {
+      result.current.retry();
+      await flushPromises();
+    });
+    expect(loader).toHaveBeenCalledTimes(2);
+    expect(result.current.phase).toBe("ready");
   });
 });

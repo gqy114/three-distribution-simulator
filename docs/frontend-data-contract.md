@@ -4,12 +4,72 @@
 
 ## 运行边界与数据来源
 
-- 正式入口由 `frontend/src/main.tsx` 注入 `createProductionLoader()`。它把统一输入经 `buildComparisonRequest()` 映射为请求，再调用 `postComparison()`。
+- 正式入口由 `frontend/src/main.tsx` 注入 `createProductionApi()`。本地完整模式把统一输入经 `buildComparisonRequest()` 映射为请求，再调用 `postComparison()`；B2 工程预设模式使用另一条独立的精简请求链路。
 - `postComparison()` 使用 `POST {base}/api/compare`、`Content-Type: application/json`，并传递 `AbortSignal`。`base` 优先取 `VITE_API_BASE_URL`，未配置时为 `http://127.0.0.1:8000`。
 - 普通课堂默认请求为 3000 户、50 年、`output_level: "summary"`、`cache: true`、`seed: 42`、`mode: "ordinary"`。完整导出或逐户追踪按需显式选择 `full`。
 - 正式构建没有 loader、请求失败或载荷校验失败时显示“数据不可用”或“后端计算失败”，不回退演示数据。
 - 只有显式开发模式且未注入 loader 时才显示“开发预览 · 演示数据”。离线单文件 Demo 只展示界面和交互，不能作为正式课堂计算依据。
 - 请求期间区分首次计算、重新计算、保留的上一次有效结果和请求失败。参数变化后，标记为 `stale` 的旧结果会从课堂画面隐藏，直到新参数结果可用，避免新情景标题与旧数据错配；同一参数重试时可保留与当前输入一致的结果并明确提示。
+
+## B2 工程预设模式
+
+以下边界只适用于提供 5.4B 接口的后端。默认模式仍是本地 3000 户教学样本的完整请求；B2 必须由用户主动选择，候选标签始终可见但不默认激活。本地教学样本、B2 候选工程样本和 `classroom` 的 `test_only` 工程预设不得互相等同。
+
+### 目录读取与选择
+
+- 用户主动选择 B2 后读取 `GET {base}/api/presets`，并与比较请求共用 `VITE_API_BASE_URL`、默认基址、`AbortSignal`、HTTP 状态和 JSON 错误解析。
+- 目录必须是数组；前端只选择 `preset_id: "classroom_b2_candidate"`，并要求：
+  - `preset_version: "5.4A-1"`；
+  - `status: "candidate"`；
+  - `teacher_confirmed: false`；
+  - `display_name`、`synthetic`、正整数 `sample_count` 和完整 `baseline` 均存在。
+- 界面持续展示目录名称、状态、教师确认状态、合成标记、样本数和版本。合成工程样本明确标注为 `test_only` 联调数据，不代表教师确认参数或现实家庭分布。
+- 目录缺失、字段缺失、候选条目缺失、版本/状态不符或 `baseline` 不完整时，停留在当前模式并提示更新；B2 选择入口和“重新读取工程预设”入口保留，不自动激活候选，也不静默回退。
+- 成功选择后，以目录 `baseline` 初始化 B2 草稿。B2 与本地模式使用各自的课堂、税率、门槛和医保标准草稿，互不覆盖。
+
+### 请求构造与字段单位
+
+B2 请求由独立构造器生成，不展开、不复制旧完整请求对象。顶层仅发送：
+
+```json
+{
+  "preset_id": "classroom_b2_candidate",
+  "preset_version": "5.4A-1",
+  "years": 50,
+  "intervention_year": 15,
+  "policy": {},
+  "output_level": "summary",
+  "cache": true
+}
+```
+
+- 不发送 `households`、`accounts`、完整 `baseline`、`grouping`、`seed`、`mode`、固定金额或旧 UI 别名。
+- `policy: {}` 表示沿用目录工程基准；只有政策情景不是基准且输入相对目录 `baseline` 发生变化时，才发送对应覆盖项。
+- `policy.intensity` 是非负倍数，界面 `strength` 已按 0～2 倍保存，直接透传；建议步长 0.1，`1` 为原强度，实付仍受资金约束。零强度作为合法覆盖发送 `0`。
+- `policy.rates` 是五项 0～1 小数。税率每档只允许围绕目录 baseline 上下 5 个百分点并严格递增；构造器不再次除以 100。
+- `policy.thresholds` 是四项严格递增的首年金额，单位元。界面万元输入只由统一输入对象转换一次，构造器不再次乘以 10000；后续按原时钟年增 3% 由后端处理。
+- `policy.medical_standard` 单位元/户/年，以目录 baseline 为默认；不自动抄入任何推荐值。
+- 动态捐赠在 B2 中固定按捐前劳动税基 5% 计算。B2 模式隐藏并清除 `amount`，不发送 `amount`、`donation_yuan`、`donation_base_rate` 或完整 `baseline`。固定金额只走旧完整请求模式。
+
+每次 B2 计算前重新读取并校验目录；如果目录版本或 baseline 已相对界面选择发生变化，在 POST 前拒绝并要求重新选择，不沿用旧版本。版本和状态错误、字段缺失、零强度、恢复目录基准及联合覆盖均有注入式契约测试。
+
+### 响应复用与调度
+
+- B2 联合响应继续交给 `adaptBackendTimeline()`：保留 51 帧、第 0 年快照、五组、人口与户数分列、合法 `null` 及原始原因。
+- 第 15 年末仍与基准一致，第 16 年末首次允许出现差异。年度 `y` 对应 `funding` 下标 `y - 1`，第 0 年没有年度资金流。
+- 请求键区分数据模式、预设版本、目录 baseline、全部课堂/税率/门槛覆盖项及医保标准。模式、版本或参数变化时取消旧请求，并以递增序号忽略迟到结果。
+- 422 字段提示、429 繁忙提示和 504 超时重试沿用通用传输层，不偷偷回退本地样本或演示数据。
+
+### 真实联调缺口
+
+截至本轮，仓库和已抓取分支中仍没有可启动的 5.4B 后端服务，因此 `GET /api/presets`、`POST /api/compare/preset` 的真实 HTTP 与浏览器端到端尚未执行。含 5.4B 的服务须允许以下四个浏览器来源进行 CORS 预检和请求：
+
+- `http://localhost:5173`
+- `http://127.0.0.1:5173`
+- `http://localhost:4173`
+- `http://127.0.0.1:4173`
+
+本轮验证使用注入式 fetcher 契约测试，不能替代上述四个来源的真实验收。详细结果见 [B2 工程预设前端联调报告](FRONTEND_B2_PRESET_INTEGRATION_REPORT.md)。
 
 ## 课堂联调样本
 

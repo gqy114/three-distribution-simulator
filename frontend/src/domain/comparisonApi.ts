@@ -1,4 +1,5 @@
 import type { ComparisonRequest } from "./comparisonRequest";
+import type { PresetComparisonRequest } from "./b2Preset";
 
 export type ComparisonApiErrorKind =
   | "validation"
@@ -89,23 +90,24 @@ export interface ComparisonPostOptions {
   fetchImpl?: typeof fetch;
 }
 
-/**
- * 正式入口使用的真实接口传输层。调用方必须显式检查信号与非 2xx 响应，
- * 生产入口不会在这里或上层静默替换成演示数据。
- */
-export async function postComparison(
-  request: ComparisonRequest,
-  signal: AbortSignal,
-  options: ComparisonPostOptions = {},
-): Promise<unknown> {
+export type PresetCatalogLoader = (signal: AbortSignal) => Promise<unknown>;
+
+function resolveBaseUrl(options: ComparisonPostOptions) {
   const base = (options.baseUrl ?? apiBaseUrl()).replace(/\/+$/, "");
+  return base;
+}
+
+async function requestJson(
+  url: string,
+  init: Omit<RequestInit, "signal">,
+  signal: AbortSignal,
+  options: ComparisonPostOptions,
+): Promise<unknown> {
   const fetchImpl = options.fetchImpl ?? fetch;
   let response: Response;
   try {
-    response = await fetchImpl(base + "/api/compare", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(request),
+    response = await fetchImpl(url, {
+      ...init,
       signal,
     });
   } catch (error) {
@@ -151,4 +153,54 @@ export async function postComparison(
       cause: error,
     });
   }
+}
+
+/**
+ * 正式入口共用的接口传输层。调用方必须显式检查信号与非 2xx 响应，
+ * 生产入口不会在这里或上层静默替换成演示数据。
+ */
+export async function postComparison(
+  request: ComparisonRequest,
+  signal: AbortSignal,
+  options: ComparisonPostOptions = {},
+): Promise<unknown> {
+  return requestJson(
+    resolveBaseUrl(options) + "/api/compare",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(request),
+    },
+    signal,
+    options,
+  );
+}
+
+export async function getPresetCatalog(
+  signal: AbortSignal,
+  options: ComparisonPostOptions = {},
+): Promise<unknown> {
+  return requestJson(
+    resolveBaseUrl(options) + "/api/presets",
+    {},
+    signal,
+    options,
+  );
+}
+
+export async function postPresetComparison(
+  request: PresetComparisonRequest,
+  signal: AbortSignal,
+  options: ComparisonPostOptions = {},
+): Promise<unknown> {
+  return requestJson(
+    resolveBaseUrl(options) + "/api/compare/preset",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(request),
+    },
+    signal,
+    options,
+  );
 }
