@@ -27,6 +27,13 @@ from .vector import Columns, expand
 VERSION = "phase4.2.1-r2"
 
 
+def request_key(req):
+    identity = getattr(req, "_identity", None)
+    if identity:
+        return json.dumps(identity) + req.model_dump_json(exclude={"households"}, exclude_unset=True)
+    return req.model_dump_json(exclude_unset=True)
+
+
 class Baselines:
     """Only used by the single calculation worker. Never store response dictionaries."""
 
@@ -38,7 +45,7 @@ class Baselines:
         # 仅保存不可变字节，命中仍要求基准在缓存内。
         key = sha256(
             (
-                VERSION + type(req).__name__ + req.model_dump_json(exclude_unset=True)
+                VERSION + type(req).__name__ + request_key(req)
             ).encode()
         ).digest()
         if key in self.responses:
@@ -73,7 +80,12 @@ class Baselines:
         if not request.cache:
             return baseline_path(), "off"
         fields = set(Run.model_fields) - {"mode", "cache", "track", "output_level"}
+        identity = getattr(request, "_identity", None)
+        if identity:
+            fields.discard("households")
         data = request.model_dump(include=fields)
+        if identity:
+            data["preset"] = identity
         key = sha256(
             json.dumps([VERSION, data], sort_keys=True, allow_nan=False).encode()
         ).digest()

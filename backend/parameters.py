@@ -564,6 +564,8 @@ def capabilities():
             | set(POLICY_FIELDS)
             | {key.split(".")[1] for key in fields if key.startswith("baseline.")}
         ),
+        "intensity": {"unit": "multiplier", "recommendedRange": [0, 2], "step": 0.1,
+                      "description": "1 为基准，50 为50倍，不做百分数转换"},
         "aliases": ALIASES,
         "policyFields": list(POLICY_FIELDS),
         "secondary": list(Secondary.model_fields),

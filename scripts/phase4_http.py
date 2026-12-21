@@ -35,6 +35,9 @@ def main():
                     return r.read()
 
             print(urlopen(url + "/health", timeout=5).read())
+            if "--catalog" in sys.argv:
+                with urlopen(url + "/presets", timeout=10) as response:
+                    Path(sys.argv[sys.argv.index("--catalog") + 1]).write_bytes(response.read())
             payload = json.loads(post(data))
             if "--example" in sys.argv:
                 Path("examples/phase4-response.json").write_bytes(

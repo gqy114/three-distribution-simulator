@@ -1,5 +1,19 @@
 # 当前项目状态
 
+## Phase 5.5B · Codex 本地验证，待审查
+
+5.4B 独立修复线基于 bc19b06，目录补齐 sample_count，#14 真实预设请求已接通。候选 5.6A 仍独立。
+
+## 2026-12-21 · Phase 5.5A 后端收尾
+
+DSH 对 5.4B 有条件通过。Codex 已清理换行、核对缓存说明，207 项本地测试通过。后端待负责人发布，#13 的 b94e283 尚未接入 B2。
+
+## 2026-12-20 · Phase 5.4B
+
+Codex · 待审查。独立分支 feature/phase54-classroom-backend 基于 PR #9 的 4e35641。B2 轻量接口、本地预览跨域及实测见 [集成报告](docs/PHASE54_BACKEND_INTEGRATION.md)。207项通过，尚未发布。
+
+## 历史记录
+
 ## 2026-12-20 · Phase 5.1
 
 Codex 在 feature/phase42-economic-model 的 4db35e5 上完成 Phase 5.1 本地验证，发布版本和 CI 结果见 [PR #11](https://github.com/gqy114/three-distribution-simulator/pull/11)。main 为 ae6dfea（#5 至 #8 已合入）。#9、#10、#11、#12 均开放，#11 目标是 #9 分支。DSH 于 2026-12-20 对 4db35e5 给出 APPROVE WITH COMMENTS，后端无新 P0/P1，尚未验收正式前端入口与零净财富降级。

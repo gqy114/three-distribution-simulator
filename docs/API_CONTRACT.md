@@ -1,5 +1,7 @@
 # 本地教学服务契约 · Phase 5.1
 
+Phase 5.4B 增量见[预设 API](CLASSROOM_PRESET_API.md)和[预览部署及单位映射](PHASE54_FRONTEND_HANDOFF.md)。强度为倍数，旧界面50%应传0.5。
+
 > Phase 5.1 沿用契约 1.0。课堂显式请求 summary，省略仍返回 full。候选行为从第 1 年开始提供，summary 有帧汇总和 11 项组级指标。 详见[前端接入手册](PHASE5_FRONTEND_INTEGRATION.md)。
 
 启动后 GET /openapi.json 输出可生成客户端的请求 Schema，/docs 提供交互表单。响应在[原聚合契约](BACKEND_DATA_CONTRACT.md)上增补。参见[虚拟输入](../examples/phase4-test.json)与[引擎实际响应](../examples/phase4-response.json)。均为教学测试，非统计数据。
