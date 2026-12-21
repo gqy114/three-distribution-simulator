@@ -92,9 +92,11 @@ function deferredBackendLoader() {
   const pending: Array<{
     source: SimulationRun | SimulationInput;
     signal: AbortSignal;
+    resolve: (value: unknown) => void;
+    reject: (reason?: unknown) => void;
   }> = [];
-  const loader = vi.fn<BackendSimulationLoader>((source, signal) => new Promise(() => {
-    pending.push({ source, signal });
+  const loader = vi.fn<BackendSimulationLoader>((source, signal) => new Promise((resolve, reject) => {
+    pending.push({ source, signal, resolve, reject });
   }));
   return { loader, pending };
 }
@@ -238,9 +240,85 @@ describe("useBackendSimulation 请求调度", () => {
     expect(result.current.stale).toBe(false);
   });
 
-  it("B2 的模式、预设版本和覆盖项变化都会取消旧请求并产生新请求", async () => {
+  it("首次计算未完成时切换 B2 会排队，不并发提交，旧请求结束后只提交 B2", async () => {
     const { loader, pending } = deferredBackendLoader();
     const local = input();
+    const b2 = b2Run();
+    const { result, rerender } = renderHook(
+      ({ source }) => useBackendSimulation(loader, source, { debounceMs: 0 }),
+      { initialProps: { source: local as SimulationRun | SimulationInput } },
+    );
+    expect(loader).toHaveBeenCalledTimes(1);
+
+    rerender({ source: b2 });
+    expect(loader).toHaveBeenCalledTimes(1);
+    expect(result.current.phase).toBe("loading");
+    expect(result.current.waitingForPrevious).toBe(true);
+    expect(pending[0].signal.aborted).toBe(false);
+
+    await act(async () => {
+      pending[0].resolve(payload(local));
+      await flushPromises();
+    });
+    expect(loader).toHaveBeenCalledTimes(2);
+    expect(loader.mock.calls[1][0]).toBe(b2);
+    expect(result.current.waitingForPrevious).toBe(false);
+
+    await act(async () => {
+      pending[1].resolve(payload(b2.input));
+      await flushPromises();
+    });
+    expect(result.current.phase).toBe("ready");
+    expect(result.current.dataset).not.toBeNull();
+  });
+
+  it("跨模式等待期间切回仍在计算的同一本地请求会直接复用，不重复提交", async () => {
+    const { loader, pending } = deferredBackendLoader();
+    const local = input();
+    const { result, rerender } = renderHook(
+      ({ source }) => useBackendSimulation(loader, source, { debounceMs: 0 }),
+      { initialProps: { source: local as SimulationRun | SimulationInput } },
+    );
+
+    rerender({ source: b2Run() });
+    expect(result.current.waitingForPrevious).toBe(true);
+    rerender({ source: local });
+    expect(result.current.waitingForPrevious).toBe(false);
+    expect(loader).toHaveBeenCalledTimes(1);
+    expect(pending[0].signal.aborted).toBe(false);
+
+    await act(async () => {
+      pending[0].resolve(payload(local));
+      await flushPromises();
+    });
+    expect(loader).toHaveBeenCalledTimes(1);
+    expect(result.current.phase).toBe("ready");
+  });
+
+  it("跨模式等待期间连续修改 B2 参数时只提交最后一次目标", async () => {
+    const { loader, pending } = deferredBackendLoader();
+    const local = input();
+    const first = b2Run();
+    const changedMedical = b2Run(3000);
+    const { rerender } = renderHook(
+      ({ source }) => useBackendSimulation(loader, source, { debounceMs: 0 }),
+      { initialProps: { source: local as SimulationRun | SimulationInput } },
+    );
+
+    rerender({ source: first });
+    rerender({ source: changedMedical });
+    expect(loader).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      pending[0].resolve(payload(local));
+      await flushPromises();
+    });
+    expect(loader).toHaveBeenCalledTimes(2);
+    expect(loader.mock.calls[1][0]).toBe(changedMedical);
+  });
+
+  it("同一 B2 模式的覆盖项和预设版本变化会取消旧请求并产生新请求", async () => {
+    const { loader, pending } = deferredBackendLoader();
     const first = b2Run();
     const changedMedical = b2Run(3000);
     const changedVersion: SimulationRun = {
@@ -249,23 +327,19 @@ describe("useBackendSimulation 请求调度", () => {
     };
     const { rerender } = renderHook(
       ({ source }) => useBackendSimulation(loader, source, { debounceMs: 0 }),
-      { initialProps: { source: local as SimulationRun | SimulationInput } },
+      { initialProps: { source: first as SimulationRun | SimulationInput } },
     );
     expect(loader).toHaveBeenCalledTimes(1);
 
-    rerender({ source: first });
+    rerender({ source: changedMedical });
     expect(loader).toHaveBeenCalledTimes(2);
     expect(pending[0].signal.aborted).toBe(true);
-    expect(loader.mock.calls[1][0]).toBe(first);
-
-    rerender({ source: changedMedical });
-    expect(loader).toHaveBeenCalledTimes(3);
-    expect(pending[1].signal.aborted).toBe(true);
+    expect(loader.mock.calls[1][0]).toBe(changedMedical);
 
     rerender({ source: changedVersion });
-    expect(loader).toHaveBeenCalledTimes(4);
-    expect(pending[2].signal.aborted).toBe(true);
-    expect(loader.mock.calls[3][0]).toMatchObject({
+    expect(loader).toHaveBeenCalledTimes(3);
+    expect(pending[1].signal.aborted).toBe(true);
+    expect(loader.mock.calls[2][0]).toMatchObject({
       mode: "b2_preset",
       preset: { presetVersion: "5.4A-2" },
       medicalStandard: 1500,

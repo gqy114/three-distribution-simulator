@@ -7,6 +7,7 @@ import {
   B2_PRESET_ID,
   B2_PRESET_VERSION,
 } from "./domain/b2Preset";
+import { ComparisonApiError } from "./domain/comparisonApi";
 import type { PresetCatalogLoader } from "./domain/comparisonApi";
 import { normalizeSimulationRun } from "./domain/simulationRun";
 import type {
@@ -63,6 +64,19 @@ function dataModeButton(container: HTMLElement) {
   return button;
 }
 
+function deferredBackendLoader() {
+  const pending: Array<{
+    source: SimulationSource;
+    resolve: (value: unknown) => void;
+    reject: (reason?: unknown) => void;
+  }> = [];
+  const loader = vi.fn<BackendSimulationLoader>((source, _signal) =>
+    new Promise((resolve, reject) => {
+      pending.push({ source, resolve, reject });
+    }));
+  return { loader, pending };
+}
+
 describe("App 中的 B2 工程预设接入", () => {
   it("默认仍加载本地完整模式；主动选择后才读取目录并切换精简 B2 请求", async () => {
     const loadSimulation = vi.fn<BackendSimulationLoader>(async source => backendPayload(source));
@@ -104,6 +118,56 @@ describe("App 中的 B2 工程预设接入", () => {
       expect(screen.getAllByText(/捐前劳动税基 5%/).length).toBeGreaterThan(0);
     }, { timeout: 3000 });
     expect(loadPresetCatalog).toHaveBeenCalledTimes(1);
+    const workspaceHead = container.querySelector(".workspace-head");
+    expect(workspaceHead?.querySelector('button[data-data-mode="b2_preset"]')).toBeTruthy();
+    expect(workspaceHead?.querySelector(".classroom-context")).toBeTruthy();
+  });
+
+  it("首次计算未完成时切换 B2 显示等待状态，旧请求结束后才提交 B2", async () => {
+    const { loader, pending } = deferredBackendLoader();
+    const loadPresetCatalog = vi.fn<PresetCatalogLoader>(async () => [catalogItem()]);
+    const { container } = render(
+      <App loadSimulation={loader} loadPresetCatalog={loadPresetCatalog} />,
+    );
+
+    await waitFor(() => expect(loader).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    expect(normalizeSimulationRun(pending[0].source).mode).toBe("local_full");
+    fireEvent.click(dataModeButton(container));
+
+    expect(await screen.findByRole("heading", { name: "等待前一次计算结束" })).toBeTruthy();
+    expect(screen.getByText(/当前计算结束后只会提交最后一次选择/)).toBeTruthy();
+    expect(loader).toHaveBeenCalledTimes(1);
+    expect(pending[0].source).toBeTruthy();
+
+    pending[0].resolve(backendPayload(pending[0].source));
+    await waitFor(() => expect(loader).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    expect(normalizeSimulationRun(pending[1].source).mode).toBe("b2_preset");
+  });
+
+  it("B2 首次请求返回 429 时显示繁忙提示和可见重试，不自动循环提交", async () => {
+    const loadSimulation = vi.fn<BackendSimulationLoader>()
+      .mockImplementationOnce(async source => backendPayload(source))
+      .mockRejectedValueOnce(new ComparisonApiError(
+        "busy",
+        "后端正忙，请稍后重试",
+        { status: 429, code: "BUSY" },
+      ))
+      .mockImplementationOnce(async source => backendPayload(source));
+    const loadPresetCatalog = vi.fn<PresetCatalogLoader>(async () => [catalogItem()]);
+    const { container } = render(
+      <App loadSimulation={loadSimulation} loadPresetCatalog={loadPresetCatalog} />,
+    );
+
+    await waitFor(() => expect(screen.getByText("实验观察")).toBeTruthy(), { timeout: 3000 });
+    fireEvent.click(dataModeButton(container));
+    expect(await screen.findByText("后端计算失败", {}, { timeout: 3000 })).toBeTruthy();
+    expect(screen.getByText(/后端计算名额暂时已满/)).toBeTruthy();
+    expect(loadSimulation).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "重试当前参数" }));
+    await waitFor(() => expect(loadSimulation).toHaveBeenCalledTimes(3), { timeout: 3000 });
+    await waitFor(() => expect(screen.getByText("实验观察")).toBeTruthy(), { timeout: 3000 });
+    expect(dataModeButton(container).getAttribute("aria-pressed")).toBe("true");
   });
 
   it("目录版本错误时提示更新、保持本地模式和用户重新选择的入口", async () => {

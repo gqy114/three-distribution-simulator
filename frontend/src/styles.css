@@ -90,6 +90,8 @@ button { color: inherit; }
 .button:hover, select:hover, .segmented button:hover { background: var(--active); }
 button[aria-pressed="true"] { border-color: var(--signal); }
 .workspace { width: min(1820px, 100%); margin: 0 auto; padding: .65rem 1.45rem .6rem; }
+.workspace-head { display: grid; gap: .4rem; min-width: 0; min-height: 0; }
+.workspace-head > .data-mode-panel, .workspace-head > .classroom-context { margin-bottom: 0; }
 .intro { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 2.05fr); align-items: center; gap: .5rem 1.2rem; margin-bottom: .8rem; }
 .intro h1 { font-size: clamp(1.9rem, 2.7vw, 2.6rem); font-weight: 850; line-height: 1.12; letter-spacing: -.05em; }
 .demo-badge, .source-badge, .year-chip, .event-chip, .custom-badge { display: inline-block; font: var(--fs-aux)/1.4 var(--mono); padding: .28rem .47rem; color: var(--subtle); background: var(--input); border: 1px solid var(--line); white-space: nowrap; letter-spacing: 0; }

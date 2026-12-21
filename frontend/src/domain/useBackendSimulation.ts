@@ -6,7 +6,7 @@ import type { ComparisonApiErrorKind } from "./comparisonApi";
 import { B2PresetError } from "./b2Preset";
 import type { SimulationInput } from "./taxBrackets";
 import { normalizeSimulationRun } from "./simulationRun";
-import type { SimulationRun } from "./simulationRun";
+import type { SimulationMode, SimulationRun } from "./simulationRun";
 
 export type SimulationSource = SimulationRun | SimulationInput;
 export type SimulationLoader = (input: SimulationInput, signal: AbortSignal) => Promise<unknown>;
@@ -26,6 +26,7 @@ export type BackendRequestPhase = "idle" | "loading" | "ready" | "error";
 export interface BackendSimulationState {
   dataset: SimulationDataset | null;
   phase: BackendRequestPhase;
+  waitingForPrevious: boolean;
   /** 保留的图表来自上一次参数计算，不是当前参数的新结果。 */
   stale: boolean;
   failure: RequestFailure | null;
@@ -34,6 +35,14 @@ export interface BackendSimulationState {
 
 interface Options {
   debounceMs?: number;
+}
+
+interface ActiveRequest {
+  id: number;
+  key: string;
+  mode: SimulationMode;
+  controller: AbortController;
+  afterSettle: (() => void) | null;
 }
 
 function simulationKey(source: SimulationSource) {
@@ -118,56 +127,117 @@ export function useBackendSimulation(
   const currentKey = useMemo(() => simulationKey(source), [source]);
   const [loaded, setLoaded] = useState<{ dataset: SimulationDataset; key: string } | null>(null);
   const [phase, setPhase] = useState<BackendRequestPhase>("idle");
+  const [waitingForPrevious, setWaitingForPrevious] = useState(false);
   const [failure, setFailure] = useState<RequestFailure | null>(null);
   const [retryToken, setRetryToken] = useState(0);
   const sequence = useRef(0);
   const retryImmediately = useRef<string | null>(null);
+  const activeRequest = useRef<ActiveRequest | null>(null);
 
   const retry = useCallback(() => {
     retryImmediately.current = currentKey;
     setRetryToken(value => value + 1);
   }, [currentKey]);
 
+  useEffect(() => () => {
+    sequence.current += 1;
+    const active = activeRequest.current;
+    activeRequest.current = null;
+    if (active) {
+      active.afterSettle = null;
+      active.controller.abort();
+    }
+  }, []);
+
   useEffect(() => {
+    const requestId = ++sequence.current;
     if (!loader) {
+      const active = activeRequest.current;
+      activeRequest.current = null;
+      if (active) {
+        active.afterSettle = null;
+        active.controller.abort();
+      }
       setPhase("idle");
+      setWaitingForPrevious(false);
       setFailure(null);
       setLoaded(null);
       return;
     }
-    const requestId = ++sequence.current;
     const immediate = retryImmediately.current === currentKey;
     if (immediate) retryImmediately.current = null;
     setPhase("loading");
+    setWaitingForPrevious(false);
     setFailure(null);
     const normalized = normalizeSimulationRun(source);
+    const requestMode = normalized.mode;
     const loaderSource = normalized.mode === "local_full" ? normalized.input : normalized;
+    const existing = activeRequest.current;
+
+    if (existing?.key === currentKey && existing.mode === requestMode) {
+      existing.id = requestId;
+      existing.afterSettle = null;
+      return;
+    }
+
+    if (existing && existing.mode === requestMode) {
+      existing.afterSettle = null;
+      existing.controller.abort();
+      activeRequest.current = null;
+    }
+
     let controller: AbortController | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
-    const start = () => {
+    const launch = () => {
+      if (requestId !== sequence.current) return;
       controller = new AbortController();
+      const entry: ActiveRequest = {
+        id: requestId,
+        key: currentKey,
+        mode: requestMode,
+        controller,
+        afterSettle: null,
+      };
+      activeRequest.current = entry;
+      setWaitingForPrevious(false);
       void (loader as BackendSimulationLoader)(loaderSource, controller.signal)
         .then(payload => {
-          if (requestId !== sequence.current || controller?.signal.aborted) return;
+          if (activeRequest.current !== entry
+            || entry.id !== sequence.current
+            || controller?.signal.aborted) return;
           const dataset = adaptBackendTimeline(payload, policyYearOf(source));
-          setLoaded({ dataset, key: currentKey });
+          setLoaded({ dataset, key: entry.key });
           setPhase("ready");
           setFailure(null);
         })
         .catch((error: unknown) => {
-          if (requestId !== sequence.current || controller?.signal.aborted) return;
+          if (activeRequest.current !== entry
+            || entry.id !== sequence.current
+            || controller?.signal.aborted) return;
           setPhase("error");
           setFailure(asFailure(error));
+        })
+        .finally(() => {
+          if (activeRequest.current !== entry) return;
+          activeRequest.current = null;
+          const next = entry.afterSettle;
+          entry.afterSettle = null;
+          next?.();
         });
     };
 
-    if (immediate || debounceMs <= 0) start();
-    else timer = setTimeout(start, debounceMs);
+    if (existing && existing.mode !== requestMode) {
+      setWaitingForPrevious(true);
+      existing.afterSettle = launch;
+      return;
+    }
+
+    if (immediate || debounceMs <= 0) launch();
+    else timer = setTimeout(launch, debounceMs);
 
     return () => {
       if (timer !== undefined) clearTimeout(timer);
-      controller?.abort();
     };
   }, [currentKey, debounceMs, source, loader, retryToken]);
 
@@ -175,6 +245,7 @@ export function useBackendSimulation(
   return {
     dataset,
     phase,
+    waitingForPrevious,
     stale: dataset !== null && loaded?.key !== currentKey,
     failure,
     retry,

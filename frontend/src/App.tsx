@@ -618,16 +618,22 @@ export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
         <main className="workspace">
           <DataModeSelector mode={dataMode} catalog={catalog} onLocal={selectLocalMode} onB2={() => void selectB2Preset()} />
           <section className="module" role={failed ? "alert" : "status"} style={{ gridColumn: "1 / -1", padding: "32px" }}>
-            <h1>{failed ? "后端计算失败" : loadSimulation ? "正在计算课堂结果" : "数据不可用"}</h1>
+            <h1>{failed
+              ? "后端计算失败"
+              : loadSimulation
+                ? backend.waitingForPrevious ? "等待前一次计算结束" : "正在计算课堂结果"
+                : "数据不可用"}</h1>
             {failed ? <>
               <p>{failure?.message ?? "正式课堂模式未取得有效后端模型结果。"}</p>
               {failure?.code && <p>错误代码：{failure.code} · HTTP {failure.status ?? "未知"}</p>}
               <p>{guidance}正式课堂入口不会回退到演示数据。</p>
               <p><button className="button" type="button" onClick={backend.retry}>重试当前参数</button></p>
             </> : loadSimulation ? <>
-              <p>{b2Active
-                ? "正在按目录 baseline 校验 B2 候选预设，并计算 50 年的双情景结果（summary）。"
-                : "正在连接后端模型并计算 3000 户、50 年的双情景结果（summary）。"}</p>
+              <p>{backend.waitingForPrevious
+                ? "新的模式已经排入队列。当前计算结束后只会提交最后一次选择，避免同时占用后端计算名额。"
+                : b2Active
+                  ? "正在按目录 baseline 校验 B2 候选预设，并计算 50 年的双情景结果（summary）。"
+                  : "正在连接后端模型并计算 3000 户、50 年的双情景结果（summary）。"}</p>
               <p>请稍候，首次计算完成后会显示两条情景的年度结果。</p>
             </> : <>
               <p>当前构建未注入真实后端 loader，未生成政策效果、实验结论或传导链结论。</p>
@@ -679,23 +685,28 @@ export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
         </div>
       </header>
       <main className="workspace">
-        {loadSimulation && backend.phase === "loading" && (
-          <p className="request-status" data-state="loading" role="status">
-            <strong>正在重新计算当前参数</strong>
-            <span>{backend.stale ? "当前图表仍为上一次计算结果，尚未反映最新参数。" : "正在取得新的年度汇总结果。"}</span>
-          </p>
-        )}
-        {loadSimulation && backend.failure && backend.dataset && (
-          <div className="request-status" data-state="error" role="alert">
-            <span>
-              <strong>重新计算失败</strong> {backend.failure.message}
-              {backend.stale && " 当前图表仍是上一次有效结果，不是最新参数的结果。"}
-            </span>
-            <button type="button" className="button" onClick={backend.retry}>重试</button>
-          </div>
-        )}
-        <DataModeSelector mode={dataMode} catalog={catalog} onLocal={selectLocalMode} onB2={() => void selectB2Preset()} />
-        <section className="classroom-context" aria-label="当前课堂情景">
+        <div className="workspace-head">
+          {loadSimulation && backend.phase === "loading" && (
+            <p className="request-status" data-state="loading" role="status">
+              <strong>{backend.waitingForPrevious ? "等待前一次计算结束" : "正在重新计算当前参数"}</strong>
+              <span>{backend.waitingForPrevious
+                ? "新的模式或参数已排队；前一请求结束后只提交最新目标。"
+                : backend.stale
+                  ? "当前图表仍为上一次计算结果，尚未反映最新参数。"
+                  : "正在取得新的年度汇总结果。"}</span>
+            </p>
+          )}
+          {loadSimulation && backend.failure && backend.dataset && (
+            <div className="request-status" data-state="error" role="alert">
+              <span>
+                <strong>重新计算失败</strong> {backend.failure.message}
+                {backend.stale && " 当前图表仍是上一次有效结果，不是最新参数的结果。"}
+              </span>
+              <button type="button" className="button" onClick={backend.retry}>重试</button>
+            </div>
+          )}
+          <DataModeSelector mode={dataMode} catalog={catalog} onLocal={selectLocalMode} onB2={() => void selectB2Preset()} />
+          <section className="classroom-context" aria-label="当前课堂情景">
           <div className="scenario-strip">
             <strong className="current-scenario">政策干预情景：{current.code} {current.label}</strong>
             <button type="button" className="baseline-scenario" aria-pressed={true}
@@ -724,7 +735,8 @@ export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
               {questionOptions.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
             </select>
           </div>
-        </section>
+          </section>
+        </div>
         <div className="dashboard">
           {!presentation &&
             <ClassroomControls settings={classroom} dataMode={dataMode}
