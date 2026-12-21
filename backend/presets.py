@@ -136,6 +136,7 @@ def catalog():
                 "preset_id": key,
                 "preset_version": VERSION,
                 "household_count": size,
+                "sample_count": len(t.households),
                 "population_count": sum(h.people for h in t.households),
                 "years": t.years,
                 "display_name": "B2 课堂试用候选"

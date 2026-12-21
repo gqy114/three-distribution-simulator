@@ -2,6 +2,8 @@
 
 适用于本分支。GET /api/presets 返回数组，按 preset_id 找到 classroom_b2_candidate 并显示名称与 status。需要明确选择后才使用，teacher_confirmed=false，synthetic=true。版本 5.4A-1。classroom、classroom_1000、classroom_5000 为工程测试，分别为3000、1000、5000户。其基准与原 classroom 一致，原样例的政策需显式发送 intensity=2。
 
+目录 sample_count 为原始家庭样本记录数（正整数）。当前每条记录代表一户，因此与 household_count 相等。population_count 为各户人数之和。B2 分别为 3000、3000、7765。
+
 ## POST /api/compare/preset
 
 ```json

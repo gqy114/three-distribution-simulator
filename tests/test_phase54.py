@@ -53,6 +53,18 @@ class Classroom(unittest.TestCase):
         self.assertEqual(r.headers["access-control-allow-origin"], origin)
 
     def test_catalog(self):
+        response = client.get("/api/presets")
+        self.assertEqual(response.status_code, 200)
+        for item in response.json():
+            with self.subTest(preset=item["preset_id"]):
+                sample = payload(item["preset_id"])["households"]
+                self.assertIs(type(item["sample_count"]), int)
+                self.assertGreater(item["sample_count"], 0)
+                self.assertEqual(item["sample_count"], len(sample))
+                self.assertEqual(item["household_count"], item["sample_count"])
+                self.assertEqual(item["population_count"], sum(h["people"] for h in sample))
+
+    def test_b2_metadata(self):
         items = client.get("/api/presets").json()
         b = next(x for x in items if x["preset_id"] == B2)
         self.assertFalse(b["teacher_confirmed"])

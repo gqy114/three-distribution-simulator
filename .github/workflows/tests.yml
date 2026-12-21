@@ -31,7 +31,10 @@ jobs:
           node-version: "24"
       - run: python -m pip install ".[api]"
       - name: Generate HTTP response in disposable CI checkout
-        run: python -B -m scripts.phase4_http --fixture frontend/src/domain/__fixtures__/backend-payload.json
+        run: python -B -m scripts.phase4_http --fixture frontend/src/domain/__fixtures__/backend-payload.json --catalog frontend/presets.http.json
+      - name: Include real directory contract once the B2 reader is present
+        if: hashFiles('frontend/src/domain/b2Preset.ts') != ''
+        run: cp scripts/preset-contract.ts frontend/preset-contract.test.ts
       - working-directory: frontend
         env:
           VITE_BACKEND_INTEGRATION: "true"
