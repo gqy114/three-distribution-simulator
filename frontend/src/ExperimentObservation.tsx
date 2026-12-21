@@ -1,9 +1,10 @@
+import { amountWan, totalWan, wealthLabel } from "./domain/wealth";
 import { DATA_CAPABILITY_CONFIG, detectWorldCapabilities, quantizeDifference } from "./domain/dataCapabilities";
 import type { DataCapabilities, QuantizedDifference } from "./domain/dataCapabilities";
 import { differenceText } from "./domain/differenceDisplay";
 import { firstAffectedYear, isAffected, NO_POLICY_EFFECT } from "./domain/timeline";
 import { effectPoints, wealthShareUnavailableReason } from "./data";
-import type { WorldFrames } from "./data";
+import type { WorldFrames, FundingSeries } from "./data";
 
 const LIMITATION = "这是教学模拟结果，取决于所选参数和模型假设。";
 
@@ -20,6 +21,7 @@ function totalAssetsClause(difference: QuantizedDifference) {
 }
 
 interface Props {
+  funding?: FundingSeries;
   frames: WorldFrames;
   year: number;
   intervention: number | null;
@@ -27,9 +29,15 @@ interface Props {
   capabilities?: DataCapabilities;
 }
 
-export function ExperimentObservation({ frames, year, intervention, adjustment, capabilities }: Props) {
+export function ExperimentObservation({ funding, frames, year, intervention, adjustment, capabilities }: Props) {
   const dataCapabilities = capabilities ?? detectWorldCapabilities(frames);
   const shareStep = DATA_CAPABILITY_CONFIG.shareDisplayStep;
+  const current = funding?.intervention[year - 1]?.government;
+  const reference = funding?.baseline[year - 1]?.government;
+  const policy = frames.intervention[year];
+  const baseline = frames.baseline[year];
+  const compare = (value?: number | null, base?: number | null) => typeof value !== "number" || typeof base !== "number"
+    ? "数据不可用" : differenceText(quantizeDifference(value, base, DATA_CAPABILITY_CONFIG.totalAssetsDisplayStep), "万元", "words");
   let sentences: string[];
   if (intervention === null || !isAffected(year, intervention)) {
     sentences = [(intervention === null ? "当前选择基准情景，政策始终维持干预前规则" : NO_POLICY_EFFECT) + "。", LIMITATION];
@@ -56,15 +64,15 @@ export function ExperimentObservation({ frames, year, intervention, adjustment, 
       : null;
     const totalDifference = dataCapabilities.totalAssetsVaries
       ? quantizeDifference(
-        policyFrame.totalAssets,
-        baselineFrame.totalAssets,
+        totalWan(policyFrame),
+        totalWan(baselineFrame),
         DATA_CAPABILITY_CONFIG.totalAssetsDisplayStep,
       )
       : null;
     const effectSentence = "与基准情景相比，第 " + year + " 年，"
       + shareClause("低收入组财富占比", lowDifference, lowReason) + "，"
       + shareClause("高收入组财富占比", highDifference, highReason)
-      + (totalDifference ? "，" + totalAssetsClause(totalDifference) : "")
+      + (totalDifference ? "，" + totalAssetsClause(totalDifference).replace("总资产", wealthLabel(policyFrame)) : "")
       + "。";
     const series = effectPoints(frames, "lowWealth");
     const first = firstAffectedYear(intervention);
@@ -90,6 +98,9 @@ export function ExperimentObservation({ frames, year, intervention, adjustment, 
       </div>
       <div className="obs-summary">
         {adjustment && <p className="obs-adjustment" role="status">本次调整：{adjustment}。</p>}
+        {year > 0 && current && reference && <p>第 {year} 年与基准相比，所得税收入{compare(current.taxTotal, reference.taxTotal)}，
+          医保实付{compare(current.medicalActualPayment, reference.medicalActualPayment)}，
+          低收入组{wealthLabel(policy)}总量{compare(amountWan(policy.groups[0], policy), amountWan(baseline.groups[0], baseline))}。</p>}
         {sentences.map((text, index) => <p key={index}>{text}</p>)}
       </div>
     </section>

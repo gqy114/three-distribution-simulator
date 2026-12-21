@@ -27,6 +27,9 @@ export interface B2PresetMetadata {
   teacherConfirmed: boolean;
   synthetic: boolean;
   sampleCount: number;
+  householdCount?: number;
+  populationCount?: number;
+  sampleHash?: string;
 }
 
 export interface B2Preset extends B2PresetMetadata {
@@ -112,6 +115,13 @@ function requiredSampleCount(record: Record<string, unknown>, context: string) {
 function readMetadata(item: Record<string, unknown>): B2PresetMetadata {
   const context = "B2 预设目录条目";
   try {
+    const sampleCount = requiredSampleCount(item, context);
+    if (item.household_count !== undefined && item.household_count !== sampleCount) {
+      throw new Error("家庭样本数与家庭户数不一致");
+    }
+    if (item.population_count !== undefined && (!Number.isSafeInteger(item.population_count) || Number(item.population_count) < 0)) {
+      throw new Error("总人口必须为非负整数");
+    }
     return {
       presetId: requiredString(item, "preset_id", context),
       presetVersion: requiredString(item, "preset_version", context),
@@ -119,7 +129,10 @@ function readMetadata(item: Record<string, unknown>): B2PresetMetadata {
       status: requiredString(item, "status", context),
       teacherConfirmed: requiredBoolean(item, "teacher_confirmed", context),
       synthetic: requiredBoolean(item, "synthetic", context),
-      sampleCount: requiredSampleCount(item, context),
+      sampleCount,
+      householdCount: finite(item.household_count) && item.household_count >= 0 ? item.household_count : undefined,
+      populationCount: finite(item.population_count) && item.population_count >= 0 ? item.population_count : undefined,
+      sampleHash: typeof item.sample_hash === "string" ? item.sample_hash : undefined,
     };
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);

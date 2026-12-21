@@ -275,3 +275,13 @@ describe("B2 精简请求", () => {
     expect(sameB2Baseline(draft.preset.baseline, baseline)).toBe(true);
   });
 });
+
+it("目录区分家庭样本和总人口，拒绝矛盾户数及非法人口", () => {
+  const entry = preset({ household_count: 3000, population_count: 7765 });
+  expect(entry.householdCount).toBe(entry.sampleCount);
+  expect(entry.populationCount).toBe(7765);
+  expect(preset({ population_count: 0 }).populationCount).toBe(0);
+  expect(preset().populationCount).toBeUndefined();
+  expect(() => preset({ household_count: 2999 })).toThrow("户数不一致");
+  expect(() => preset({ population_count: -1 })).toThrow("非负整数");
+});

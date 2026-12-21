@@ -70,3 +70,16 @@ describe("年度资金流摘要", () => {
     expect(missingSeries).toContain("后端响应未提供年度资金流");
   });
 });
+
+it("资金流对照分开读取实付与计提，微小差额不显示成零", () => {
+  const policy = flow(1, 1000.001);
+  policy.government.medicalActualPayment = 107;
+  const funding = { baseline: [flow(1, 1000)], intervention: [policy] };
+  const html = renderToStaticMarkup(<FundingSummary year={1} funding={funding} view="effect" />);
+  expect(html).toContain("不足0.01 万元");
+  expect(html).toContain("医保实付</dt><dd>-13 万元");
+  expect(html).toContain("划入医保专项</dt><dd>无差异");
+  const one = renderToStaticMarkup(<FundingSummary year={1} funding={funding} view="baseline" />);
+  expect(one).toContain("120 万元");
+  expect(one).not.toContain("107 万元");
+});

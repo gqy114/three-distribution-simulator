@@ -186,7 +186,7 @@ describe("App 中的 B2 工程预设接入", () => {
     fireEvent.click(dataModeButton(container));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("请更新");
-    expect(screen.getByRole("button", { name: "重新读取工程预设" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "重新读取课堂方案" })).toBeTruthy();
     expect(dataModeButton(container).getAttribute("aria-pressed")).toBe("false");
     expect(loadSimulation).toHaveBeenCalledTimes(1);
     expect(loadPresetCatalog).toHaveBeenCalledTimes(1);

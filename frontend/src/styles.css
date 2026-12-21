@@ -986,7 +986,7 @@ dialog::backdrop { background: #060c1936; }
 }
 
 /* 课堂可读性整改：普通模式允许纵向滚动，图表保留独立高度；仅展示模式继续一屏。 */
-@media (min-width: 1025px) {
+@media (min-width: 1025px) and (min-height: 690px) {
   /* 普通模式让图表区独立滚动，顶部情景与底部时间轴始终固定且不覆盖内容。 */
   .instrument:not([data-presentation]) {
     display: grid;
@@ -1053,9 +1053,7 @@ dialog::backdrop { background: #060c1936; }
     min-height: 410px;
     grid-template-rows: auto minmax(300px, 1fr) auto;
   }
-  .instrument:not([data-presentation]) .wealth-panel {
-    grid-template-rows: auto auto minmax(300px, 1fr) auto;
-  }
+  .instrument:not([data-presentation]) .wealth-panel { grid-template-rows: none; grid-auto-rows: auto; align-content: start; }
   .instrument:not([data-presentation]) .wealth-panel .chart-detail { display: block; }
   .instrument:not([data-presentation]) .wealth-body {
     grid-template-columns: minmax(0, 1.18fr) minmax(15rem, .82fr);
@@ -1345,9 +1343,112 @@ dialog::backdrop { background: #060c1936; }
 }
 
 /* 矮屏普通模式保留两张等宽蛋糕并排放置，五组政策效果在其下方独占一行。 */
-@media (min-width: 1025px) and (max-height: 880px) {
+/* 矮屏沿用三列对照，避免五行图例规则为单排图例留下空白。 */
+@media (min-width: 1025px) and (max-height: 880px) and (min-height: 690px) {
   .instrument:not([data-presentation]) .wealth-pair {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: .3rem .5rem;
+    grid-template-rows: auto;
+    grid-template-columns: minmax(0,1fr) 14rem minmax(0,1fr);
   }
+  .instrument:not([data-presentation]) .wealth-pair .cake-world[data-world="baseline"] { grid-column: 3; }
+  .instrument:not([data-presentation]) .wealth-pair .cake-effects { grid-area: 1 / 2; grid-template-columns: minmax(0,1fr); }
+  .instrument:not([data-presentation]) .cake-effects h3 { display: block; }
+  .instrument:not([data-presentation]) .cake-effects button { flex-direction: row; justify-content: space-between; }
+  .instrument:not([data-presentation]) .cake-world { grid-template-rows: auto 250px auto; }
+  .instrument:not([data-presentation]) .cake-world .cake { height: 250px; min-height: 0; }
+}
+
+/* 方案和情景组成页首，与教学内容、时间轴共占三行。详情仅在自身区域内滚动。 */
+.instrument .data-mode-panel { min-width: 0; margin: 0; font-size: 15px; }
+.catalog-details, .data-mode-meta > div, .data-mode-meta dd { min-width: 0; overflow-wrap: anywhere; }
+.catalog-details summary, .balance-sheet summary { color: var(--signal); cursor: pointer; }
+.catalog-details[open] { flex-basis: 100%; }
+.data-mode-meta { margin: .35rem 0; }
+.sample-count, .funding-world, .trend-reading { font-variant-numeric: tabular-nums; }
+.quick-settings { display: flex; flex-wrap: wrap; gap: .35rem; margin-block: .5rem; }
+.instrument .brand { font-size: clamp(21px, 1.4vw, 26px); white-space: normal; flex-wrap: wrap; }
+.instrument .controls label, .instrument .classroom-field h3 { font-size: 16px; }
+.instrument .controls .helper, .instrument .controls-scope { font-size: 14px; line-height: 1.45; }
+.instrument .charts .panel-heading { flex-wrap: wrap; }
+.instrument .charts h2 { font-size: 20px; }
+.instrument[data-presentation] .brand { font-size: 28px; }
+.instrument[data-presentation] .charts h2 { font-size: 24px; }
+.instrument .charts .trend-panel { grid-template-rows: auto auto auto; }
+.instrument .trend-panel .plot { height: clamp(265px, 31vh, 430px); }
+.instrument .charts .mechanism.accounts { height: auto; min-height: 0; grid-template-rows: auto; }
+.accounts .funding-summary { grid-template-columns: repeat(auto-fit, minmax(min(100%, 620px), 1fr)); }
+.accounts .funding-groups { grid-template-columns: repeat(auto-fit, minmax(min(100%, 345px), 1fr)); gap: 1rem; }
+.accounts .funding-groups dl > div { flex-wrap: wrap; padding: .42rem 0; border-bottom: 1px solid var(--line); }
+.accounts .funding-groups dt { font-size: 16px; }
+.accounts .funding-groups dd { font-size: 18px; }
+.accounts .funding-groups h4 { font-size: 18px; border-left: 4px solid; padding-left: .5rem; }
+.accounts .funding-groups > div + div h4 { color: var(--event); }
+.accounts .funding-groups dl > div:nth-child(3) dd { color: var(--signal); font-weight: bold; }
+.accounts .segmented { flex-wrap: wrap; justify-self: start; }
+@media (min-width: 1025px) and (min-height: 690px) {
+  .instrument .data-mode-panel { max-height: 18vh; overflow: auto; }
+  .instrument .workspace:not(:has(.dashboard)) { display: block; overflow: auto; }
+  .instrument .dashboard { grid-template-rows: minmax(0,1fr); }
+}
+@media (max-width: 1024px), (max-height: 689px) {
+  .instrument .workspace, .instrument .dashboard, .instrument .charts { grid-template-rows: none; grid-auto-rows: auto; grid-template-columns: minmax(0,1fr); }
+  .instrument .workspace { display: grid; gap: .6rem; }
+  .instrument .controls-body { max-height: none; }
+  .instrument .detail-grid { grid-template-columns: minmax(0,1fr); }
+  .classroom-question select { max-width: 100%; }
+}
+
+.policy-summary { color: var(--signal); font-size: 15px; }
+.instrument .charts .trend-reading > div:first-child dd { font-size: 28px; }
+.instrument[data-presentation] .charts .trend-reading > div:first-child dd { font-size: 34px; }
+.instrument .trend-reading dt { font-size: 15px; }
+.instrument .policy-marker { left: clamp(66px, var(--policy-position), calc(100% - 66px)); }
+.instrument .trend-reading { flex-wrap: wrap; }
+
+/* 人口轮廓与标签共用同一组边距，避免文字压在色块上。 */
+#spindle { --names: 6.5rem; --figures: 21rem; min-height: 330px; }
+#spindle canvas { left: var(--names); right: var(--figures); width: calc(100% - var(--names) - var(--figures)); }
+#spindle .spindle-labels button { grid-template-columns: var(--names) minmax(0, 1fr) var(--figures); padding-inline: 0; font-size: 17px; }
+#spindle .spindle-value { display: grid; justify-items: start; align-content: center; gap: .2rem; }
+#spindle .spindle-value strong { font-size: 18px; }
+#spindle .spindle-value small { display: block; font-size: 15px; white-space: normal; line-height: 1.2; }
+.instrument .trend-world > .world-tag { left: .3rem; }
+@media (max-width: 1024px), (max-height: 689px) {
+  #spindle { --figures: 16rem; }
+  .instrument .charts .wealth-pair { grid-template-columns: repeat(2, minmax(0,1fr)); grid-template-rows: auto auto; }
+  .instrument .charts .cake-world { min-height: 250px; grid-template-rows: auto 200px auto; }
+  .instrument .charts .cake-world > .world-tag { position: static; transform: none; justify-self: center; }
+  .instrument .charts .cake-world[data-world="baseline"] { grid-column: 2; grid-row: 1; }
+  .instrument .charts .cake-effects { grid-column: 1/-1; grid-row: 2; grid-template-columns: repeat(5,minmax(0,1fr)); grid-template-rows: auto; overflow: visible; }
+  .instrument .cake-effects h3 { grid-column: 1/-1; }
+  .instrument .charts .cake-effects button { flex-wrap: wrap; height: auto; }
+}
+@media (max-width: 760px) {
+  .instrument .charts .trend-pair { grid-auto-rows: auto; }
+  .instrument .charts .trend-world { height: auto; grid-template-rows: auto auto; }
+  .instrument .trend-world > .world-tag { position: static; }
+  .instrument .charts .cake-effects { grid-template-columns: minmax(0,1fr); }
+  .instrument .charts .cake-effects button { justify-content: space-between; }
+  .instrument .charts .wealth-body { grid-template-columns: minmax(0,1fr); }
+  .instrument .charts .trend-single .plot { min-height: 285px; }
+  .instrument .trend-hud { max-width: calc(100% - 8px); overflow: auto; }
+  #spindle { --names: 5rem; --figures: 9rem; min-height: 425px; }
+  #spindle .spindle-labels button { font-size: 15px; }
+  #spindle .spindle-value small { font-size: 14px; }
+  .instrument .charts .cake-world .world-tag { font-size: 16px; padding-inline: 0; }
+  .instrument .charts .cake-world[data-world="baseline"] { padding-left: 0; }
+}
+
+.instrument .charts .result-row { grid-template-columns: repeat(auto-fit, minmax(min(100%, 680px), 1fr)); }
+.instrument .charts .pe-panel { grid-template-columns: minmax(0, 1fr); }
+.instrument .charts .pe-heading, .instrument .charts .pe-jumps, .instrument .charts .obs-heading { flex-wrap: wrap; }
+.instrument .charts .pe-table th, .instrument .charts .pe-table td { padding-block: .3rem; }
+@media (max-width: 760px) {
+  .instrument .charts .pe-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .pe-table, .pe-table tbody, .pe-table tr, .pe-table th[scope="row"] { display: block; }
+  .instrument .charts .pe-table td { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .2rem; }
+  .pe-table td:nth-child(2)::before { content: var(--reference); }
+  .pe-table td:nth-child(3)::before { content: var(--current); }
+  .pe-table td:nth-child(4)::before { content: var(--difference); }
+  .pe-table td::before { color: var(--subtle); font-size: 14px; }
+  .instrument .result-disclosure summary { flex-wrap: wrap; white-space: normal; }
 }

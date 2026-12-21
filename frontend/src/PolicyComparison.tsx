@@ -1,3 +1,4 @@
+import { wealthLabel } from "./domain/wealth";
 import { DATA_CAPABILITY_CONFIG, detectWorldCapabilities, quantizeDifference } from "./domain/dataCapabilities";
 import type { DataCapabilities, QuantizedDifference } from "./domain/dataCapabilities";
 import { differenceText } from "./domain/differenceDisplay";
@@ -183,12 +184,14 @@ export function PolicyComparison({ frames, year, intervention, basis, onBasis, o
   const referenceFrame = mode === "baseline"
     ? frames.baseline[year]
     : intervention !== null ? frames.intervention[referenceYear(intervention)] : null;
+  const labelFor = (label: string) => label.replace("总资产", wealthLabel(frames.intervention[year]));
   const selected = EFFECT_METRICS.find(item => item.id === metric)!;
   const jumps = intervention === null ? [] : [
-    { label: "政策 · 第 " + intervention + " 年起", short: "第 " + intervention + " 年", target: referenceYear(intervention) },
-    { label: "政策后 5 年", short: "+5 年", target: observationYear(intervention, 5) },
-    { label: "政策后 10 年", short: "+10 年", target: observationYear(intervention, 10) },
-    { label: "第 50 年", short: "第 50 年", target: LAST_YEAR },
+    { label: "政策 · 第 " + intervention + " 年末调整", short: "第 " + intervention + " 年", target: referenceYear(intervention) },
+    ...[5, 10].filter(elapsed => intervention + elapsed < LAST_YEAR).map(elapsed => ({
+      label: "政策后 " + elapsed + " 年", short: "+" + elapsed + " 年", target: observationYear(intervention, elapsed),
+    })),
+    ...(intervention < LAST_YEAR ? [{ label: "第 50 年", short: "第 50 年", target: LAST_YEAR }] : []),
   ];
   const headers = mode === "baseline"
     ? ["指标", "基准情景", "政策干预情景", "政策效果"]
@@ -218,7 +221,11 @@ export function PolicyComparison({ frames, year, intervention, basis, onBasis, o
         <p className="pe-idle">{idleText}</p>
       ) : (
         <>
-          <table className="pe-table">
+          <table className="pe-table" style={{
+            "--reference": JSON.stringify(headers[1]),
+            "--current": JSON.stringify(headers[2]),
+            "--difference": JSON.stringify(headers[3]),
+          } as React.CSSProperties}>
             <thead>
               <tr>{headers.map(header => <th key={header} scope="col">{header}</th>)}</tr>
             </thead>
@@ -230,7 +237,7 @@ export function PolicyComparison({ frames, year, intervention, basis, onBasis, o
                 const step = item.kind === "totalAssets"
                   ? DATA_CAPABILITY_CONFIG.totalAssetsDisplayStep
                   : DATA_CAPABILITY_CONFIG.shareDisplayStep;
-                const forceNoDifference = item.kind === "totalAssets" && !dataCapabilities.totalAssetsVaries;
+                const forceNoDifference = item.kind === "totalAssets" && !dataCapabilities.totalAssetsVaries && frames.intervention[year].wealthBasis !== "net_wealth";
                 const difference = rawDelta === null ? null : quantizeDifference(rawDelta, 0, step, forceNoDifference);
                 const formatValue = item.kind === "totalAssets"
                   ? (value: number) => money.format(value) + " 万元"
@@ -247,7 +254,7 @@ export function PolicyComparison({ frames, year, intervention, basis, onBasis, o
                         setMetric(item.id);
                       }
                     }}>
-                    <th scope="row">{item.label}</th>
+                    <th scope="row">{labelFor(item.label)}</th>
                     <td>{referenceValue === null ? "不可用" : <RollingNumber value={referenceValue} format={formatValue} reducedMotion={reducedMotion} />}</td>
                     <td>{currentValue === null ? "不可用" : <RollingNumber value={currentValue} format={formatValue} reducedMotion={reducedMotion} />}</td>
                     <td><DifferenceCell difference={difference} unit={item.unit} reducedMotion={reducedMotion} /></td>
@@ -260,8 +267,8 @@ export function PolicyComparison({ frames, year, intervention, basis, onBasis, o
             政策效果由未舍入的原始结果相减后再显示，末位可能与表中两个情景的展示值略有差异。
           </p>
           {selected.kind === "totalAssets" && !dataCapabilities.totalAssetsVaries
-            ? <p className="pe-spark-neutral">当前数据中，政策干预情景不改变家庭总资产总量。</p>
-            : <EffectSparkline frames={frames} metric={selected.id} label={selected.label} year={year} intervention={intervention} />}
+            ? <p className="pe-spark-neutral">当前数据中，政策干预情景未显示家庭{wealthLabel(frames.intervention[year])}的显著总量变化。</p>
+            : <EffectSparkline frames={frames} metric={selected.id} label={labelFor(selected.label)} year={year} intervention={intervention} />}
         </>
       )}
     </section>

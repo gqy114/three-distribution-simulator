@@ -20,6 +20,8 @@ function preset() {
     teacher_confirmed: false,
     synthetic: true,
     sample_count: 3000,
+    household_count: 3000,
+    population_count: 7765,
     baseline: {
       rates: [0.05, 0.1, 0.2, 0.3, 0.35],
       thresholds: [36000, 144000, 300000, 420000],
@@ -44,12 +46,12 @@ describe("数据模式选择", () => {
         onB2={onB2}
       />,
     );
-    const local = screen.getByRole("button", { name: /本地教学样本/ });
-    const b2 = screen.getByRole("button", { name: /B2 工程预设/ });
+    const local = screen.getByRole("button", { name: /基础演示样本/ });
+    const b2 = screen.getByRole("button", { name: /课堂试用方案/ });
     expect(local.getAttribute("aria-pressed")).toBe("true");
     expect(b2.getAttribute("aria-pressed")).toBe("false");
-    expect(b2.textContent).toContain("候选 · 未经教师确认");
-    expect(screen.getByText(/不是 B2 候选预设/)).toBeTruthy();
+    expect(b2.textContent).toContain("课堂试用方案");
+    expect(screen.getByText(/模拟家庭数据 · 基础样本/)).toBeTruthy();
 
     fireEvent.click(b2);
     expect(onB2).toHaveBeenCalledTimes(1);
@@ -89,8 +91,21 @@ describe("数据模式选择", () => {
       />,
     );
     expect(screen.getByRole("alert").textContent).toContain("请更新");
-    expect(screen.getByRole("button", { name: /B2 工程预设/ })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "重新读取工程预设" }));
+    expect(screen.getByRole("button", { name: /课堂试用方案/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "重新读取课堂方案" }));
     expect(onB2).toHaveBeenCalledTimes(1);
   });
+});
+
+it("课堂方案默认说明模拟与待确认，技术请求仅放在可展开详情中", () => {
+  const { container } = render(<DataModeSelector mode="b2_preset" catalog={readyCatalog()}
+    onB2={vi.fn()} onLocal={vi.fn()} request='{"policy":{}}' />);
+  expect(screen.getByText("3000户 · 7765人")).toBeTruthy();
+  expect(screen.getByText("模拟家庭数据 · 参数待教师确认")).toBeTruthy();
+  const details = container.querySelector("details")!;
+  expect(details.open).toBe(false);
+  expect(details.textContent).toContain('{"policy":{}}');
+  expect(details.textContent).toContain("candidate");
+  fireEvent.click(screen.getByText("试用方案详情"));
+  expect(details.open).toBe(true);
 });

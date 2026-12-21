@@ -12,6 +12,7 @@ export interface PresetCatalogViewState {
 }
 
 interface Props {
+  request?: string;
   mode: SimulationMode;
   catalog: PresetCatalogViewState;
   onLocal: () => void;
@@ -22,50 +23,41 @@ function yesNo(value: boolean) {
   return value ? "是" : "否";
 }
 
-export function DataModeSelector({ mode, catalog, onLocal, onB2 }: Props) {
+export function DataModeSelector({ mode, catalog, onLocal, onB2, request }: Props) {
   const metadata = catalog.metadata ?? catalog.preset;
   const activeB2 = mode === "b2_preset";
   return (
     <section className="data-mode-panel" aria-label="数据模式">
-      <div className="data-mode-heading">
-        <strong>数据模式</strong>
-        <small>本地教学样本与 B2 工程预设分别请求，不会混用。</small>
-      </div>
       <div className="data-mode-options" role="group" aria-label="选择数据模式">
-        <button type="button" data-data-mode="local_full" aria-pressed={!activeB2} onClick={onLocal}>
-          <strong>本地教学样本</strong>
-          <small>完整请求 · 保留原联调模式</small>
-        </button>
+        <button type="button" data-data-mode="local_full" aria-pressed={!activeB2} onClick={onLocal}>基础演示样本</button>
         <button type="button" data-data-mode="b2_preset" aria-pressed={activeB2}
-          aria-busy={catalog.status === "loading"} onClick={onB2}>
-          <strong>B2 工程预设</strong>
-          <small>候选 · 未经教师确认</small>
-        </button>
+          aria-busy={catalog.status === "loading"} onClick={onB2}>课堂试用方案</button>
       </div>
-      {!activeB2 && <p className="data-mode-note">本地 3000 户教学样本不是 B2 候选预设，也不是服务端工程样本。</p>}
-      {catalog.status === "loading" &&
-        <p className="data-mode-feedback" role="status">
-          正在读取 <code>/api/presets</code> 并校验 B2 候选版本…
-        </p>}
-      {metadata && <dl className="data-mode-meta" aria-label="B2 预设目录信息">
-        <div><dt>目录名称</dt><dd>{metadata.displayName}</dd></div>
-        <div><dt>status</dt><dd>{metadata.status}</dd></div>
-        <div><dt>teacher_confirmed</dt><dd>{metadata.teacherConfirmed ? "是" : "否"}</dd></div>
-        <div><dt>synthetic</dt><dd>{yesNo(metadata.synthetic)}</dd></div>
-        <div><dt>样本数</dt><dd>{metadata.sampleCount.toLocaleString("zh-CN")}</dd></div>
-        <div><dt>版本</dt><dd>{metadata.presetVersion}</dd></div>
-      </dl>}
-      {activeB2 && catalog.preset &&
-        <p className="data-mode-note">
-          当前按目录 baseline 计算：未修改时发送 <code>policy: {"{}"}</code>，只发送实际修改项。动态捐赠固定按捐前劳动税基 5%，不发送固定金额或捐赠比率覆盖。
-        </p>}
-      {metadata?.synthetic &&
-        <p className="data-mode-warning">该工程/合成样本仅用于 test_only 联调，不代表教师确认参数或现实家庭分布。</p>}
-      {catalog.status === "error" && catalog.error &&
-        <div className="data-mode-error" role="alert">
-          <span>{catalog.error}</span>
-          <button type="button" className="button" onClick={onB2}>重新读取工程预设</button>
-        </div>}
+      {activeB2 && metadata && <strong className="sample-count">
+        {metadata.householdCount ?? "户数不可用"}{metadata.householdCount !== undefined && "户"} · {metadata.populationCount ?? "人口不可用"}{metadata.populationCount !== undefined && "人"}
+      </strong>}
+      <span>{activeB2 ? (metadata?.synthetic ? "模拟家庭数据" : "未标记为模拟样本") + " · 参数待教师确认" : "模拟家庭数据 · 基础样本"}</span>
+      {catalog.status === "loading" && <span role="status">正在核对课堂方案…</span>}
+      {metadata && <details className="catalog-details">
+        <summary>试用方案详情</summary>
+        <dl className="data-mode-meta" aria-label="B2 预设目录信息">
+          <div><dt>目录名称</dt><dd>{metadata.displayName}</dd></div>
+          <div><dt>状态</dt><dd>{metadata.status}</dd></div>
+          <div><dt>教师确认</dt><dd>{yesNo(metadata.teacherConfirmed)}</dd></div>
+          <div><dt>模拟数据</dt><dd>{yesNo(metadata.synthetic)}</dd></div>
+          <div><dt>家庭样本数</dt><dd>{metadata.sampleCount.toLocaleString("zh-CN")}</dd></div>
+          <div><dt>版本</dt><dd>{metadata.presetVersion}</dd></div>
+          <div><dt>预设标识</dt><dd>{metadata.presetId}</dd></div>
+          <div><dt>样本哈希</dt><dd>{metadata.sampleHash ?? "未提供"}</dd></div>
+        </dl>
+        <p>教学试用（test_only 联调），不代表现实统计。捐前劳动税基 5% 为试用意愿基准。缓存命中仅表示可复用基准计算。</p>
+        {activeB2 && request && <code>{request}</code>}
+      </details>}
+      {catalog.status === "error" && <div className="data-mode-error" role="alert">
+        <span>课堂方案读取失败，请更新方案或检查连接。</span>
+        <button type="button" className="button" onClick={onB2}>重新读取课堂方案</button>
+        <details><summary>错误详情</summary>{catalog.error}</details>
+      </div>}
     </section>
   );
 }

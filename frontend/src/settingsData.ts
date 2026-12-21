@@ -20,9 +20,9 @@ type Parameter = ParameterBase & (
 );
 
 export const CLASSROOM_FIELDS = {
-  strength: { label: "慈善捐赠力度", min: 0, max: 2, step: 0.1, unit: "倍", help: "课堂滑块范围为 0～2 倍，1 倍为基准；后端直接接收倍数。模型最终取值仍待老师确认。" },
+  strength: { label: "慈善捐赠强度", min: 0, max: 2, step: 0.1, unit: "倍", help: "调节高收入家庭的捐赠意愿，实际金额取决于家庭经济状况。" },
   amount: { label: "基准捐赠金额", min: 0, max: 100000, step: 100, unit: "元", help: "用于估算高收入家庭捐赠的金额参考值。" },
-  intervention: { label: "政策实施年份", min: 0, max: LAST_YEAR, step: 1, unit: "年", help: "从选定年份起实施，影响最早出现在下一年末。" },
+  intervention: { label: "政策调整时间", min: 0, max: LAST_YEAR, step: 1, unit: "年", help: "在选定年份的年末调整，下一年生效。" },
 } as const;
 
 const teacher = "2026-12-09 教师确认记录（参数清单）";

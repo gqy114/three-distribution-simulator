@@ -29,6 +29,7 @@ export interface BackendSimulationState {
   waitingForPrevious: boolean;
   /** 保留的图表来自上一次参数计算，不是当前参数的新结果。 */
   stale: boolean;
+  sameMode: boolean;
   failure: RequestFailure | null;
   retry: () => void;
 }
@@ -125,7 +126,7 @@ export function useBackendSimulation(
 ): BackendSimulationState {
   const debounceMs = options.debounceMs ?? 300;
   const currentKey = useMemo(() => simulationKey(source), [source]);
-  const [loaded, setLoaded] = useState<{ dataset: SimulationDataset; key: string } | null>(null);
+  const [loaded, setLoaded] = useState<{ dataset: SimulationDataset; key: string; mode: SimulationRun["mode"] } | null>(null);
   const [phase, setPhase] = useState<BackendRequestPhase>("idle");
   const [waitingForPrevious, setWaitingForPrevious] = useState(false);
   const [failure, setFailure] = useState<RequestFailure | null>(null);
@@ -207,7 +208,11 @@ export function useBackendSimulation(
             || entry.id !== sequence.current
             || controller?.signal.aborted) return;
           const dataset = adaptBackendTimeline(payload, policyYearOf(source));
-          setLoaded({ dataset, key: entry.key });
+          const series = dataset.frames;
+          if (series && [...series.baseline, ...series.intervention].some(f => f.wealthBasis !== series.baseline[0].wealthBasis)) {
+            throw new Error("两种情景及各年财富口径必须一致");
+          }
+          setLoaded({ dataset, key: entry.key, mode: entry.mode });
           setPhase("ready");
           setFailure(null);
         })
@@ -246,6 +251,7 @@ export function useBackendSimulation(
     dataset,
     phase,
     waitingForPrevious,
+    sameMode: loaded?.mode === normalizeSimulationRun(source).mode,
     stale: dataset !== null && loaded?.key !== currentKey,
     failure,
     retry,

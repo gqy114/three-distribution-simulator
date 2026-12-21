@@ -11,6 +11,7 @@ import type {
 } from "./domain/parameterModification";
 import {
   B2PresetError,
+  buildPresetComparisonRequest,
   createB2Draft,
   readB2Preset,
 } from "./domain/b2Preset";
@@ -35,7 +36,7 @@ import type { CSSProperties } from "react";
 import { CustomParameterBadge } from "./CustomParameterBadge";
 import { HouseholdChart, WealthChart } from "./DistributionCharts";
 import { ExperimentObservation } from "./ExperimentObservation";
-import { FlowDiagram } from "./FlowDiagram";
+import { wealthLabel } from "./domain/wealth";
 import { Mechanism } from "./Mechanism";
 import { PolicyComparison } from "./PolicyComparison";
 import { TrendChart } from "./TrendChart";
@@ -108,9 +109,9 @@ function ClassroomControls({ settings, dataMode, baselineStrength, onChange, onR
             aria-describedby="strength-help" aria-valuetext={strengthLabel + "，" + strength.toFixed(1) + " 倍"}
             style={{ "--progress": Math.min(100, Math.max(0, strength / 2 * 100)) + "%" } as CSSProperties}
             onChange={event => onChange({ ...settings, strength: event.target.valueAsNumber })} />
-          <div className="slider-endpoints" aria-hidden="true"><span>0×</span><span>2×</span></div>
+          <div className="slider-endpoints" aria-hidden="true"><span>关闭 0×</span><span>基准 1×</span><span>增强 2×</span></div>
           <p id="strength-help" className="helper">{donating
-            ? CLASSROOM_FIELDS.strength.help + (b2Mode ? " 当前 B2 目录基准为 " + baselineStrength + " 倍。" : "")
+            ? CLASSROOM_FIELDS.strength.help + (b2Mode ? " 当前方案基准为 " + baselineStrength + " 倍。" : "")
             : "切换到 C 情景后，可观察捐赠力度的影响。"}</p>
         </section>
         {(b2Mode ? (["intervention"] as const) : (["amount", "intervention"] as const)).map(key => {
@@ -121,11 +122,14 @@ function ClassroomControls({ settings, dataMode, baselineStrength, onChange, onR
               <SettingNumber key={resetCount} id={key} value={settings[key]} {...field} description={key + "-help"}
                 disabled={key === "amount" ? !donating : settings.scenario === "baseline"}
                 onChange={value => onChange({ ...settings, [key]: value })} />
-              <p id={key + "-help"} className="helper">{field.help}</p>
+              <p id={key + "-help"} className="helper">{key === "intervention" ? settings.scenario === "baseline" ? "基准情景不调整，选择 B 或 C 后设置。" : settings.intervention === LAST_YEAR ? "仿真期内不生效" : "第 " + settings.intervention + " 年末调整，第 " + (settings.intervention + 1) + " 年生效" : field.help}</p>
             </section>
           );
         })}
-        {b2Mode && <p className="helper b2-donation-note">B2 工程预设固定按捐前劳动税基 5% 计算动态捐赠。固定金额输入已隐藏并清除，请求不会发送 <code>amount</code>、<code>donation_yuan</code> 或 <code>donation_base_rate</code>。</p>}
+        {b2Mode && settings.scenario !== "baseline" && <div className="quick-settings">
+          <button className="button" type="button" onClick={() => onProfessional("tax")}>调整所得税</button>
+          <button className="button" type="button" onClick={() => onProfessional("medical")}>调整医保</button>
+        </div>}
         <nav className="policy-path-summary" aria-label="政策路径">
           <strong>政策路径</strong>
           <div>
@@ -142,8 +146,8 @@ function ClassroomControls({ settings, dataMode, baselineStrength, onChange, onR
       </div>
       <div className="controls-footer">
         <button id="reset-experiment" type="button" className="button"
-          title={b2Mode ? "恢复 B2 工程预设的目录基准设置" : "恢复上方四项课堂设置"} onClick={onReset}>
-          {b2Mode ? "恢复目录基准" : "恢复默认设置"}
+          title={b2Mode ? "恢复 课堂试用方案的基准设置" : "恢复当前样本的基准参数"} onClick={onReset}>
+          {b2Mode ? "恢复基准" : "恢复默认设置"}
         </button>
       </div>
     </aside>
@@ -262,11 +266,9 @@ export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
     source: "demo",
     parameterCapabilities: FRONTEND_FALLBACK_PARAMETER_CAPABILITIES,
   }), [localClassroom]);
-  const simulation = b2Active
-    ? backend.stale ? null : backend.dataset
-    : loadSimulation
-      ? backend.stale ? null : backend.dataset
-      : import.meta.env.DEV ? demoSimulation : null;
+  const simulation = b2Active || loadSimulation
+    ? backend.sameMode && !backend.failure ? backend.dataset : null
+    : import.meta.env.DEV ? demoSimulation : null;
   const placeholderWorlds = useMemo<WorldFrames>(() => ({ baseline: [], intervention: [] }), []);
   const worlds = simulation?.frames ?? placeholderWorlds;
   const parameterCapabilities = simulation?.parameterCapabilities ?? FRONTEND_FALLBACK_PARAMETER_CAPABILITIES;
@@ -276,8 +278,9 @@ export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
   const intervention = classroom.scenario === "baseline" ? null : classroom.intervention;
   const activeQuestionText = intervention === null
     ? "当前选择基准情景，政策始终维持干预前规则。选择 B 或 C 后，可观察政策干预情景与基准情景的差别。"
+    : intervention === LAST_YEAR ? "第 50 年末调整，本次仿真期内不会出现调整效果。"
     : activeQuestion === "lowWealth"
-      ? "从第 " + intervention + " 年起实施" + (classroom.scenario === "donation" ? "捐赠政策" : "再分配政策") + "，与基准情景相比，低收入组的财富占比有什么不同？"
+      ? "从第 " + (intervention + 1) + " 年开始观察" + (classroom.scenario === "donation" ? "捐赠政策" : "再分配政策") + "，与基准情景相比，低收入组的财富占比有什么不同？"
       : CLASS_QUESTIONS.find(item => item.id === activeQuestion)!.text;
   const current = SCENARIOS.find(item => item.id === classroom.scenario)!;
   const policyStage = classroom.scenario === "donation" && classroom.strength > 0
@@ -330,6 +333,8 @@ export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
       if (timer !== undefined) window.clearTimeout(timer);
     };
   }, [selectedGroup, simulation, year]);
+  const dashboard = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (dashboard.current) dashboard.current.scrollTop = 0; }, [view, presentation]);
   const showFlow = () => {
     setAnimateTrendIntro(false);
     clearHover();
@@ -350,7 +355,7 @@ export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
       notes.push((settings.amount > previous.amount ? "提高了" : "降低了") + "基准捐赠金额");
     }
     if (settings.intervention !== previous.intervention && isParameterWired("intervention", parameterCapabilities)) {
-      notes.push("把政策实施年份改为第 " + settings.intervention + " 年");
+      notes.push("把政策调整时间改为第 " + settings.intervention + " 年");
     }
     if (notes.length > 0) setAdjustment(notes.join("，"));
     previousSettings.current = settings;
@@ -367,7 +372,7 @@ export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
       .some(key => isParameterWired(key, parameterCapabilities) && classroom[key] !== baselineClassroom[key]);
     updateClassroom({ ...baselineClassroom });
     if (hasWiredChange) {
-      setAdjustment(b2Active ? "恢复了 B2 工程预设的目录基准设置" : "恢复了默认设置");
+      setAdjustment(b2Active ? "恢复了 课堂试用方案的基准设置" : "恢复了默认设置");
     }
     setResetCount(count => count + 1);
   }
@@ -413,7 +418,7 @@ export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
     setB2Draft(current => current ? { ...current, medicalStandard: value } : current);
     if (changed && value !== b2Baseline.medicalStandard
       && isParameterWired("medical_standard", parameterCapabilities)) {
-      setAdjustment("在专业设置中调整了 B2 医保支持标准");
+      setAdjustment("在专业设置中调整了医保支持标准");
     }
   }
 
@@ -438,7 +443,7 @@ export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
       } : current);
       setResetCount(count => count + 1);
       if (hasClassroomChange || hasTaxChange || hasMedicalChange) {
-        setAdjustment("恢复了 B2 工程预设的目录基准设置");
+        setAdjustment("恢复了 课堂试用方案的基准设置");
       }
       return;
     }
@@ -463,6 +468,7 @@ export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
   }
 
   function selectLocalMode() {
+    setAdjustment(null);
     stopCatalogRequest();
     setDataMode("local_full");
     previousSettings.current = localClassroom;
@@ -490,6 +496,7 @@ export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
       const preset: B2Preset = readB2Preset(payload);
       if (requestId !== catalogSequence.current || controller.signal.aborted) return;
       const draft = createB2Draft(preset);
+      setAdjustment(null);
       setB2Draft(draft);
       setDataMode("b2_preset");
       previousSettings.current = draft.classroom;
@@ -593,17 +600,11 @@ export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
   if (!simulation || !simulation.frames) {
     const failure = loadSimulation ? backend.failure : null;
     const failed = loadSimulation && backend.phase === "error";
-    const guidance = failure?.kind === "validation"
-      ? "请修正标出的参数后重试。"
-      : failure?.kind === "busy"
-        ? "后端计算名额暂时已满，稍候再试即可。"
-        : failure?.kind === "timeout"
-          ? "计算等待超过限制，请缩小规模后重试。"
-          : failure?.kind === "network"
-            ? "请确认后端地址与网络连接可用。"
-            : failure?.kind === "payload" || failure?.kind === "content-type"
-              ? "请检查请求体大小和 Content-Type。"
-              : "请检查接口、载荷格式和网络连接。";
+    const guidance = failure?.kind === "validation" ? "参数设置不符合要求，请检查对应参数。"
+      : failure?.kind === "busy" ? "后端计算名额暂时已满，当前计算任务较多，请稍后重试。"
+        : failure?.kind === "timeout" ? "本次计算超时，请重试或减少计算规模。"
+          : failure?.kind === "network" ? "暂时无法连接计算服务，请检查连接。"
+            : "后端计算出现异常，请重新尝试。";
     return (
       <div className="instrument" data-theme={theme} data-presentation={presentation || undefined}>
         <header className="topbar">
@@ -624,16 +625,16 @@ export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
                 ? backend.waitingForPrevious ? "等待前一次计算结束" : "正在计算课堂结果"
                 : "数据不可用"}</h1>
             {failed ? <>
-              <p>{failure?.message ?? "正式课堂模式未取得有效后端模型结果。"}</p>
-              {failure?.code && <p>错误代码：{failure.code} · HTTP {failure.status ?? "未知"}</p>}
-              <p>{guidance}正式课堂入口不会回退到演示数据。</p>
+              <p>{guidance}未切换到演示数据。</p>
+              <details><summary>错误详情</summary>{failure?.message} {failure?.code} {failure?.status}</details>
+              <button className="button" onClick={restoreAllInputs}>恢复基准参数</button>
               <p><button className="button" type="button" onClick={backend.retry}>重试当前参数</button></p>
             </> : loadSimulation ? <>
               <p>{backend.waitingForPrevious
-                ? "新的模式已经排入队列。当前计算结束后只会提交最后一次选择，避免同时占用后端计算名额。"
+                ? "当前计算结束后只会提交最后一次选择，请稍候。"
                 : b2Active
-                  ? "正在按目录 baseline 校验 B2 候选预设，并计算 50 年的双情景结果（summary）。"
-                  : "正在连接后端模型并计算 3000 户、50 年的双情景结果（summary）。"}</p>
+                ? "正在核对课堂试用方案并计算双情景结果。"
+                : "正在连接后端模型并计算双情景结果。"}</p>
               <p>请稍候，首次计算完成后会显示两条情景的年度结果。</p>
             </> : <>
               <p>当前构建未注入真实后端 loader，未生成政策效果、实验结论或传导链结论。</p>
@@ -647,13 +648,18 @@ export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
 
   const frames = worlds.intervention;
   const frame = frames[year];
+  const submitted = !backend.stale && simulationRun.mode === "b2_preset"
+    ? buildPresetComparisonRequest(simulationRun.input, simulationRun.preset, simulationRun.medicalStandard)
+    : undefined;
+  const request = JSON.stringify(submitted);
+  const overrides = submitted?.policy;
   const resultPanels = (
     <div className="result-row">
       <PolicyComparison frames={worlds} year={year} intervention={intervention}
         basis={basis} onBasis={setBasis} onYear={selectYear}
         reducedMotion={reducedMotion} active={interaction.active}
         capabilities={capabilities} />
-      <ExperimentObservation frames={worlds} year={year} intervention={intervention} adjustment={adjustment}
+      <ExperimentObservation funding={simulation.funding} frames={worlds} year={year} intervention={intervention} adjustment={adjustment}
         capabilities={capabilities} />
     </div>
   );
@@ -686,65 +692,52 @@ export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
       </header>
       <main className="workspace">
         <div className="workspace-head">
-          {loadSimulation && backend.phase === "loading" && (
-            <p className="request-status" data-state="loading" role="status">
-              <strong>{backend.waitingForPrevious ? "等待前一次计算结束" : "正在重新计算当前参数"}</strong>
-              <span>{backend.waitingForPrevious
-                ? "新的模式或参数已排队；前一请求结束后只提交最新目标。"
-                : backend.stale
-                  ? "当前图表仍为上一次计算结果，尚未反映最新参数。"
-                  : "正在取得新的年度汇总结果。"}</span>
-            </p>
-          )}
-          {loadSimulation && backend.failure && backend.dataset && (
-            <div className="request-status" data-state="error" role="alert">
-              <span>
-                <strong>重新计算失败</strong> {backend.failure.message}
-                {backend.stale && " 当前图表仍是上一次有效结果，不是最新参数的结果。"}
-              </span>
-              <button type="button" className="button" onClick={backend.retry}>重试</button>
-            </div>
-          )}
-          <DataModeSelector mode={dataMode} catalog={catalog} onLocal={selectLocalMode} onB2={() => void selectB2Preset()} />
+          <DataModeSelector request={request} mode={dataMode} catalog={catalog} onLocal={selectLocalMode} onB2={() => void selectB2Preset()} />
           <section className="classroom-context" aria-label="当前课堂情景">
-          <div className="scenario-strip">
-            <strong className="current-scenario">政策干预情景：{current.code} {current.label}</strong>
-            <button type="button" className="baseline-scenario" aria-pressed={true}
-              title="锁定基准情景：维持干预前规则，政策始终不调整。课堂参数只改变政策干预情景。"
-              onClick={() => setLockHint(true)}>
-              <i aria-hidden="true" />基准情景<small>维持干预前规则</small><span className="lock-mark">已锁定</span>
-            </button>
-            {lockHint && <span className="lock-hint" role="status">基准情景已锁定，不随政策参数变化</span>}
-            <strong className="context-year">第 {year} 年</strong>
-            <CustomParameterBadge classroom={classroom} taxBrackets={taxBrackets} capabilities={parameterCapabilities}
-              baseline={modificationBaseline} medicalStandard={medicalModification} />
-            <div className="segmented layout-switch" role="group" aria-label="视图布局">
-              {([["side", "并列"], ["overlay", "叠加"], ["effect", "差值"]] as const).map(([id, label]) => (
-                <button key={id} type="button" data-layout={id} aria-pressed={requestedLayout === id}
-                  onClick={() => { clearHover(); setRequestedLayout(id); if (id === "effect") setView("trend"); }}>{label}</button>
-              ))}
+            <div className="scenario-strip">
+              <strong className="current-scenario">政策干预情景：{current.code} {current.label}</strong>
+              <button type="button" className="baseline-scenario" aria-pressed={true}
+                title="锁定基准情景：维持干预前规则，政策始终不调整。课堂参数只改变政策干预情景。"
+                onClick={() => setLockHint(true)}>
+                <i aria-hidden="true" />基准情景<small>维持干预前规则</small><span className="lock-mark">已锁定</span>
+              </button>
+              {lockHint && <span className="lock-hint" role="status">基准情景已锁定，不随政策参数变化</span>}
+              <strong className="context-year">第 {year} 年</strong>
+              <CustomParameterBadge classroom={classroom} taxBrackets={taxBrackets} capabilities={parameterCapabilities}
+                baseline={modificationBaseline} medicalStandard={medicalModification} />
+              {view === "trend" && <div className="segmented layout-switch" role="group" aria-label="视图布局">
+                {([["side", "并列"], ["overlay", "叠加"], ["effect", "差值"]] as const).map(([id, label]) => (
+                  <button key={id} type="button" data-layout={id} aria-pressed={requestedLayout === id}
+                    onClick={() => { clearHover(); setRequestedLayout(id); if (id === "effect") setView("trend"); }}>{label}</button>
+                ))}
+              </div>}
+              <div className="segmented view-switch" role="group" aria-label="主图视图">
+                <button type="button" data-view="trend" aria-pressed={view === "trend"} onClick={() => { clearHover(); setView("trend"); }}>财富趋势</button>
+                <button type="button" data-view="flow" aria-pressed={view === "flow"} onClick={showFlow}>资金流</button>
+              </div>
             </div>
-            <div className="segmented view-switch" role="group" aria-label="主图视图">
-              <button type="button" data-view="trend" aria-pressed={view === "trend"} onClick={() => { clearHover(); setView("trend"); }}>财富趋势</button>
-              <button type="button" data-view="flow" aria-pressed={view === "flow"} onClick={showFlow}>资金流</button>
+            <div className="classroom-question">
+              <p><span>课堂问题</span> {activeQuestionText.replace("总资产", wealthLabel(frame))}</p>
+              <select aria-label="切换课堂问题" value={activeQuestion} onChange={event => setQuestion(event.target.value)}>
+                {questionOptions.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+              </select>
             </div>
-          </div>
-          <div className="classroom-question">
-            <p><span>课堂问题</span> {activeQuestionText}</p>
-            <select aria-label="切换课堂问题" value={activeQuestion} onChange={event => setQuestion(event.target.value)}>
-              {questionOptions.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-            </select>
-          </div>
+            {overrides && intervention !== null && <p className="policy-summary">
+              第 {intervention} 年末调整 · {intervention === LAST_YEAR ? "期内不生效" : "第 " + (intervention + 1) + " 年起对照基准"}
+              {" · 税率"}{overrides.rates ? "已调整" : "维持基准"} · 门槛{overrides.thresholds ? "已调整" : "维持基准"}
+              {" · 医保"}{overrides.medical_standard === undefined ? "维持基准" : overrides.medical_standard + " 元/户/年"}
+              {" · 捐赠强度"}{overrides.intensity === undefined ? "维持基准" : overrides.intensity + " 倍"}
+            </p>}
           </section>
         </div>
-        <div className="dashboard">
+        <div ref={dashboard} className="dashboard">
           {!presentation &&
             <ClassroomControls settings={classroom} dataMode={dataMode}
               baselineStrength={b2Active && b2Baseline ? b2Baseline.classroom.strength : CLASSROOM_DEFAULTS.strength}
               resetCount={resetCount} onChange={updateClassroom}
-              onReset={restoreClassroom} onProfessional={openSettings} />}
-          <section className="charts" aria-label="联动图表" data-view={view} data-flowstrip={presentation && view === "trend" || undefined}>
-            {view === "flow" ? (
+              onReset={restoreAllInputs} onProfessional={openSettings} />}
+          <section className="charts" aria-label="联动图表" data-view={view}>
+            {backend.stale ? <p role="status" className="module">{backend.waitingForPrevious ? "等待前一次计算结束，随后仅计算最新选择。" : "正在重新计算当前参数…"}</p> : view === "flow" ? (
               <Mechanism worlds={worlds} year={year} layout={layout} classroom={classroom} theme={theme}
                 reducedMotion={reducedMotion} interaction={interaction} pulseKey={pulse === pulseKey ? pulseKey : null}
                 funding={simulation?.funding} />
@@ -760,6 +753,13 @@ export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
               <HouseholdChart worlds={worlds} year={year} progress={reducedMotion ? 0 : snapshotProgress(position, intervention)}
                   layout={layout} theme={theme} interaction={interaction} playing={playing} />
             </div>
+              <details className="balance-sheet module">
+                <summary>专业读数 · 第 {year} 年家庭资产负债</summary>
+                {[frames[year], worlds.baseline[year]].map((f, i) => <p key={i}>
+                  {i ? "基准情景" : "政策干预情景"} · 总资产 {(f.totalAssets / 10000).toFixed(2)} 亿元
+                  {typeof f.totalNetWealthWan === "number" && <> · 负债 {((f.totalAssets - f.totalNetWealthWan) / 10000).toFixed(2)} 亿元 · 净财富 {(f.totalNetWealthWan / 10000).toFixed(2)} 亿元</>}
+                </p>)}
+              </details>
               {presentation ? resultPanels : (
                 <details className="result-disclosure">
                   <summary>
@@ -769,11 +769,7 @@ export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
                   {resultPanels}
                 </details>
               )}
-              {presentation &&
-              <section className="module flow-strip" aria-label="精简资金流">
-                <FlowDiagram frame={frame} classroom={classroom} theme={theme} reducedMotion={reducedMotion}
-                  interaction={interaction} compact pulseKey={pulse === pulseKey ? pulseKey : null} />
-              </section>}
+
             </>}
           </section>
         </div>
@@ -795,15 +791,15 @@ export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
                 aria-valuetext={"第 " + year + " 年"}
                 aria-keyshortcuts="ArrowLeft ArrowRight" onChange={event => selectYear(event.target.valueAsNumber)} />
               {intervention !== null && <button type="button" className="policy-marker" title={policyTimingHint(intervention)}
-                aria-label={"跳到政策实施年份 第 " + intervention + " 年。 " + policyTimingHint(intervention)} onClick={() => selectYear(intervention)}>
-                <span>政策 · 第 {intervention} 年起</span>
+                aria-label={"跳到政策调整时间 第 " + intervention + " 年。 " + policyTimingHint(intervention)} onClick={() => selectYear(intervention)}>
+                <span>第 {intervention} 年末调整</span>
               </button>}
             </div>
             <div className="time-ticks" aria-hidden="true">{[0, 10, 20, 30, 40, LAST_YEAR].map(tick => <span key={tick}>{tick} 年</span>)}</div>
           </div>
         </section>
       </main>
-      {settingsGroup !== null && <Settings initialGroup={settingsGroup} classroom={classroom} taxBrackets={taxBrackets}
+      {settingsGroup !== null && <Settings wealthName={wealthLabel(frame)} initialGroup={settingsGroup} classroom={classroom} taxBrackets={taxBrackets}
         effectiveModified={effectiveModified} unwiredModified={unwiredModified}
         resetCount={resetCount} onClassroom={updateClassroom} onTaxBrackets={updateTaxBrackets}
         onRestore={restoreAllInputs} onClose={() => setSettingsGroup(null)}
@@ -815,7 +811,7 @@ export function App({ loadSimulation, loadPresetCatalog }: AppProps = {}) {
         medicalStandard={medicalStandard}
         baselineMedicalStandard={b2Active && b2Baseline ? b2Baseline.medicalStandard : undefined}
         onMedicalStandard={updateMedicalStandard}
-        preview={"第 " + year + " 年 · 低收入组资产占比 " + formatShare(frame.groups[0].wealthShare)}
+        pending={backend.stale} preview={backend.stale ? "正在计算" : "第 " + year + " 年 · 低收入组财富占比 " + formatShare(frame.groups[0].wealthShare)}
       />}
     </div>
   );

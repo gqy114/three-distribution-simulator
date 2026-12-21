@@ -36,8 +36,10 @@ type Props = {
   unwiredModified: number;
   resetCount: number;
   initialGroup: string;
+  pending?: boolean;
   preview: string;
   source: DataSource;
+  wealthName?: string;
   capabilities: DataCapabilities;
   parameterCapabilities: ParameterCapabilities;
   worlds: WorldFrames;
@@ -63,8 +65,10 @@ export function Settings({
   unwiredModified,
   resetCount,
   initialGroup,
+  pending,
   preview,
   source,
+  wealthName = "总资产",
   capabilities,
   parameterCapabilities,
   worlds,
@@ -90,7 +94,7 @@ export function Settings({
     if (!element || element.open) return;
     element.showModal();
     if (initialGroup) {
-      const summary = element.querySelector<HTMLElement>("#settings-group-" + initialGroup + " summary");
+      const summary = element.querySelector<HTMLElement>(initialGroup === "medical" ? "#pro-medical-standard" : "#settings-group-" + initialGroup + " summary");
       summary?.focus({ preventScroll: true });
       summary?.scrollIntoView({ block: "start" });
     }
@@ -164,6 +168,7 @@ export function Settings({
       </header>
       <div className="drawer-intro">
         <p className="drawer-note">专业设置用于教师和专业用户在有依据的范围内调整模型假设；未经确认的参数属于教学假设，不代表现实统计。</p>
+        {b2Mode && classroom.scenario === "baseline" && <p>基准情景已锁定。选择 B 或 C 后调整税率和医保，选择 C 后调整捐赠强度。</p>}
         <div className="settings-preview"><strong>图表当前读数</strong><span>{preview}</span></div>
       </div>
       <div className="drawer-body">
@@ -171,7 +176,7 @@ export function Settings({
           {SETTINGS_GROUPS.map((group, index) => (
             <details key={group.id} id={"settings-group-" + group.id} open={group.id === initialGroup || undefined}>
               <summary><strong>{index + 1}　{group.title}</strong><small>{group.description}</small></summary>
-              {group.id === "tax" && <p className="helper tax-note">税率输入使用 0%～100% 的百分数，提交时换算为 0～1 比率。门槛界面单位为 {TAX_THRESHOLD_UNIT}，传输时统一换算为元；{b2Mode ? "工程预设使用目录 baseline 作为当前模式基准，只发送相对目录基准发生变化的覆盖项；后续按原时钟年增 3% 由后端处理。" : "未知门槛保持未设定，不得以零提交。"}各档税率只允许围绕{b2Mode ? "目录基准" : "初始值"}上下 5 个百分点且必须严格递增；门槛须为有限正数且严格递增。</p>}
+              {group.id === "tax" && <p className="helper tax-note">税率输入使用 0%～100% 的百分数，提交时换算为 0～1 比率。门槛界面单位为 {TAX_THRESHOLD_UNIT}，传输时统一换算为元；{b2Mode ? "课堂试用方案使用目录基准值 作为当前模式基准，只发送相对目录基准发生变化的覆盖项；后续按原时钟年增 3% 由后端处理。" : "未知门槛保持未设定，不得以零提交。"}各档税率只允许围绕{b2Mode ? "目录基准" : "初始值"}上下 5 个百分点且必须严格递增；门槛须为有限正数且严格递增。</p>}
               {group.items.map(item => {
                 if (b2Mode && (item.key === "amount" || item.key === "benefits")) return null;
                 const id = "pro-" + item.key;
@@ -244,6 +249,7 @@ export function Settings({
                       </div>
                     ) : item.kind === "number" || item.kind === "taxRate" || item.kind === "taxLimit" ? (
                       <SettingNumber key={item.key + "-" + resetCount} id={id} value={current} label={item.label} unit={item.unit}
+                        disabled={b2Mode && (classroom.scenario === "baseline" || (item.key === "strength" && classroom.scenario !== "donation"))}
                         description={id + "-basis"} min={item.min} max={item.max} step={item.step}
                         required={item.kind !== "taxLimit"}
                         validate={item.kind === "taxRate"
@@ -306,7 +312,7 @@ export function Settings({
               </div>
               {medicalChanged && <span className="modified-dot" role="img" aria-label="已修改" />}
             </div>
-            <SettingNumber key={"b2-medical-" + resetCount} id="pro-medical-standard" value={medicalStandard}
+            <SettingNumber key={"b2-medical-" + resetCount} disabled={classroom.scenario === "baseline"} id="pro-medical-standard" value={medicalStandard}
               label="B2 医保支持标准" unit="元/户/年" description="pro-medical-standard-basis"
               min={0} max={Number.MAX_SAFE_INTEGER} step={100}
               validate={value => Number.isFinite(value) && value >= 0
@@ -324,7 +330,7 @@ export function Settings({
           </section>}
         <details id="settings-transmission-chain" className="transmission-details">
           <summary><strong>传导链</strong><small>查看税率、税额、社保资金、储蓄和下一年度财产收入的后端汇总结果</small></summary>
-          <TransmissionChain worlds={worlds} year={year} groupIndex={selectedGroup} changedNodes={changedNodes} />
+          {!pending && <TransmissionChain worlds={worlds} year={year} groupIndex={selectedGroup} changedNodes={changedNodes} />}
         </details>
         <section id="settings-data-source" className="data-source-note" aria-labelledby="data-source-title">
           <div className="data-source-heading">
@@ -334,10 +340,10 @@ export function Settings({
           <p>{DATA_SOURCE_DESCRIPTIONS[source]}</p>
           {source === "demo" && <p>{DEMO_POPULATION_DESCRIPTION}</p>}
           {capabilities.totalAssetsVaries
-            ? <p>当前数据中，政策干预情景与基准情景的家庭总资产存在可检测差异，总量问题已开放。</p>
+            ? <p>当前数据中，政策干预情景与基准情景的家庭{wealthName}存在可检测差异，总量问题已开放。</p>
             : source === "demo"
-              ? <p>当前演示数据中，政策只改变财富在各收入群体之间的分配比例，不改变家庭总资产。总资产随政策变化的问题，将在接入完整模型后开放。</p>
-              : <p>当前数据中，政策只改变财富在各收入群体之间的分配比例，不改变家庭总资产。总资产随政策变化的问题，将在模型提供总量变化后开放。</p>}
+              ? <p>当前演示数据中，政策只改变财富在各收入群体之间的分配比例，不改变家庭{wealthName}。{wealthName}随政策变化的问题，将在接入完整模型后开放。</p>
+              : <p>当前数据中，政策只改变财富在各收入群体之间的分配比例，不改变家庭{wealthName}。{wealthName}随政策变化的问题，将在模型提供总量变化后开放。</p>}
         </section>
       </div>
     </dialog>

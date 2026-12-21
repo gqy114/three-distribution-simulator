@@ -142,7 +142,7 @@ describe("收入阶层纺锤", () => {
     );
 
     expect(screen.getByLabelText("五个收入组的加权人口与占比，附家庭户数")).toBeTruthy();
-    expect(screen.getByText(/低收入 100 人（5\.0%）· \d+ 户 · 较基准情景无差异/)).toBeTruthy();
+    expect(screen.getByText(/低收入 100 人 · \d+ 户 · 较基准情景无差异 · 人口占比 5\.00% · 户数占比/)).toBeTruthy();
     expect(screen.getAllByText("宽度按加权人口占比，户数为辅助指标").length).toBeGreaterThan(0);
   });
 });
@@ -199,7 +199,7 @@ describe("财富蛋糕口径", () => {
       />,
     );
 
-    expect(screen.getByRole("status").textContent).toContain("财富分配图暂不可用");
+    expect(screen.getByRole("status").textContent).toContain("当前财富占比不可用");
     expect(screen.getByRole("status").textContent).toContain(reason);
     expect(container.querySelector("canvas.cake")).toBeNull();
     expect(screen.queryByText("0.0%")).toBeNull();
@@ -217,7 +217,7 @@ describe("财富蛋糕口径", () => {
         interaction={interaction}
       />,
     );
-    expect(screen.queryByText(/财富分配图暂不可用/)).toBeNull();
+    expect(screen.queryByText(/当前财富占比不可用/)).toBeNull();
     expect(container.querySelector("canvas.cake")).not.toBeNull();
   });
 

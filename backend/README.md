@@ -143,3 +143,20 @@ payload_json = serialize_comparison(
 - 完整说明与调用示例见 [政策实验指南](../docs/POLICY_EXPERIMENTS.md)、
   [第三阶段报告](../docs/BACKEND_PHASE3_REPORT.md) 与 [模型假设清单](../docs/MODEL_ASSUMPTIONS.md)。
 - 性能基线：`python -B scripts/benchmark_phase3.py 3000 50`（虚拟测试数据，结果见报告）。
+
+## 第四阶段本地服务
+
+批量计算使用 NumPy 2.3 至 3.0 以下，独立参考内核保留标准库。HTTP 和完整测试请在仓库根目录安装可选依赖并启动单进程服务。
+
+```sh
+python -m pip install ".[api,test]"
+python -m uvicorn backend.api:app --host 127.0.0.1 --port 8000
+```
+
+[接入步骤](../docs/BACKEND_INTEGRATION_GUIDE.md) · [接口与时间约定](../docs/API_CONTRACT.md) · [性能记录](../docs/PERFORMANCE_REPORT.md) · [阶段报告](../docs/PHASE4_BACKEND_REPORT.md)
+
+现有前端用参考年份 N 直接请求，首次可能受影响为 N+1，无需另作偏移。所有回调须为纯函数，外部随机性在创建家庭和年度金额序列时固定。对比、交互和批量路径可复用不可变的期初输入和已结算快照。逐户实缴税经独立分段复算，年度税档节点和最高档样点与参考内核交叉核验。
+
+## Phase 4.2.1
+
+[联调契约](../docs/PHASE4_2_1_FRONTEND_HANDOFF.md)列出条件必填项与 11 个组级行为字段。候选年度从第 1 年开始提供 groups[].behavior。先检查 behaviorAvailable，缺失时查看 behaviorReason。推荐值只展示。

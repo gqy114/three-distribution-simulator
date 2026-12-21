@@ -309,11 +309,12 @@ function readSeries(value: unknown, name: string): YearFrame[] {
   if (!Array.isArray(value) || value.length !== FRAME_COUNT) {
     throw new Error(name + "应提供 51 个快照（第 0 至 50 年）");
   }
+  const explicitAssets = value.every(item => item?.wealthBasis === "gross_assets");
   return value.map((frame: unknown, year) => {
     if (!isRecord(frame) || frame.year !== year || !Array.isArray(frame.groups) || frame.groups.length !== GROUPS.length) {
       throw new Error(name + "第 " + year + " 年快照格式无效");
     }
-    if (frame.wealthBasis !== undefined && frame.wealthBasis !== "net_wealth") {
+    if (frame.wealthBasis !== undefined && frame.wealthBasis !== "net_wealth" && !explicitAssets) {
       throw new Error(name + "第 " + year + " 年的财富口径只支持 net_wealth");
     }
     const wealthBasis = frame.wealthBasis === "net_wealth" ? "net_wealth" : "gross_assets";

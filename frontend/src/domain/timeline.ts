@@ -30,7 +30,7 @@ export function observationYear(policyYear: number, elapsed: number) {
 
 export function policyTimingHint(policyYear: number) {
   const first = firstAffectedYear(policyYear);
-  return "影响最早体现在第 " + first + " 年末" + (first > LAST_YEAR ? "（超出观测期）" : "");
+  return first > LAST_YEAR ? "仿真期内不生效" : "影响最早体现在第 " + first + " 年末";
 }
 
 // 游标可连续移动，政策影响只在跨入首个完成结算的快照时切换。

@@ -1,3 +1,4 @@
+import { totalWan } from "./wealth";
 import type { FundingSeries, WorldFrames, YearFrame } from "../data";
 import type { ParameterCapabilities } from "./parameterCapabilities";
 
@@ -5,7 +6,7 @@ export type DataSource = "demo" | "backend" | "unavailable";
 
 export const DATA_SOURCE_LABELS: Readonly<Record<DataSource, string>> = {
   demo: "演示数据",
-  backend: "后端模型",
+  backend: "后端模型 · 已加载",
   unavailable: "数据不可用",
 };
 
@@ -83,7 +84,7 @@ export function detectDataCapabilities(
   let referenceTotalAssets = 0;
   for (const world of series) {
     for (const frame of world) {
-      referenceTotalAssets = Math.max(referenceTotalAssets, Math.abs(frame.totalAssets));
+      referenceTotalAssets = Math.max(referenceTotalAssets, Math.abs(totalWan(frame)));
     }
   }
 
@@ -92,7 +93,7 @@ export function detectDataCapabilities(
     for (let right = left + 1; right < series.length; right++) {
       const frameCount = Math.min(series[left].length, series[right].length);
       for (let year = 0; year < frameCount; year++) {
-        const difference = Math.abs(series[left][year].totalAssets - series[right][year].totalAssets);
+        const difference = Math.abs(totalWan(series[left][year]) - totalWan(series[right][year]));
         maxTotalAssetsDifference = Math.max(maxTotalAssetsDifference, difference);
       }
     }

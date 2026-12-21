@@ -1,3 +1,4 @@
+import { amountWan, totalWan } from "./domain/wealth";
 import { FRAME_COUNT, yearsActive } from "./domain/timeline";
 export type Scenario = "baseline" | "redistribution" | "donation";
 export type ChartMode = "amount" | "share";
@@ -128,7 +129,7 @@ export const STAGES = [
 
 export const CLASS_QUESTIONS = [
   { id: "lowWealth", kind: "distribution", label: "低收入组财富", text: "实施捐赠政策后，与基准情景相比，低收入组的财富占比有什么不同？" },
-  { id: "incomeStructure", kind: "distribution", label: "收入结构", text: "实施政策后，与基准情景相比，中等收入组的户数占比有什么不同？" },
+  { id: "incomeStructure", kind: "distribution", label: "收入结构", text: "实施政策后，与基准情景相比，中等收入组的人口占比有什么不同？" },
   { id: "totalAssets", kind: "total", label: "总体财富", text: "实施政策后，与基准情景相比，家庭总资产的差距怎样随时间变化？" },
 ] as const;
 
@@ -220,16 +221,17 @@ export function demoWorldFrames(settings: ClassroomSettings): WorldFrames {
   };
 }
 
-export type EffectMetric = "lowWealth" | "highWealth" | "midHouseholds" | "lowHouseholds" | "totalAssets";
+export type EffectMetric = "midPopulation" | "lowWealth" | "highWealth" | "midHouseholds" | "lowHouseholds" | "totalAssets";
 export const EFFECT_METRICS: {
   id: EffectMetric;
   label: string;
   group?: number;
-  kind: "wealth" | "household" | "totalAssets";
+  kind: "wealth" | "population" | "household" | "totalAssets";
   unit: "百分点" | "万元";
 }[] = [
   { id: "lowWealth", label: "低收入组财富占比", group: 0, kind: "wealth", unit: "百分点" },
   { id: "highWealth", label: "高收入组财富占比", group: 4, kind: "wealth", unit: "百分点" },
+  { id: "midPopulation", label: "中等收入组人口占比", group: 2, kind: "population", unit: "百分点" },
   { id: "midHouseholds", label: "中等收入组户数占比", group: 2, kind: "household", unit: "百分点" },
   { id: "lowHouseholds", label: "低收入组户数占比", group: 0, kind: "household", unit: "百分点" },
   { id: "totalAssets", label: "家庭总资产", kind: "totalAssets", unit: "万元" },
@@ -238,9 +240,11 @@ export const EFFECT_METRICS: {
 // 政策效果 = 同一年份、同一收入群体的政策干预情景减基准情景。占比类单位为百分点。
 export function metricValue(frame: YearFrame, metric: EffectMetric) {
   const entry = EFFECT_METRICS.find(item => item.id === metric)!;
-  if (entry.kind === "totalAssets") return frame.totalAssets;
+  if (entry.kind === "totalAssets") return totalWan(frame);
   const group = frame.groups[entry.group!];
-  return entry.kind === "wealth" ? group.wealthShare : group.householdShare;
+  if (entry.kind === "wealth") return wealthShareUnavailableReason(frame, group) ? null : group.wealthShare;
+  if (entry.kind === "population") return group.populationShareAvailable ? group.populationShare ?? null : null;
+  return group.householdShare;
 }
 
 export function metricRawDifference(current: YearFrame, reference: YearFrame, metric: EffectMetric): number | null {
@@ -277,9 +281,10 @@ export function wealthShareUnavailableReason(frame: YearFrame, group?: GroupFram
 }
 
 export function hasVisualizableWealthShares(frame: YearFrame) {
-  return frame.groups.every(group =>
+  return frame.wealthSharesVisualizable !== false && totalWan(frame) > 0 && frame.groups.every(group =>
+    amountWan(group, frame) >= 0 &&
     typeof group.wealthShare === "number"
-    && Number.isFinite(group.wealthShare)
+    && Number.isFinite(group.wealthShare) && group.wealthShare >= 0
     && group.wealthShareAvailable !== false,
   );
 }
