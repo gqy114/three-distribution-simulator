@@ -79,6 +79,29 @@ function withNetWealth(worlds: WorldFrames): WorldFrames {
   };
 }
 
+function withTinyPolicyShareEffect(worlds: WorldFrames): WorldFrames {
+  const withShares = (
+    frame: WorldFrames["baseline"][number],
+    shares: number[],
+  ) => ({
+    ...frame,
+    groups: frame.groups.map((group, index) => ({
+      ...group,
+      wealthShare: shares[index],
+      wealthShareAvailable: true,
+      wealthShareReason: null,
+    })),
+  });
+  return {
+    baseline: worlds.baseline.map(frame => frame.year === 20
+      ? withShares(frame, [0.10, 0.15, 0.20, 0.15, 0.40])
+      : frame),
+    intervention: worlds.intervention.map(frame => frame.year === 20
+      ? withShares(frame, [0.1004, 0.15, 0.1996, 0.15, 0.40])
+      : frame),
+  };
+}
+
 describe("收入阶层纺锤", () => {
   it("没有人口字段时显示不可用，不回退家庭户数占比", () => {
     render(
@@ -196,5 +219,24 @@ describe("财富蛋糕口径", () => {
     );
     expect(screen.queryByText(/财富分配图暂不可用/)).toBeNull();
     expect(container.querySelector("canvas.cake")).not.toBeNull();
+  });
+
+  it("两个占比同为 10.0% 时仍标注不足 0.1 个百分点的真实微差", () => {
+    const { container } = render(
+      <WealthChart
+        worlds={withTinyPolicyShareEffect(demoWorldFrames(CLASSROOM_DEFAULTS))}
+        year={20}
+        progress={0}
+        layout="side"
+        theme="console"
+        interaction={interaction}
+      />,
+    );
+
+    expect(screen.getByTitle("低收入 政策效果 增加不足 0.1 个百分点")).toBeTruthy();
+    const detail = container.querySelector("#wealth-detail")?.textContent ?? "";
+    expect(detail).toContain("低收入 · 政策干预占比 10.0% · 基准占比 10.0%");
+    expect(detail).toContain("占比政策效果 增加不足 0.1 个百分点");
+    expect(detail).not.toContain("占比政策效果 无差异");
   });
 });

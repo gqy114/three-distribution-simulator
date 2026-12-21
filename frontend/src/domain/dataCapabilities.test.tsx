@@ -24,6 +24,30 @@ function sameWorldsWithPolicyTotal(delta: number, fromYear = 0): WorldFrames {
   return { baseline, intervention };
 }
 
+function sameShareDisplayWithTinyPolicyEffect(): WorldFrames {
+  const worlds = demoWorldFrames(CLASSROOM_DEFAULTS);
+  const withShares = (
+    frame: WorldFrames["baseline"][number],
+    shares: number[],
+  ) => ({
+    ...frame,
+    groups: frame.groups.map((group, index) => ({
+      ...group,
+      wealthShare: shares[index],
+      wealthShareAvailable: true,
+      wealthShareReason: null,
+    })),
+  });
+  return {
+    baseline: worlds.baseline.map(frame => frame.year === 20
+      ? withShares(frame, [0.10, 0.15, 0.20, 0.15, 0.40])
+      : frame),
+    intervention: worlds.intervention.map(frame => frame.year === 20
+      ? withShares(frame, [0.1004, 0.15, 0.1996, 0.15, 0.40])
+      : frame),
+  };
+}
+
 function tableRow(markup: string, label: string) {
   const rows = markup.match(/<tr class="pe-row"[\s\S]*?<\/tr>/g) ?? [];
   return rows.find(row => row.includes("<th scope=\"row\">" + label + "</th>")) ?? "";
@@ -57,6 +81,35 @@ describe("数据能力与显示精度", () => {
     expect(quantizeDifference(10, 10.05, 0.1)).toMatchObject({ direction: -1, magnitude: 0.1 });
     expect(quantizeDifference(1000.49, 1000, 1)).toMatchObject({ direction: 0, magnitude: 0 });
     expect(quantizeDifference(1000.5, 1000, 1)).toMatchObject({ direction: 1, magnitude: 1 });
+  });
+});
+
+describe("显示占比相同但政策效果存在微小差异", () => {
+  const worlds = sameShareDisplayWithTinyPolicyEffect();
+  const capabilities = detectWorldCapabilities(worlds);
+
+  it("政策效果表保留非零方向，不改写成无差异或舍入后的箭头", () => {
+    const markup = renderToStaticMarkup(
+      <PolicyComparison frames={worlds} year={20} intervention={15} basis="baseline"
+        onBasis={vi.fn()} onYear={vi.fn()} reducedMotion active={null}
+        capabilities={capabilities} />,
+    );
+    const row = tableRow(markup, "低收入组财富占比");
+    expect(row).toContain("10.0%");
+    expect(row).toContain("增加不足 0.1 个百分点");
+    expect(row).not.toContain("无差异");
+    expect(row).not.toContain("▲");
+    expect(row).not.toContain("▼");
+  });
+
+  it("自动观察使用不足一个显示单位的文案，不声称没有差异", () => {
+    const markup = renderToStaticMarkup(
+      <ExperimentObservation frames={worlds} year={20} intervention={15}
+        adjustment={null} capabilities={capabilities} />,
+    );
+    expect(markup).toContain("低收入组财富占比增加不足 0.1 个百分点");
+    expect(markup).not.toContain("低收入组财富占比无差异");
+    expect(markup).not.toContain("低收入组财富占比高出");
   });
 });
 

@@ -155,7 +155,12 @@ describe("B2 精简请求", () => {
     }
   });
 
-  it("捐赠强度按 0～2 倍数直接发送，支持零强度，不换算为百分比", () => {
+  it("捐赠强度按 0～2 倍数直接发送，1 倍沿用目录基准，不换算为百分比", () => {
+    expect(buildPresetComparisonRequest(
+      b2Input({ classroom: { scenario: "donation", strength: 1 } }),
+      preset(),
+      baseline.medical_standard,
+    ).policy).toEqual({});
     expect(buildPresetComparisonRequest(
       b2Input({ classroom: { scenario: "donation", strength: 2 } }),
       preset(),
@@ -171,6 +176,24 @@ describe("B2 精简请求", () => {
       preset(),
       baseline.medical_standard,
     ).policy.intensity).toBe(0.1);
+  });
+
+  it("政策实施年份按原值传递 0、15、50 年，并拒绝越界或小数年份", () => {
+    for (const intervention of [0, 15, 50]) {
+      const request = buildPresetComparisonRequest(
+        b2Input({ classroom: { intervention } }),
+        preset(),
+        baseline.medical_standard,
+      );
+      expect(request.intervention_year).toBe(intervention);
+    }
+    for (const intervention of [-1, 51, 15.5, Number.NaN]) {
+      expect(() => buildPresetComparisonRequest(
+        b2Input({ classroom: { intervention } }),
+        preset(),
+        baseline.medical_standard,
+      )).toThrow("政策实施年份必须是 0 至 50 的整数");
+    }
   });
 
   it("税率以 0～1 小数原样发送，门槛以首年元额原样发送，不二次换算", () => {
