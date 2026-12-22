@@ -2,6 +2,16 @@
 
 **Three Distribution Simulator** 面向高校思政课堂。教师可以在同一批模拟家庭上调整税率、医保给付和慈善捐赠，学生可以沿着 50 年时间轴比较两种情景，观察钱从哪里来、流向谁，以及家庭财富如何变化。
 
+## 在线体验
+
+**[打开动态分层课堂（B3）](https://gqy114.github.io/three-distribution-simulator/)**　·　[打开固定分组课堂](https://gqy114.github.io/three-distribution-simulator/?view=fixed)
+
+手机扫码即可进入 B3 课堂，无需安装。首次加载可能需要约一分钟，建议课前先打开一次。
+
+<a href="docs/classroom-qr.png"><img src="docs/classroom-qr.png" width="180" alt="扫码打开三次分配动态仿真教学平台 B3 课堂"></a>
+
+[查看高清二维码（PNG）](docs/classroom-qr.png) · <https://gqy114.github.io/three-distribution-simulator/>
+
 [快速启动](#快速启动) · [课堂实验](#课堂实验) · [图表读法](#图表读法) · [常见问题](#常见问题) · [开发与验证](#开发与验证)
 
 ![课堂试用方案中，第 16 年低收入组净财富比基准情景高约 93 万元](docs/classroom-comparison.png)
