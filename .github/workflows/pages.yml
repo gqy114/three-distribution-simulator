@@ -1,0 +1,40 @@
+name: Publish classroom frontend
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['frontend/**', '.github/workflows/pages.yml']
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/configure-pages@v6
+      - name: Check API and build
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://three-distribution-simulator.onrender.com' }}
+        run: |
+          node -e "const u=new URL(process.env.VITE_API_BASE_URL); if(u.protocol!=='https:' || u.origin!==process.env.VITE_API_BASE_URL) throw Error('Set HTTPS API origin without trailing slash')"
+          curl -fsS --max-time 120 --retry 2 "$VITE_API_BASE_URL/api/health"
+          npm ci
+          npm run build -- --base=/three-distribution-simulator/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: frontend/dist
+      - id: deploy
+        uses: actions/deploy-pages@v5
